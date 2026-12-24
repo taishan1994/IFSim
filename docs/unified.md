@@ -12,7 +12,7 @@
 | L4 多机多卡 | 跨节点通信组 | 网卡共享、节点布局 | 哪些通信真正跨机？ |
 
 !!! note "阅读时区分理论与软件输出"
-    IFSim v1.0 已实现局部 Roofline、均衡分片、串行阶段累计和静态批次搜索。下文进一步给出关键路径与分层网络的数学模型。多机算例为手工推导，当前命令行只接受一个 link 带宽。
+    IFSim 1.1 支持[显式跨机拓扑](distributed.md)与[参数扫描](analysis.md)。未传拓扑时沿用单一带宽。关键路径描述通用数学模型，主预测仍按串行阶段累计。
 
 ## 1. 统一时间公式 { #time }
 
@@ -137,8 +137,8 @@ $$
 | 算子 | 主要 FLOPs | 访存计数要点 |
 | --- | --- | --- |
 | [BMM](kernels/bmm.md) | 2bmnk | 无广播时每组都要读写矩阵 |
-| [因果 Prefill](kernels/attention.md) | 2bS²hd | 4bShd + 2bSgdv 字节 |
-| [Decode](kernels/attention.md) | 4bhLd | 4bhd + 2bgLdv 字节，另计新 KV 写入 |
+| [因果 Prefill](kernels/attention.md) | 2bS(S+1)hd | 4bShd + 2bSgdv 字节 |
+| [Decode](kernels/attention.md) | 4bh(L+1)d | 4bhd + 2bgLdv 字节，另计新 KV 写入 |
 | [SwiGLU](swiglu.md) | 6mHJ | Gate、Up、Down 三份权重，另计中间激活 |
 | [MoE](moe.md) 路由专家 | 6mKHJ | 权重按不同活跃专家计，路由和交换另计 |
 | [残差加法](kernels/elementwise.md) | 只估带宽 | mH 个元素两读一写，共 3mHw 字节 |
@@ -350,7 +350,7 @@ $$
 b_{\max}=\min_g\left\lfloor\frac{M_{\mathrm{capacity},g}-M_{\mathrm{fixed},g}}{k_g+a_g}\right\rfloor
 $$
 
-固定项包括权重。剩余容量为负时模型本身就装不下。若工作区随批量非线性增长，应逐个候选重新计算。v1.0 用整段 Prefill 工作区估算峰值，未单独模拟分配器和各缓冲的生命周期。
+固定项包括权重。剩余容量为负时模型本身就装不下。若工作区随批量非线性增长，应逐个候选重新计算。v1.1 用整段 Prefill 工作区估算峰值，未单独模拟分配器和各缓冲的生命周期。
 
 
 ## 7. 从一次前向到请求性能 { #metrics }
@@ -393,7 +393,7 @@ $$
 | 单请求稳定生成速度 | 1 / 0.006 | 166.67 tok/s |
 | 全局输出吞吐 | 8 × 4 / 0.058 | 551.72 tok/s |
 
-v1.0 使用一个或两个中间长度近似平均 Decode。若每步耗时随长度线性变化，中点法与逐步平均一致。跨越滑窗、稀疏上限或计算瓶颈切换时，两者可能不同。连续批处理或多个流水线批次重叠时，应改用观测窗口内完成的输出 Token 数除以窗口时长。
+v1.1 可用 `--exact-decode` 逐步计算，默认使用一个或两个中间长度近似平均 Decode。若每步耗时随长度线性变化，中点法与逐步平均一致。跨越滑窗、稀疏上限或计算瓶颈切换时，两者可能不同。连续批处理或多个流水线批次重叠时，应改用观测窗口内完成的输出 Token 数除以窗口时长。
 
 ## 8. 用统一公式搜索部署方案 { #optimization }
 
@@ -433,12 +433,12 @@ S_first 与 S_step 是业务允许的两项时间上限。还需检查模型上�
 
 ### 8.3 用真实的 IFSim 输出选择方案
 
-以下以 [Qwen3‑8B 示例配置](https://github.com/taishan1994/IFSim/blob/1524903/examples/qwen3-8b/config.json) 为例。使用四张 H100、BF16，输入 2048、输出 256，取本地批量 16，PP=EP=1。表中的时间和吞吐均为理论预测。
+以下以 [Qwen3‑8B 示例配置](https://github.com/taishan1994/IFSim/blob/main/examples/qwen3-8b/config.json) 为例。使用四张 H100、BF16，输入 2048、输出 256，取本地批量 16，PP=EP=1。表中的时间和吞吐均为理论预测。
 
 | TP | DP | 全局并发 | 峰值 GiB | TTFT ms | TPOT ms | 输出 tok/s |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 4 | 64 | 25.07 | 524.00 | 6.098 | 7880.7 |
-| 2 | 2 | 32 | 13.78 | 314.24 | 3.077 | 7454.3 |
+| 1 | 4 | 64 | 25.07 | 524.01 | 6.098 | 7880.7 |
+| 2 | 2 | 32 | 13.78 | 314.24 | 3.077 | 7454.2 |
 | 4 | 1 | 16 | 8.14 | 209.36 | 1.567 | 6726.3 |
 
 若 TTFT 上限为 350 ms、TPOT 上限为 4 ms，第一行两项都超限。剩下两行中 TP=2 的总吞吐更高，TP=4 的单请求延迟更低。第二行用显示值回算约为 32 × 256 / (0.31424 + 255 × 0.003077) ≈ 7454 tok/s，舍入会产生小幅偏差。
@@ -462,14 +462,14 @@ for tp in (1, 2, 4):
 
 ### 8.4 理论搜索和当前实现的差别
 
-数学模型允许使用不超过预算的卡数，并联合选择精度和机器布局。v1.0 的 [search](search.md) 使用恰好指定的卡数，固定硬件与两项精度，枚举并行因子和传入的批量。比较不同预算或量化方案时要分别调用。多机布局仍需用第 5 节替换通信项，不能把单一 link 的结果直接当作拓扑感知预测。
+数学模型允许使用不超过预算的卡数，并联合选择精度和机器布局。v1.1 的 [search](search.md) 使用恰好指定的卡数，固定硬件与两项精度，枚举并行因子和传入的批量。比较不同预算或量化方案时要分别调用。多机布局可通过 [Topology](distributed.md) 显式指定。
 
-## 9. 与 IFSim v1.0 的对应 { #implementation }
+## 9. 与 IFSim v1.1 的对应 { #implementation }
 
 | 公式 | 现有实现 |
 | --- | --- |
-| 局部工作量与峰值速率 | [Work.on](https://github.com/taishan1994/IFSim/blob/1524903/src/ifsim/core.py) |
-| 算子形状和通信位置 | [blocks.py](https://github.com/taishan1994/IFSim/blob/1524903/src/ifsim/blocks.py) |
-| 静态批次串行累计、显存和吞吐 | [planner.py](https://github.com/taishan1994/IFSim/blob/1524903/src/ifsim/planner.py) |
+| 局部工作量与峰值速率 | [Work.on](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/core.py) |
+| 算子形状和通信位置 | [blocks.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py) |
+| 静态批次串行累计、显存和吞吐 | [planner.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py) |
 
-v1.0 采用均衡分片、单一 link 和串行 PP，并用中间位置近似 Decode 平均值。本文的通用执行图与分层通信是数学扩展。现有 predict 和 search 不会自动推断跨机拓扑或求解资源调度。
+v1.1 支持最大覆盖与均匀路由、分页 KV、分层通信和逐位置 Decode。主预测仍按均衡分片和串行 PP，流水线气泡与重叠可在[场景分析](distributed.md)中比较。

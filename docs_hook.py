@@ -7,7 +7,7 @@ from pathlib import Path
 from latex2mathml.converter import convert
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
-from ifsim import H100, Model, kernels, search
+from ifsim import H100, Model, Plan, analyze, kernels, search
 
 
 def ranking(example, cards, **options):
@@ -26,7 +26,21 @@ def ranking(example, cards, **options):
 
 
 def on_page_markdown(markdown, page, **kwargs):
-    if page.file.src_uri == "unified.md":
+    if page.file.src_uri == "analysis.md":
+        model = Model.from_hf(Path(__file__).parent / "examples/qwen3-8b")
+        report = analyze(model, Plan(tp=2, batch=4), block=16, prefix=128,
+                         exact_decode=True, overlap_fraction=0.5)
+        example = f"""| Qwen3‑8B 示例 | 当前源码计算值 |
+| --- | ---: |
+| 图内逻辑参数 | {report['parameters']['total']:,} |
+| 单 Token 激活参数 | {report['parameters']['active_per_token']:,} |
+| 峰值显存 | {report['peak_gib']:.3f} GiB |
+| QKV 临界行数 | {report['critical_projection_rows']:.2f} |
+| KV 临界历史长度 | {report['kv_crossover_history']:,.0f} |
+| 基准 TTFT | {report['prediction']['ttft_ms']:.3f} ms |
+| 假设重叠 50% 的 Prefill | {report['prefill_scenario_ms']['partial']:.3f} ms |"""
+        return markdown.replace("<!-- analysis-example -->", example)
+    if page.file.src_uri in ("unified.md", "resources.md", "distributed.md", "scenarios.md"):
         def equation(match):
             math = convert(match.group(1).strip(), display="block")
             return f'<div class="equation">{math}</div>'

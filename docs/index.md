@@ -2,7 +2,9 @@
 
 用 Python 估算大模型推理中每个算子的计算量、显存流量和通信时间。只需模型形状和硬件规格，无需 GPU 或实测数据库。
 
-[搜索部署方案](search.md){ .md-button .md-button--primary } [阅读架构](architecture.md){ .md-button }
+[生成理论报告](analysis.md){ .md-button .md-button--primary } [搜索部署方案](search.md){ .md-button }
+
+**1.1 新增** · [多层 Roofline 与性能拐点](resources.md) · [跨机拓扑与扩展效率](distributed.md) · [专家覆盖、KV 分页和生成优化](scenarios.md)
 
 从 [统一公式](unified.md) 了解单个算子、单卡模型、单机多卡和多机多卡如何使用同一套时间模型。
 

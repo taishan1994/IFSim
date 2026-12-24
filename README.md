@@ -7,7 +7,10 @@
 
 Python 3.10+，在仓库根目录运行 `python -m pip install -e .`。
 
+1.1 增加 [纯理论分析报告](docs/analysis.md)、[性能拐点与分块](docs/resources.md)、[跨机通信与扩展效率](docs/distributed.md) 和 [路由、分页、PD 分离与投机解码](docs/scenarios.md)。所有估算都可离线运行。
+
 ```bash
+python -m ifsim analyze examples/qwen3-8b --tp 2 --batch 4 --block 16 --prefix 128 --exact-decode --overlap 0.5
 python -m ifsim predict examples/qwen3-8b --tp 2 --batch 4 --json
 python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --batches 1 4
 ```

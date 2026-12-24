@@ -15,6 +15,8 @@ TPOT ≈ 中间上下文长度的单步 Decode 耗时
 
 首个 Token 由 Prefill 产生。O=1 时没有 Decode，TPOT 为 null。其余步骤的位置从 prompt+1 到 prompt+O−1，取中间一个或两个位置的平均时间。若跨越滑动窗口、稀疏上限或 Roofline 拐点，近似值可能偏离逐步平均。
 
+可使用 `--exact-decode` 或 `exact_decode=True` 遍历所有位置求平均。计算开销随输出长度线性增加，算子本身仍按理论模型估时。
+
 ## 定位耗时来源
 
 ```python

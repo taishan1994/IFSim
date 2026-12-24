@@ -75,11 +75,13 @@ def attention(batch: int, seq: int, heads: int, kv_heads: int, dim: int,
     if window is not None:
         dimensions(window=window)
     if phase == "prefill":
-        pairs = seq*window if window and seq > window else seq*seq/2
+        span = min(seq, window or seq)
+        pairs = span*(span+1)//2 + (seq-span)*span
         queries = kv_rows = seq
     elif phase == "decode":
         queries = 1
-        pairs = kv_rows = min(seq-1, window or seq)
+        pairs = min(seq, window or seq)
+        kv_rows = pairs-1  # current K/V are already on chip
     else:
         raise ValueError("phase must be prefill or decode")
     flops = 4*batch*heads*dim*pairs

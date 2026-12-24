@@ -1,6 +1,6 @@
 """Static synchronized batches with serial pipeline stages."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import product
 from math import ceil
 
@@ -8,6 +8,7 @@ from .blocks import Op, kv_heads, layer, linear
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from .core import dimensions
 from .kernels import embedding, p2p, collective
+from .theory import Topology
 
 GIB = 2**30
 
@@ -34,6 +35,8 @@ class Prediction:
     output_tps: float
     prefill_ms: dict
     decode_ms: dict
+    prefill_work: dict = field(default_factory=dict)
+    decode_work: dict = field(default_factory=dict)
 
     @property
     def peak(self):
@@ -56,14 +59,16 @@ def validate(m, p):
         raise Incompatible("TP must divide FFN dimensions")
 
 
-def memory(m, p, seq, output, width, kv, reserve, layers, routed, layer_sizes, edges):
+def memory(m, p, seq, output, width, kv, reserve, layers, routed, layer_sizes, edges,
+           block, prefix):
     rows = seq+output
     if m.latent:
         row = m.latent+m.rope+m.index_dim
     else:
         row = 2*kv_heads(m, p)*m.dim
         rows = min(rows, m.window or rows)
-    cache = layers*row*kv*p.batch*rows
+    blocks = p.batch*ceil(rows/block) - (p.batch-1)*(prefix//block)
+    cache = blocks*block*layers*row*kv
     params = edges + (layers-routed)*layer_sizes[False] + routed*layer_sizes[True]
     # Peak scratch estimate for unfused projections and routing.
     t = p.batch*seq
@@ -83,8 +88,14 @@ def memory(m, p, seq, output, width, kv, reserve, layers, routed, layer_sizes, e
 
 
 def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
-            prompt=512, output=128, dtype="bf16", kv_dtype="bf16", reserve=2.0):
-    dimensions(prompt=prompt, output=output)
+            prompt=512, output=128, dtype="bf16", kv_dtype="bf16", reserve=2.0,
+            topology: Topology | None = None, block=1, prefix=0, routing="maximum",
+            exact_decode=False):
+    dimensions(prompt=prompt, output=output, block=block)
+    if routing not in ("uniform", "maximum"):
+        raise ValueError("routing must be uniform or maximum")
+    if type(prefix) is not int or not 0 <= prefix <= prompt or (prefix and model.window):
+        raise ValueError("shared prefix requires full attention and 0 <= prefix <= prompt")
     m, p = model, plan
     if not 0 <= reserve < device.gib:
         raise ValueError("reserve must be in [0, capacity) GiB")
@@ -95,6 +106,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     tensor, base = device.hardware(dtype), device.hardware()
     w, kv = WIDTH[dtype], WIDTH[kv_dtype]
     validate(m, p)
+    if topology:
+        for span in (p.tp, p.tp*p.ep, p.tp*p.ep*p.pp):
+            g = topology.per_node
+            if (span > g and span % g) or (span < g and p.cards > g and g % span):
+                raise Incompatible("topology requires aligned TP/EP/PP groups")
     vocab = ceil(m.vocab/p.tp)
     edge = vocab*m.hidden
     counts = [m.routed(i) for i in range(m.layers)]
@@ -103,25 +119,44 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
 
     def phase(seq, decode):
         times = Counter()
+        work = Counter()
         t = p.batch if decode else p.batch*seq
 
         def add(op, count=1):
             hw = tensor if op.matrix else base
-            times[op.name] += count*op.work.on(hw).us/1000
+            wop = op.work
+            work["flops"] += wop.flops*count
+            work["hbm_bytes"] += wop.hbm_bytes*count
+            if not wop.link_bytes:
+                cost = wop.on(hw)
+                work["compute_ms"] += count*cost.compute_s*1000
+                work["memory_ms"] += count*cost.memory_s*1000
+                work["local_ms"] += count*cost.us/1000
+                work[op.name+".flops"] += count*wop.flops
+                work[op.name+".hbm_bytes"] += count*wop.hbm_bytes
+            if topology and wop.link_bytes:
+                local, remote = topology.traffic(p, op.name, wop.link_bytes, count)
+                work["intra_bytes"] += local
+                work["inter_bytes"] += remote
+                times[op.name+".intra"] += 1000*local/hw.link
+                times[op.name+".inter"] += 1000*remote/topology.network_rate(p)
+            else:
+                work["link_bytes"] += count*wop.link_bytes
+                times[op.name] += count*wop.on(hw).us/1000
 
         add(Op("embedding", embedding(t, m.hidden, w)))
         add(Op("embedding_reduce", collective("all_reduce", 2*t*m.hidden, p.tp)))
         for routed, count in ((False, m.layers-n_moe), (True, n_moe)):
             if count:
-                ops = list(layer(m, p, routed, seq, decode, w, kv))
+                ops = list(layer(m, p, routed, seq, decode, w, kv, routing))
                 sizes[routed] = sum(op.weights for op in ops)
                 for op in ops:
                     add(op, count)
         add(Op("pipeline", p2p(2*t*m.hidden)), p.pp-1)
         add(linear("lm_head", p.batch, m.hidden, vocab, w))
-        return times
+        return times, work
 
-    pre = phase(prompt, False)
+    pre, pre_work = phase(prompt, False)
     stages = []
     start = 0
     for i in range(p.pp):
@@ -130,19 +165,24 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         start += depth
         copies = int(i == 0) + int(i == p.pp-1 and (not m.tied or p.pp > 1))
         stages.append(memory(m, p, prompt, output, w, kv, reserve, depth, routed,
-                             sizes, copies*edge + (m.hidden if i == p.pp-1 else 0)))
+                             sizes, copies*edge + (m.hidden if i == p.pp-1 else 0), block, prefix))
     # Decode positions are prompt+1 ... prompt+output-1.
-    dec = {}
+    dec, dec_work = Counter(), Counter()
     if output > 1:
         mid = prompt + output//2
-        dec = phase(mid, True)
-        if output % 2:
-            other = phase(mid+1, True)
-            dec = {key: (value+other[key])/2 for key, value in dec.items()}
+        positions = range(prompt+1, prompt+output) if exact_decode else range(mid, mid+1+output%2)
+        for position in positions:
+            times, work = phase(position, True)
+            dec.update(times)
+            dec_work.update(work)
+        for totals in (dec, dec_work):
+            for key in totals:
+                totals[key] /= len(positions)
     ttft, step = sum(pre.values()), sum(dec.values())
     tps = 1000*p.requests*output/(ttft+(output-1)*step)
     return Prediction(p, tuple(stages), all(s.total <= device.gib*GIB for s in stages),
-                      ttft, step if output > 1 else None, tps, dict(pre), dict(dec))
+                      ttft, step if output > 1 else None, tps, dict(pre), dict(dec),
+                      dict(pre_work), dict(dec_work))
 
 
 def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),

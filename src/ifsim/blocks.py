@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from .core import Work
+from .theory import expert_coverage
 from .kernels import attention, collective, elementwise, topk
 
 
@@ -25,15 +26,15 @@ def swiglu(tokens, hidden, intermediate, width=2, copies=1, active=1):
     yield linear("down", tokens, intermediate, hidden, width, copies, active)
 
 
-def moe(m, p, tokens, width):
+def moe(m, p, tokens, width, routing="maximum"):
     yield linear("router", tokens, m.hidden, m.experts, width)
     yield Op("route_topk", topk(tokens, m.experts, m.top))
     routed = tokens*m.top
     exchange = collective("all_to_all", routed*m.hidden*2, p.ep)
     yield Op("dispatch", exchange)
     local = m.experts//p.ep
-    yield from swiglu(routed, m.hidden, m.expert_dim//p.tp, width,
-                      local, min(local, routed))
+    active = expert_coverage(m.experts, m.top, tokens*p.ep)[routing]/p.ep
+    yield from swiglu(routed, m.hidden, m.expert_dim//p.tp, width, local, active)
     yield Op("combine", exchange)
     yield Op("weighted_sum", elementwise(tokens*m.hidden, inputs=m.top))
     if m.shared_dim:
@@ -84,7 +85,7 @@ def kv_heads(m, p):
     return max(1, m.kv_heads//p.tp)
 
 
-def layer(m, p, routed, seq, decode, width, kv):
+def layer(m, p, routed, seq, decode, width, kv, routing="maximum"):
     t = p.batch if decode else p.batch*seq
     sync = collective("all_reduce", 2*t*m.hidden, p.tp)
     norm = Op("add_norm", elementwise(t*m.hidden, inputs=2), m.hidden)
@@ -102,7 +103,7 @@ def layer(m, p, routed, seq, decode, width, kv):
     yield Op("attention_reduce", sync)
     yield norm
     if routed:
-        yield from moe(m, p, t, width)
+        yield from moe(m, p, t, width, routing)
     else:
         yield from swiglu(t, m.hidden, m.intermediate//p.tp, width)
     yield Op("ffn_reduce", sync)

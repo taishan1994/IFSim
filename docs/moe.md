@@ -2,6 +2,8 @@
 
 路由层满足零基层号 ≥ first_k_dense_replace，且层号可被 moe_layer_freq 整除。其他层使用稠密 FFN。
 
+默认采用最大覆盖。使用 `--routing uniform` 可按[专家覆盖概率](scenarios.md)计算均匀期望。
+
 ## 单卡工作量
 
 令 T 为本地 Token 数，E 为专家总数，K 为每 Token 激活专家数。每卡拥有 A=E/EP 个专家，每个专家的本地中间维为 I。假设跨 EP 均匀分发，每卡收到 R=TK 条路由。

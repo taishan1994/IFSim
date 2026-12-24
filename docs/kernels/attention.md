@@ -13,8 +13,10 @@ QK 和 PV 各需 2d 次浮点操作。Q 与输出均为 BF16，K 和 V 使用 v 
 
 | phase | Q | L | P |
 |---|---:|---:|---:|
-| prefill | S | S | S²/2，若 S > window 则为 S×window |
-| decode | 1 | min(S−1, window) | L |
+| prefill | S | S | U(U+1)/2 + (S−U)U |
+| decode | 1 | U−1 | U |
+
+U=min(S, window)，无窗口时 U=S。窗口包含当前位置。Decode 当前 K/V 假设仍在片上，参与计算但不计历史读取。
 
 省略 window 时不截断。示例中 seq 包含当前 Token，实际读取 4096 个历史位置。把 G 从 8 改为 32，可观察 GQA 与 MHA 的 KV 流量差别。
 
@@ -34,7 +36,7 @@ print(result.us, result.bottleneck)
 
 ## 适用范围
 
-沿用 AISim 的因果三角近似和窗口近似。无前缀复用。未单计 Softmax、RoPE、投影或 Decode 新 KV 写入。
+1.1 对普通注意力逐行统计因果配对数，替代早期的三角和窗口近似。无前缀计算复用。未单计 Softmax、RoPE、投影或 Decode 新 KV 写入。
 
 ## 源码与依据
 
