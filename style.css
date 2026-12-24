@@ -5,3 +5,5 @@
 .md-typeset .md-button{border-radius:.4rem}
 .md-typeset pre>code{border-radius:.4rem}
 .md-typeset{line-height:1.8}
+.md-typeset .equation{overflow-x:auto;padding:.8rem 1rem;margin:1em 0;background:var(--md-code-bg-color);border-left:3px solid var(--md-primary-fg-color);border-radius:.2rem}
+.md-typeset .equation math{font-size:1.14em;min-width:max-content;margin:.3em auto}
