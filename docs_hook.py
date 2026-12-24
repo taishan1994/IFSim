@@ -4,6 +4,7 @@ import inspect
 import re
 import sys
 from pathlib import Path
+from latex2mathml.converter import convert
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 from ifsim import H100, Model, kernels, search
@@ -25,6 +26,11 @@ def ranking(example, cards, **options):
 
 
 def on_page_markdown(markdown, page, **kwargs):
+    if page.file.src_uri == "unified.md":
+        def equation(match):
+            math = convert(match.group(1).strip(), display="block")
+            return f'<div class="equation">{math}</div>'
+        return re.sub(r"(?ms)^\$\$\n(.*?)\n\$\$$", equation, markdown)
     if page.file.src_uri == "search.md":
         qwen = dict(example="qwen3-8b", cards=4, batches=[1, 4, 16], prompt=2048, output=256)
         deep = ranking("deepseek-v32", 8, batches=[1, 4], dtype="int4", prompt=4096, output=128)
