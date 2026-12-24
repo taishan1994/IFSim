@@ -41,6 +41,7 @@ hooks:
 extra_css: [style.css]
 nav:
   - 快速开始: index.md
+  - 从算子到多机的统一公式: unified.md
   - 架构与计算约定: architecture.md
   - 部署分析:
       - 模型、硬件与精度: config.md

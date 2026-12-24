@@ -4,6 +4,8 @@
 
 [搜索部署方案](search.md){ .md-button .md-button--primary } [阅读架构](architecture.md){ .md-button }
 
+从 [统一公式](unified.md) 了解单个算子、单卡模型、单机多卡和多机多卡如何使用同一套时间模型。
+
 ## 安装
 
 Python 3.10 及以上，运行时仅使用标准库。
