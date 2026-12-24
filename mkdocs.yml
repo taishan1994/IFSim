@@ -42,6 +42,17 @@ extra_css: [style.css]
 nav:
   - 快速开始: index.md
   - 架构与计算约定: architecture.md
+  - 部署分析:
+      - 模型、硬件与精度: config.md
+      - 显存预算: memory.md
+      - TP / PP / DP / EP: parallel.md
+      - TTFT、TPOT 与吞吐: performance.md
+      - 方案搜索与实战: search.md
+  - 复合算子:
+      - SwiGLU 与稠密层: swiglu.md
+      - MoE 与路由: moe.md
+      - MLA 潜在注意力: mla.md
+      - DSA 稀疏索引: dsa.md
   - 算子手册:
       - 'GEMM · 矩阵乘法': kernels/gemm.md
       - 'BMM · 批量矩阵乘法': kernels/bmm.md

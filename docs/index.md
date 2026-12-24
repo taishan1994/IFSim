@@ -2,7 +2,7 @@
 
 用 Python 估算大模型推理中每个算子的计算量、显存流量和通信时间。只需模型形状和硬件规格，无需 GPU 或实测数据库。
 
-[阅读架构](architecture.md){ .md-button .md-button--primary } [查看 GEMM](kernels/gemm.md){ .md-button }
+[搜索部署方案](search.md){ .md-button .md-button--primary } [阅读架构](architecture.md){ .md-button }
 
 ## 安装
 
@@ -14,7 +14,16 @@ cd IFSim
 python -m pip install -e .
 ```
 
-## 第一次估算
+## 从模型开始
+
+```bash
+python -m ifsim predict examples/qwen3-8b --tp 2 --batch 4
+python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --batches 1 4
+```
+
+第一条命令预测指定方案，第二条在 8 卡上寻找可容纳模型的方案。替换为[本地模型配置](config.md)后，可进一步查看[显存分项](memory.md)、[并行通信](parallel.md)与[延迟分解](performance.md)。
+
+## 从算子开始
 
 同一组 BF16 权重分别处理 1、128 和 512 个 Token。
 

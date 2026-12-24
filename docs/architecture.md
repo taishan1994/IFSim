@@ -59,7 +59,16 @@ print(serial_seconds(H100, projection, sync, residual) * 1e6)
 
 ## 范围与扩展
 
-当前实现覆盖基础算子和串行组合。模型配置解析、自动并行切分、显存容量规划、请求调度和端到端 TTFT / TPOT 属于后续层次。估算未加入启动延迟、利用率校准和排队时间。
+V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共享。
+
+| 模块 | 输入 → 输出 |
+| --- | --- |
+| [config.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/config.py) | HF JSON、硬件参数、并行度 → Model、Device、Plan |
+| [blocks.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py) | 当前卡形状 → 算子序列、常驻参数量 |
+| [planner.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py) | 逐层模型 → 各阶段显存、TTFT、TPOT 和全局吞吐 → 可行解排序 |
+| [命令行](search.md) | predict / search → 表格或 JSON |
+
+静态批次估算未加入请求调度、启动延迟、利用率校准和排队时间。
 
 新增算子时，在 `kernels.py` 返回 Work，导出到 `__init__.py`，再添加同名文档页和导航。文档构建会从示例提取字面参数，调用当前函数并嵌入结果和源码。
 

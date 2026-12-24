@@ -1,11 +1,20 @@
 # IFSim
-大模型推理算子的纯 Python 理论估算工具，提供 12 类算子与串行组合。无需 GPU 或实测数据库。
+纯 Python 大模型推理性能分析。读取本地 Hugging Face 配置，估算各卡显存、首 Token 时间、解码速度，搜索 TP / PP / DP / EP 方案。无需 GPU 或实测数据库。
 
 [中文文档](https://taishan1994.github.io/IFSim/) · [架构设计](docs/architecture.md) · [算子索引](docs/index.md)
 
 ## 快速开始
 
 Python 3.10+，在仓库根目录运行 `python -m pip install -e .`。
+
+```bash
+python -m ifsim predict examples/qwen3-8b --tp 2 --batch 4 --json
+python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --batches 1 4
+```
+
+[部署搜索与输出解读](docs/search.md) · [配置与硬件](docs/config.md) · [显存预算](docs/memory.md)
+
+示例为静态批次的理想估算，未校准实测，INT4 表示假设的权重存储格式。查看单个算子可使用以下 API。
 
 ```python
 from ifsim import H100, gemm

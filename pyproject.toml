@@ -4,9 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ifsim"
-version = "0.1.0"
+version = "1.0.0"
 description = "Analytical inference kernel cost models"
 requires-python = ">=3.10"
+
+[project.scripts]
+ifsim = "ifsim.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

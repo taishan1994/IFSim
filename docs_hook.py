@@ -6,10 +6,31 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
-from ifsim import H100, kernels
+from ifsim import H100, Model, kernels, search
+
+
+def ranking(example, cards, **options):
+    model = Model.from_hf(Path(__file__).parent / "examples" / example)
+    rows = search(model, cards, **options)
+    if not rows:
+        raise ValueError(f"No feasible plans for {example}")
+    lines = ["| TP/PP/DP/EP | 本地批量 | 全局请求 | 峰值 GiB | TTFT ms | TPOT ms | 输出 tok/s |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows[:5]:
+        p = r.plan
+        lines.append(f"| {p.tp}/{p.pp}/{p.dp}/{p.ep} | {p.batch} | {p.requests} | "
+                     f"{r.peak.total/2**30:.2f} | {r.ttft_ms:.2f} | "
+                     f"{r.tpot_ms:.3f} | {r.output_tps:.1f} |")
+    return "\n".join(lines)
 
 
 def on_page_markdown(markdown, page, **kwargs):
+    if page.file.src_uri == "search.md":
+        qwen = dict(example="qwen3-8b", cards=4, batches=[1, 4, 16], prompt=2048, output=256)
+        deep = ranking("deepseek-v32", 8, batches=[1, 4], dtype="int4", prompt=4096, output=128)
+        return (markdown.replace("<!-- qwen -->", ranking(**qwen))
+                .replace("<!-- latency -->", ranking(**qwen, objective="latency"))
+                .replace("<!-- deepseek -->", deep))
     if not page.file.src_uri.startswith("kernels/"):
         return markdown
     name = Path(page.file.src_uri).stem
