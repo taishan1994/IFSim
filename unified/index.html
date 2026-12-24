@@ -680,7 +680,7 @@
         <li class="md-nav__item">
   <a href="#implementation" class="md-nav__link">
     <span class="md-ellipsis">
-      9. 与 IFSim v1.0 的对应
+      9. 与 IFSim v1.1 的对应
     </span>
   </a>
   
@@ -744,7 +744,7 @@
   
   
   <span class="md-ellipsis">
-    部署分析
+    纯理论分析
     
   </span>
   
@@ -754,6 +754,148 @@
         
         <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
           <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            纯理论分析
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    分析报告与参数扫描
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../resources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    多层 Roofline 与拐点
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../distributed/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    多机通信与扩展效率
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    专家、KV、PD 与投机解码
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    部署分析
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             部署分析
           </label>
@@ -901,10 +1043,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
-          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
             
   
   
@@ -917,8 +1059,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             复合算子
           </label>
@@ -1043,10 +1185,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
         
           
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
             
   
   
@@ -1059,8 +1201,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
             <span class="md-nav__icon md-icon"></span>
             算子手册
           </label>
@@ -1732,7 +1874,7 @@
         <li class="md-nav__item">
   <a href="#implementation" class="md-nav__link">
     <span class="md-ellipsis">
-      9. 与 IFSim v1.0 的对应
+      9. 与 IFSim v1.1 的对应
     </span>
   </a>
   
@@ -1798,7 +1940,7 @@
 </table>
 <div class="admonition note">
 <p class="admonition-title">阅读时区分理论与软件输出</p>
-<p>IFSim v1.0 已实现局部 Roofline、均衡分片、串行阶段累计和静态批次搜索。下文进一步给出关键路径与分层网络的数学模型。多机算例为手工推导，当前命令行只接受一个 link 带宽。</p>
+<p>IFSim 1.1 支持<a href="../distributed/">显式跨机拓扑</a>与<a href="../analysis/">参数扫描</a>。未传拓扑时沿用单一带宽。关键路径描述通用数学模型，主预测仍按串行阶段累计。</p>
 </div>
 <h2 id="time">1. 统一时间公式<a class="headerlink" href="#time" title="Permanent link">&para;</a></h2>
 <h3 id="11">1.1 从工作量到完成时间<a class="headerlink" href="#11" title="Permanent link">&para;</a></h3>
@@ -1987,12 +2129,12 @@
 </tr>
 <tr>
 <td><a href="../kernels/attention/">因果 Prefill</a></td>
-<td>2bS²hd</td>
+<td>2bS(S+1)hd</td>
 <td>4bShd + 2bSgdv 字节</td>
 </tr>
 <tr>
 <td><a href="../kernels/attention/">Decode</a></td>
-<td>4bhLd</td>
+<td>4bh(L+1)d</td>
 <td>4bhd + 2bgLdv 字节，另计新 KV 写入</td>
 </tr>
 <tr>
@@ -2263,7 +2405,7 @@
 <p>若在固定序列长度下，每条请求的 KV 和峰值激活分别为 k、a，固定工作区和预留计入 M_fixed，则每卡可容纳的本地批量近似为</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>b</mi><mrow><mo>max</mo></mrow></msub><mo>&#x0003D;</mo><msub><mo>min</mo><mi>g</mi></msub><mrow><mo stretchy="true" fence="true" form="prefix">&#x0230A;</mo><mfrac><mrow><msub><mi>M</mi><mrow><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">y</mi></mrow><mo>&#x0002C;</mo><mi>g</mi></mrow></msub><mo>&#x02212;</mo><msub><mi>M</mi><mrow><mrow><mi mathvariant="normal">f</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">x</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">d</mi></mrow><mo>&#x0002C;</mo><mi>g</mi></mrow></msub></mrow><mrow><msub><mi>k</mi><mi>g</mi></msub><mo>&#x0002B;</mo><msub><mi>a</mi><mi>g</mi></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x0230B;</mo></mrow></mrow></math></div>
 
-<p>固定项包括权重。剩余容量为负时模型本身就装不下。若工作区随批量非线性增长，应逐个候选重新计算。v1.0 用整段 Prefill 工作区估算峰值，未单独模拟分配器和各缓冲的生命周期。</p>
+<p>固定项包括权重。剩余容量为负时模型本身就装不下。若工作区随批量非线性增长，应逐个候选重新计算。v1.1 用整段 Prefill 工作区估算峰值，未单独模拟分配器和各缓冲的生命周期。</p>
 <h2 id="metrics">7. 从一次前向到请求性能<a class="headerlink" href="#metrics" title="Permanent link">&para;</a></h2>
 <p>令 S 为输入长度，O 为生成长度，R 为同批完成的请求数。以下统一用秒，示例与 CLI 展示用毫秒。一次 Prefill 生成首个输出 Token，此后只需 O−1 次 Decode。</p>
 <h3 id="71-token">7.1 首 Token 时间与平均解码时间<a class="headerlink" href="#71-token" title="Permanent link">&para;</a></h3>
@@ -2316,7 +2458,7 @@
 </tr>
 </tbody>
 </table>
-<p>v1.0 使用一个或两个中间长度近似平均 Decode。若每步耗时随长度线性变化，中点法与逐步平均一致。跨越滑窗、稀疏上限或计算瓶颈切换时，两者可能不同。连续批处理或多个流水线批次重叠时，应改用观测窗口内完成的输出 Token 数除以窗口时长。</p>
+<p>v1.1 可用 <code>--exact-decode</code> 逐步计算，默认使用一个或两个中间长度近似平均 Decode。若每步耗时随长度线性变化，中点法与逐步平均一致。跨越滑窗、稀疏上限或计算瓶颈切换时，两者可能不同。连续批处理或多个流水线批次重叠时，应改用观测窗口内完成的输出 Token 数除以窗口时长。</p>
 <h2 id="optimization">8. 用统一公式搜索部署方案<a class="headerlink" href="#optimization" title="Permanent link">&para;</a></h2>
 <h3 id="81">8.1 定义候选与目标<a class="headerlink" href="#81" title="Permanent link">&para;</a></h3>
 <p>把并行度、本地批量 b、权重和 KV 精度、不同 rank 到物理节点的映射 τ 放入一个候选配置。</p>
@@ -2336,7 +2478,7 @@
 
 <p>S_first 与 S_step 是业务允许的两项时间上限。还需检查模型上下文、头数与 FFN 维度的切分约束、EP 专家整除、后端精度支持。O=1 时跳过 TPOT 约束。</p>
 <h3 id="83-ifsim">8.3 用真实的 IFSim 输出选择方案<a class="headerlink" href="#83-ifsim" title="Permanent link">&para;</a></h3>
-<p>以下以 <a href="https://github.com/taishan1994/IFSim/blob/1524903/examples/qwen3-8b/config.json">Qwen3‑8B 示例配置</a> 为例。使用四张 H100、BF16，输入 2048、输出 256，取本地批量 16，PP=EP=1。表中的时间和吞吐均为理论预测。</p>
+<p>以下以 <a href="https://github.com/taishan1994/IFSim/blob/main/examples/qwen3-8b/config.json">Qwen3‑8B 示例配置</a> 为例。使用四张 H100、BF16，输入 2048、输出 256，取本地批量 16，PP=EP=1。表中的时间和吞吐均为理论预测。</p>
 <table>
 <thead>
 <tr>
@@ -2355,7 +2497,7 @@
 <td style="text-align: right;">4</td>
 <td style="text-align: right;">64</td>
 <td style="text-align: right;">25.07</td>
-<td style="text-align: right;">524.00</td>
+<td style="text-align: right;">524.01</td>
 <td style="text-align: right;">6.098</td>
 <td style="text-align: right;">7880.7</td>
 </tr>
@@ -2366,7 +2508,7 @@
 <td style="text-align: right;">13.78</td>
 <td style="text-align: right;">314.24</td>
 <td style="text-align: right;">3.077</td>
-<td style="text-align: right;">7454.3</td>
+<td style="text-align: right;">7454.2</td>
 </tr>
 <tr>
 <td style="text-align: right;">4</td>
@@ -2393,8 +2535,8 @@
     <span class="nb">print</span><span class="p">(</span><span class="n">tp</span><span class="p">,</span> <span class="n">plan</span><span class="o">.</span><span class="n">requests</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">output_tps</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">feasible</span><span class="p">)</span>
 </code></pre></div>
 <h3 id="84">8.4 理论搜索和当前实现的差别<a class="headerlink" href="#84" title="Permanent link">&para;</a></h3>
-<p>数学模型允许使用不超过预算的卡数，并联合选择精度和机器布局。v1.0 的 <a href="../search/">search</a> 使用恰好指定的卡数，固定硬件与两项精度，枚举并行因子和传入的批量。比较不同预算或量化方案时要分别调用。多机布局仍需用第 5 节替换通信项，不能把单一 link 的结果直接当作拓扑感知预测。</p>
-<h2 id="implementation">9. 与 IFSim v1.0 的对应<a class="headerlink" href="#implementation" title="Permanent link">&para;</a></h2>
+<p>数学模型允许使用不超过预算的卡数，并联合选择精度和机器布局。v1.1 的 <a href="../search/">search</a> 使用恰好指定的卡数，固定硬件与两项精度，枚举并行因子和传入的批量。比较不同预算或量化方案时要分别调用。多机布局可通过 <a href="../distributed/">Topology</a> 显式指定。</p>
+<h2 id="implementation">9. 与 IFSim v1.1 的对应<a class="headerlink" href="#implementation" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
 <tr>
@@ -2405,19 +2547,19 @@
 <tbody>
 <tr>
 <td>局部工作量与峰值速率</td>
-<td><a href="https://github.com/taishan1994/IFSim/blob/1524903/src/ifsim/core.py">Work.on</a></td>
+<td><a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/core.py">Work.on</a></td>
 </tr>
 <tr>
 <td>算子形状和通信位置</td>
-<td><a href="https://github.com/taishan1994/IFSim/blob/1524903/src/ifsim/blocks.py">blocks.py</a></td>
+<td><a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py">blocks.py</a></td>
 </tr>
 <tr>
 <td>静态批次串行累计、显存和吞吐</td>
-<td><a href="https://github.com/taishan1994/IFSim/blob/1524903/src/ifsim/planner.py">planner.py</a></td>
+<td><a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py">planner.py</a></td>
 </tr>
 </tbody>
 </table>
-<p>v1.0 采用均衡分片、单一 link 和串行 PP，并用中间位置近似 Decode 平均值。本文的通用执行图与分层通信是数学扩展。现有 predict 和 search 不会自动推断跨机拓扑或求解资源调度。</p>
+<p>v1.1 支持最大覆盖与均匀路由、分页 KV、分层通信和逐位置 Decode。主预测仍按均衡分片和串行 PP，流水线气泡与重叠可在<a href="../distributed/">场景分析</a>中比较。</p>
 
 
 

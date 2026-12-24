@@ -339,7 +339,7 @@
   
   
   <span class="md-ellipsis">
-    部署分析
+    纯理论分析
     
   </span>
   
@@ -349,6 +349,148 @@
         
         <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
           <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            纯理论分析
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    分析报告与参数扫描
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    多层 Roofline 与拐点
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../distributed/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    多机通信与扩展效率
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    专家、KV、PD 与投机解码
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    部署分析
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             部署分析
           </label>
@@ -496,10 +638,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
-          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
             
   
   
@@ -512,8 +654,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
             <span class="md-nav__icon md-icon"></span>
             复合算子
           </label>
@@ -640,10 +782,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
         
           
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
             
   
   
@@ -656,8 +798,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7">
             <span class="md-nav__icon md-icon"></span>
             算子手册
           </label>
@@ -1126,16 +1268,17 @@ D = Bd(4HQ + 2GLv)
 <td>prefill</td>
 <td style="text-align: right;">S</td>
 <td style="text-align: right;">S</td>
-<td style="text-align: right;">S²/2，若 S &gt; window 则为 S×window</td>
+<td style="text-align: right;">U(U+1)/2 + (S−U)U</td>
 </tr>
 <tr>
 <td>decode</td>
 <td style="text-align: right;">1</td>
-<td style="text-align: right;">min(S−1, window)</td>
-<td style="text-align: right;">L</td>
+<td style="text-align: right;">U−1</td>
+<td style="text-align: right;">U</td>
 </tr>
 </tbody>
 </table>
+<p>U=min(S, window)，无窗口时 U=S。窗口包含当前位置。Decode 当前 K/V 假设仍在片上，参与计算但不计历史读取。</p>
 <p>省略 window 时不截断。示例中 seq 包含当前 Token，实际读取 4096 个历史位置。把 G 从 8 改为 32，可观察 GQA 与 MHA 的 KV 流量差别。</p>
 <p>计算时间为 F / tensor，访存时间为 D / hbm。取两者较大值。 </p>
 <h2 id="python">Python 示例<a class="headerlink" href="#python" title="Permanent link">&para;</a></h2>
@@ -1156,7 +1299,7 @@ D = Bd(4HQ + 2GLv)
 <tbody>
 <tr>
 <td>FLOPs（计入模型）</td>
-<td style="text-align: right;">268,435,456</td>
+<td style="text-align: right;">268,500,992</td>
 </tr>
 <tr>
 <td>HBM 字节</td>
@@ -1168,7 +1311,7 @@ D = Bd(4HQ + 2GLv)
 </tr>
 <tr>
 <td>计算时间</td>
-<td style="text-align: right;">0.271421 μs</td>
+<td style="text-align: right;">0.271487 μs</td>
 </tr>
 <tr>
 <td>访存时间</td>
@@ -1190,7 +1333,7 @@ D = Bd(4HQ + 2GLv)
 </table>
 <p>零表示该项没有计入模型或工作量为零。</p>
 <h2 id="_2">适用范围<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
-<p>沿用 AISim 的因果三角近似和窗口近似。无前缀复用。未单计 Softmax、RoPE、投影或 Decode 新 KV 写入。</p>
+<p>1.1 对普通注意力逐行统计因果配对数，替代早期的三角和窗口近似。无前缀计算复用。未单计 Softmax、RoPE、投影或 Decode 新 KV 写入。</p>
 <h2 id="_3">源码与依据<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
 <p>参考实现 · <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/perf_database/attention.rs#L1121">AISim 相关实现</a> · <a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/kernels.py">IFSim Python</a></p>
 <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">attention</span><span class="p">(</span><span class="n">batch</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">seq</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">heads</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">kv_heads</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">dim</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
@@ -1203,11 +1346,13 @@ D = Bd(4HQ + 2GLv)
     <span class="k">if</span> <span class="n">window</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">dimensions</span><span class="p">(</span><span class="n">window</span><span class="o">=</span><span class="n">window</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">phase</span> <span class="o">==</span> <span class="s2">"prefill"</span><span class="p">:</span>
-        <span class="n">pairs</span> <span class="o">=</span> <span class="n">seq</span><span class="o">*</span><span class="n">window</span> <span class="k">if</span> <span class="n">window</span> <span class="ow">and</span> <span class="n">seq</span> <span class="o">&gt;</span> <span class="n">window</span> <span class="k">else</span> <span class="n">seq</span><span class="o">*</span><span class="n">seq</span><span class="o">/</span><span class="mi">2</span>
+        <span class="n">span</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">window</span> <span class="ow">or</span> <span class="n">seq</span><span class="p">)</span>
+        <span class="n">pairs</span> <span class="o">=</span> <span class="n">span</span><span class="o">*</span><span class="p">(</span><span class="n">span</span><span class="o">+</span><span class="mi">1</span><span class="p">)</span><span class="o">//</span><span class="mi">2</span> <span class="o">+</span> <span class="p">(</span><span class="n">seq</span><span class="o">-</span><span class="n">span</span><span class="p">)</span><span class="o">*</span><span class="n">span</span>
         <span class="n">queries</span> <span class="o">=</span> <span class="n">kv_rows</span> <span class="o">=</span> <span class="n">seq</span>
     <span class="k">elif</span> <span class="n">phase</span> <span class="o">==</span> <span class="s2">"decode"</span><span class="p">:</span>
         <span class="n">queries</span> <span class="o">=</span> <span class="mi">1</span>
-        <span class="n">pairs</span> <span class="o">=</span> <span class="n">kv_rows</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">seq</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">window</span> <span class="ow">or</span> <span class="n">seq</span><span class="p">)</span>
+        <span class="n">pairs</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">window</span> <span class="ow">or</span> <span class="n">seq</span><span class="p">)</span>
+        <span class="n">kv_rows</span> <span class="o">=</span> <span class="n">pairs</span><span class="o">-</span><span class="mi">1</span>  <span class="c1"># current K/V are already on chip</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"phase must be prefill or decode"</span><span class="p">)</span>
     <span class="n">flops</span> <span class="o">=</span> <span class="mi">4</span><span class="o">*</span><span class="n">batch</span><span class="o">*</span><span class="n">heads</span><span class="o">*</span><span class="n">dim</span><span class="o">*</span><span class="n">pairs</span>
