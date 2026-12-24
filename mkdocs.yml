@@ -1,0 +1,57 @@
+site_name: IFSim
+site_url: https://taishan1994.github.io/IFSim/
+repo_url: https://github.com/taishan1994/IFSim
+repo_name: taishan1994/IFSim
+theme:
+  name: material
+  language: zh
+  font: false
+  icon:
+    logo: material/chart-bell-curve-cumulative
+  features:
+    - navigation.sections
+    - navigation.footer
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - scheme: default
+      primary: teal
+      toggle:
+        icon: material/weather-night
+        name: 深色模式
+    - scheme: slate
+      primary: teal
+      toggle:
+        icon: material/weather-sunny
+        name: 浅色模式
+plugins:
+  - search:
+      lang: [en, zh]
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+hooks:
+  - docs_hook.py
+extra_css: [style.css]
+nav:
+  - 快速开始: index.md
+  - 架构与计算约定: architecture.md
+  - 算子手册:
+      - 'GEMM · 矩阵乘法': kernels/gemm.md
+      - 'BMM · 批量矩阵乘法': kernels/bmm.md
+      - 'Grouped GEMM · 专家矩阵乘法': kernels/grouped_gemm.md
+      - 'Elementwise · 逐元素操作': kernels/elementwise.md
+      - 'Reduction · 行求和': kernels/reduction.md
+      - 'MemoryOp · 数据搬运': kernels/memory_op.md
+      - 'Embedding · 词向量查表': kernels/embedding.md
+      - 'Quantization · 量化缩放': kernels/quantization.md
+      - 'Attention · 预填充与解码': kernels/attention.md
+      - 'Top‑K · 路由筛选': kernels/topk.md
+      - 'Collective · 集合通信': kernels/collective.md
+      - 'P2P · 点对点传输': kernels/p2p.md
