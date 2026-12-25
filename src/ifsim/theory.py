@@ -123,7 +123,7 @@ class Topology:
         if not volume or not count:
             return 0, 0
         g = self.per_node
-        if name == "cp_ring_kv":
+        if name in ("cp_ring_kv", "gdn_handoff", "gdn_broadcast"):
             # Synchronous steps wait for the slowest edge, including ring wrap.
             amount = volume*count
             return (0, amount) if plan.tp*plan.prefill_ranks > g else (amount, 0)

@@ -4,7 +4,7 @@ from math import ceil
 
 from .attention import _floor_sum
 
-ALGORITHMS = ("ring", "contiguous", "zigzag", "ulysses")
+ALGORITHMS = ("ring", "contiguous", "zigzag", "ulysses", "handoff")
 
 
 def _parts(n, p, zigzag):

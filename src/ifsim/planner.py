@@ -4,12 +4,13 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from itertools import product
-from math import ceil
+from math import ceil, log2
 
 from .sparse import FUSION_MODES, causal_count
 from .moe import MoEConfig, grouped_cost
 from .latent import latent_cost
 from .attention import AttentionConfig, attention_cost
+from .hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
 from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from .continuous import simulate
 from .context_kv import sharded_ops
@@ -126,7 +127,7 @@ def kv_row_width(m, p):
 def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch_extra,
            block, prefix, rounds, gdn_count=0, state=0, logits=1, gather=False, last=True, chunk=64, background_length=0,
            lanes=None, reserved_pages=None, paused=0,
-           attention_config=None, attention_workspace=0, moe_workspace=0, decoding=False):
+           attention_config=None, attention_workspace=0, moe_workspace=0, decoding=False, handoff=False):
     # The last sampled token is never fed back through the model.
     rows = seq+max(output-1, 0)
     row = kv_row_width(m, p)
@@ -163,7 +164,7 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
                 attention_workspace = max(attention_workspace, 4*bg*m.index_top)
         scratch_extra += attention_workspace
     # Peak scratch estimate for unfused projections and routing.
-    degree = p.prefill_ranks if split_dense(m, p) else 1
+    degree = p.prefill_ranks if handoff or split_dense(m, p) else 1
     if lanes is not None:
         t = sum(ceil(x.query/degree) for x in lanes)
     else:
@@ -213,9 +214,9 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
         scratch = max(scratch, index_bytes+2*t*(2*h+m.index_heads*m.index_dim))
     if gdn_count:
         # Two FP32 chunk matrices plus transformed K and V for all padded chunks.
-        padded = 0 if decoding else p.batch*ceil(max(r.query for r in rounds)/chunk)*chunk
+        padded = 0 if decoding else p.batch*ceil(max(r.query for r in rounds)/(degree*chunk))*chunk
         if lanes:
-            padded = sum(ceil(x.query/chunk)*chunk for x in lanes if not x.decode)
+            padded = sum(ceil(x.query/(degree*chunk))*chunk for x in lanes if not x.decode)
         scratch = max(scratch, 4*padded*(m.value_heads//p.tp)*(2*chunk+m.key_dim+m.value_dim)
                       + 2*t*(2*h+qkv))
     if last or (not m.layer_types and logits == 1 and not gather):
@@ -298,6 +299,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("EP request scheduling and dynamic hotspots require requests")
     cp = plan.context_parallel
     validate_context(model, plan, attn, serving)
+    handoff = cp_algorithm == "handoff"
+    if handoff and not model.gdn_layers:
+        raise Incompatible("handoff requires GDN layers")
     position_shards = cp and bool(model.latent or model.window)
     if position_shards and (cp_algorithm != "ring" or ring_overlap):
         raise Incompatible("replicated Q with position shards has no prefill ring")
@@ -328,7 +332,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         execution = execution or dict(mode=performance_model)
         execution["context"] = dict(cp=plan.cp, pcp=plan.pcp, dcp=plan.dcp,
                                     prefill_ranks=plan.prefill_ranks, kv_ranks=plan.kv_ranks,
-                                    shard_dense=split_dense(model, plan), page_span=block*plan.kv_ranks,
+                                    shard_dense=handoff or split_dense(model, plan), page_span=block*plan.kv_ranks,
                                     prefill="kv_shard" if position_shards else cp_algorithm if plan.prefill_ranks > 1 else "local", ring_overlap=ring_overlap,
                                     decode="all_gather_merge" if plan.kv_ranks > 1 else "local")
     if tiled:
@@ -423,7 +427,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     cost_attention = lru_cache(maxsize=512)(attention_cost)
     cost_shards = lru_cache(maxsize=512)(sharded_ops)
     cost_context = lru_cache(maxsize=512)(context_ops)
-    degree = p.prefill_ranks if split_dense(m, p) else 1
+    degree = p.prefill_ranks if handoff or split_dense(m, p) else 1
 
     def phase(seq, decode, segment=None, lanes=None, sources=None, step=0, ep_stages=None, source=0, program=None):
         times = Counter()
@@ -718,6 +722,32 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     add(Op("combine_unpack", Work(sent, sent*(4*m.hidden+4), scalar=True)), count)
             return scratch
 
+        def run_chain(op, count):
+            # Token-wise GEMMs run on each shard. Conv and delta dependencies
+            # serialize the active intervals and preserve one final state per rank.
+            b, rows, _, offset = op.span or (p.batch, seq, False, history)
+            ranks = min(rows, degree)
+            g, h = m.key_heads//p.tp, m.value_heads//p.tp
+            k, v = m.key_dim, m.value_dim
+            for i in range(ranks):
+                length = rows//ranks+int(i < rows % ranks)
+                initial = bool(i or offset)
+                if op.name == "conv1d":
+                    part = causal_conv1d(b, length, 2*g*k+h*v, m.conv_kernel)
+                    if initial:
+                        part = replace(part, hbm_bytes=part.hbm_bytes+part.state_bytes)
+                else:
+                    part = chunk_gated_delta_rule(b, length, h, k, v, chunk, key_heads=g, initial=initial)
+                add(replace(op, work=replace(part, state_bytes=part.state_bytes if i == 0 else 0)), count)
+                if i:
+                    work["state_read_bytes"] += count*part.state_bytes
+                if i+1 < ranks:
+                    add(Op("gdn_handoff", Work(link_bytes=part.state_bytes)), count)
+                    work["gdn_handoff_bytes"] += count*part.state_bytes
+            hops = ceil(log2(degree))
+            add(Op("gdn_broadcast", Work(link_bytes=hops*part.state_bytes)), count)
+            work["gdn_broadcast_bytes"] += count*hops*part.state_bytes
+
         def run(key, ops, count):
             kind, index = key
             resident = Counter()
@@ -735,6 +765,13 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     # Local BF16 routing scores, one multiply per expert and K-1 adds.
                     op = replace(op, work=Work(t*m.hidden*(2*m.top-1),
                                                2*t*((m.top+1)*m.hidden+m.top), scalar=True))
+                if handoff and op.name in ("conv1d", "delta_chunk") and not (
+                        op.span[2] if op.span else decode or op.background):
+                    if op.weights:
+                        resident["parameters"] += op.weights
+                        resident["payload"] += op.weights*w
+                    run_chain(op, count)
+                    continue
                 context_kernel = cp and (p.kv_ranks > 1 or not (
                     op.span[2] if op.span else decode or op.background))
                 if position_shards and op.name == "latent_read":
@@ -926,7 +963,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         stages.append(memory(m, p, prompt, output, weight_bytes, kv, reserve, depth, routed,
                              summary["scratch"], block, prefix, rounds, gdn_count,
                              states.get("linear_attention", 0), logits, gather_logits, last, chunk,
-                             decode_history+active_steps, attention_config=attn,
+                             decode_history+active_steps, attention_config=attn, handoff=handoff,
                              attention_workspace=pre_work["attention_workspace_bytes"], moe_workspace=moe_workspace))
     def checkpoint_at(index, size):
         if not size or sm.preempt_layer is None:
@@ -954,7 +991,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             local = [memory(m, p, t, 0, weights, kv, reserve, depth, routed,
                             work["conversion_scratch"], block, 0, [segment], gdn_count,
                             states.get("linear_attention", 0), 1, gather_logits, last, chunk,
-                            lanes=lanes, reserved_pages=pages, paused=paused, attention_config=attn,
+                            lanes=lanes, reserved_pages=pages, paused=paused, attention_config=attn, handoff=handoff,
                             attention_workspace=work["attention_workspace_bytes"], moe_workspace=work["moe_workspace_bytes"])
                      for weights, depth, routed, gdn_count, last in layout]
             if work["checkpoint_bytes"]:
@@ -1111,7 +1148,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 mem = memory(m, p, prompt, output, weights, kv, reserve, depth, routed,
                              metadata[i]["scratch"], block, prefix, [seg], gdn_count,
                              states.get("linear_attention", 0), logits, gather_logits, last, chunk,
-                             decode_history+active_steps, attention_config=attn,
+                             decode_history+active_steps, attention_config=attn, handoff=handoff,
                              attention_workspace=att_bytes, moe_workspace=expert_bytes, decoding=decode)
                 local.append(replace(stages[i], activation=mem.activation, checkpoint=checkpoint_at(i, checkpoint)))
             priced, pending = pool.preview(key, local)

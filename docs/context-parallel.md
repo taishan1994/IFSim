@@ -193,8 +193,20 @@ Python 对应固定参数 `cp_algorithm`、`ring_overlap`，搜索参数 `cp_alg
 - DSA 先给本地可见索引打分。若某行可见 L 个位置，每卡最多提交 c=min(TopK,ceil(L/CP)) 个候选，每个 FP32 分数和 ID 合计 8 字节。每卡发送 8c(CP−1) 字节，再从 CP × c 项中选全局 Top-K。具体布局按位置归属统计，scattered 用均衡近似。暂限预排序、无跨查询融合和额外随机访问惩罚。
 - 例如 L=8，CP=2，Top-K=3，每卡打分 4 项，最多交换 24 字节，合并成全局 3 项。recent 布局下最忙卡只需处理其中 2 项。报告里的 `cp_topk_gather`、`cp_topk_merge` 与注意力归约分别计时。分块后端按 Tile 内可见位置并集的上界估算。
 
+## 混合模型的状态交接
+
+```bash
+python -m ifsim search examples/qwen3.8-27b --device b200 --cards 2 --cp-sizes 2 --cp-algorithms ring handoff --batches 1 --prompt 8192 --output 1024
+```
+
+`handoff` 按时间连续分片。投影、FFN 和 Gated GQA 的 Gate 在本地分片执行，Attention 用连续分片的环。GDN 的卷积和递推沿时间顺序串行，逐段计算实际长度对应的卷积和向上对齐到 GDN Chunk 的 Delta 成本。后续段必须读取前段状态。
+
+每层每请求需交接的字节 S 等于 FP32 矩阵 4 × 值头数 × 键维 × 值维，加上 BF16 卷积状态 2 × 通道数 × 卷积槽数，头数均为 TP 后的本地值。若有 J=min(n,P) 个非空段，关键路径传递 (J−1)S 字节。末段用树形广播同步最终状态，另计 ceil(log₂P)S 字节。下一轮各成员都有初态，Decode 不再串行交接。
+
+上例中 48 层累计交接和广播各 147.75 MiB。默认复制路径的理论 TTFT 为 203.066 ms，交接路径为 106.623 ms，主要来自投影与 FFN 切分。状态容量和 Decode 耗时保持一致。
+
 ## 适用范围
 
-- 支持全局 MHA、GQA 和 Gated GQA。混合 GDN 与 MoE 采用保守路径，保留完整的非注意力计算及状态，按 `cp_output_gather` 计入输出还原。当前没有模拟 GDN 跨块状态传递或 CP 与专家路由融合。
+- 支持全局 MHA、GQA 和 Gated GQA。混合 GDN 与 MoE 默认采用保守路径，保留完整的非注意力计算及状态，按 `cp_output_gather` 计入输出还原。混合模型还可显式选择 handoff。未模拟 CP 与专家路由融合。
 - 嵌套单卡 Split-KV、分片请求的跨 EP 或 DP 迁移暂不组合使用。固定计划给出不兼容原因，搜索跳过该组合。
 - 默认同步环、通信与计算串行，可显式指定逐步重叠比例、无额外网络启动延迟。未计采样后 Token 广播、链路拥塞或跨流隐藏。实际收益取决于实现、拓扑和负载，不能把表中数值视为实测性能。

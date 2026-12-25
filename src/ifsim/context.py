@@ -169,7 +169,7 @@ def context_ops(m, p, b, query, history, decode, kv, scale_group, config, block,
         ops.append(("cp_softmax_merge", split_reduction(bh, shards, d), None, None))
     if ulysses:
         send("ulysses_out", query_buffer*(ring-1)/ring)
-    if not decode and ring > 1 and not split_dense(m, p):
+    if not decode and ring > 1 and algorithm != "handoff" and not split_dense(m, p):
         local_out = 2*b*sequence_heads*ceil(query/ring)*d
         send("cp_output_gather", local_out*(ring-1))
         workspace += local_out*ring
