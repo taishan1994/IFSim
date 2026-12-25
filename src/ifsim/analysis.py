@@ -57,7 +57,7 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
     kv = kv_width(m, options.get("kv_dtype", "bf16"), options.get("kv_group_size"))
     hw = device.hardware(dtype)
     row = (m.latent+m.rope+m.index_dim if m.latent else 2*kv_heads(m, p)*m.dim)
-    per_position = kv*row*(m.layers-m.gdn_layers)*p.batch
+    per_position = kv*row*(m.layers-m.gdn_layers)*p.batch/p.kv_ranks
     projected = m.heads//p.tp
     name = "q_up" if m.latent else "qkv"
     n = projected*(m.nope+m.rope) if m.latent else (projected+2*kv_heads(m, p))*m.dim

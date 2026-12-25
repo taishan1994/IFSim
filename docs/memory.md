@@ -25,6 +25,8 @@ peak = max(total over PP stages)
 
 ## KV Cache
 
+[上下文分片](context-parallel.md)时，每卡每页仍为 block 行。下文逻辑页跨度改为 block × CP × DCP，完整共享页也按此跨度判断。PCP 保留副本。GDN 状态单独计费，Ring 缓冲与分布式归约工作区进入 activation。
+
 [滑动窗口 MLA 与 DSA](window-fusion.md)按窗口限制常驻行数，索引器与主核共用页表。每个 Prefill 块仍需展开块内所有新行和至多 W−1 行历史。跨查询融合只在 CTA 内暂存掩码和位置，不改变常驻 KV 容量。
 
 令 B 为每个注意力副本的批量，L 为本阶段层数，S 为实际写入的最大位置数（输入长度 + 输出长度 − 1，最后生成的 Token 不再送回模型），w 为 KV 元素字节数。

@@ -9,16 +9,18 @@ python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --routing un
 
 三个拓扑参数需一起提供，依次为每节点卡数、每台机器总单向出口 GB/s、单卡网络上限 GB/s。机内速率沿用 Device.link。若不指定拓扑则沿用单链路模型。
 
-固定连续 rank 排布，TP 维变化最快，然后是 EP、PP、DP。跨节点时要求组与节点边界对齐。跨越部分节点的非均匀组无法表示，搜索会跳过。例中 TP=8 覆盖两台机器，每卡可用 12.5 GB/s。若改为 TP=4、DP=2，两个 TP 组各在一台机器内，无跨机归约。
+固定连续 rank 排布，TP 维变化最快，然后是 CP、PCP、EP、PP、DP，DCP 在 TP 内分组。跨节点时要求组与节点边界对齐。跨越部分节点的非均匀组无法表示，搜索会跳过。例中 TP=8 覆盖两台机器，每卡可用 12.5 GB/s。若改为 TP=4、DP=2，两个 TP 组各在一台机器内，无跨机归约。
 
 | 类别 | 流量分配 |
 | --- | --- |
 | TP AllReduce | 按[三阶段分层算法](unified.md#multi-node)拆分。组大小 p、每节点参与 g 卡时，远端流量占已计总量的 (p−g)/(g(p−1)) |
+| [Ring Attention](context-parallel.md) | 同步轮次按最慢一条边计价。环跨节点时，每轮采用跨节点速率 |
+| CP / DCP AllGather | 按各自组大小及节点内成员数分层，先 DCP 后 CP |
 | EP AllToAll | 本机 EP 组内有 g 个位置、共 e 个位置，排除自身后远端占比为 (e−g)/(e−1) |
 | PP P2P | 分别计数同机和跨机边界，每跨一个边界传一次完整本地激活 |
 | DP | 副本间没有常规前向同步 |
 
-单卡通信组没有流量。网络上限按 min(单卡上限, 节点出口 / min(每节点卡数, TP×EP)) 计算。假设同阶段对应的 rank 同时传输，不模拟交换机拥塞。分层通信的时间串行相加。JSON 中查看 `prefill_ms`、`decode_ms` 的 .intra 与 .inter，以及对应 work 的 intra_bytes、inter_bytes。
+单卡通信组没有流量。网络上限按 min(单卡上限, 节点出口 / min(每节点卡数, TP×CP×PCP×EP)) 计算。假设同阶段对应的 rank 同时传输，不模拟交换机拥塞。分层通信的时间串行相加。JSON 中查看 `prefill_ms`、`decode_ms` 的 .intra 与 .inter，以及对应 work 的 intra_bytes、inter_bytes。
 
 ## 复算一个集合通信
 

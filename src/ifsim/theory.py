@@ -109,7 +109,7 @@ def speculative(k, acceptance, draft_s, verify_s, baseline_s, extra_s=0):
 
 @dataclass(frozen=True)
 class Topology:
-    """Contiguous ranks, fastest-changing dimension TP, then EP, PP and DP."""
+    """Contiguous ranks, fastest-changing dimension TP, then CP, PCP, EP, PP and DP."""
     per_node: int
     node_gbs: float
     gpu_gbs: float
@@ -123,20 +123,30 @@ class Topology:
         if not volume or not count:
             return 0, 0
         g = self.per_node
+        if name == "cp_ring_kv":
+            # Synchronous steps wait for the slowest edge, including ring wrap.
+            amount = volume*count
+            return (0, amount) if plan.tp*plan.prefill_ranks > g else (amount, 0)
         if name == "pipeline":
             # Count crossings of contiguous stage boundaries within a DP replica.
-            span = plan.tp*plan.ep
+            span = plan.tp*plan.prefill_ranks*plan.ep
             cross = min(count, (plan.pp*span-1)//g)
             return volume*(count-cross), volume*cross
         if name in ("dispatch", "combine"):
             ranks = plan.ep
-            local = min(ranks, max(1, g//plan.tp))
+            local = min(ranks, max(1, g//(plan.tp*plan.prefill_ranks)))
             remote = (ranks-local)/(ranks-1)
         else:
-            ranks = plan.tp
-            local = min(g, ranks)
+            ranks, stride = plan.tp, 1
+            if name == "cp_output_gather":
+                ranks, stride = plan.prefill_ranks, plan.tp
+            elif name in ("dcp_query_gather", "dcp_history_gather", "dcp_partial_gather"):
+                ranks = plan.dcp
+            elif name == "cp_partial_gather":
+                ranks, stride = plan.cp, plan.tp
+            local = min(max(1, g//stride), ranks)
             remote = (ranks-local)/(local*(ranks-1))
         return volume*count*(1-remote), volume*count*remote
 
     def network_rate(self, plan):
-        return min(self.gpu_gbs, self.node_gbs/min(self.per_node, plan.tp*plan.ep))*1e9
+        return min(self.gpu_gbs, self.node_gbs/min(self.per_node, plan.tp*plan.prefill_ranks*plan.ep))*1e9

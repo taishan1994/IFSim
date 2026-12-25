@@ -237,11 +237,11 @@ def layer(m, p, routed, seq, decode, width, kv, routing="maximum", *,
         yield norm
 
 
-def packed_layer(m, p, kind, lanes, width, kv, routing, *, chunk, detailed, fused):
+def packed_layer(m, p, kind, lanes, width, kv, routing, *, chunk, detailed, fused, local_tokens=None):
     """Pack token-wise kernels once. Keep attention and recurrence sequence-local."""
     from collections import Counter
 
-    tokens = sum(x.query for x in lanes)
+    tokens = local_tokens or sum(x.query for x in lanes)
     local = {"attention", "cache_store", "conv1d", "delta_step", "delta_chunk",
              "index_score", "index_topk", "latent_read", "mla_prefill", "mla_decode",
              "kv_up", "absorb_q", "expand_v"}

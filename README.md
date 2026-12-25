@@ -1,6 +1,6 @@
 # IFSim
 
-IFSim 是一个纯 Python 大模型推理性能分析工具。读取本地 Hugging Face 配置和硬件规格，即可估算算子耗时、显存占用、首 Token 延迟和解码吞吐，搜索 TP、PP、DP、EP 部署方案。无需 GPU 或实测数据库。
+IFSim 是一个纯 Python 大模型推理性能分析工具。读取本地 Hugging Face 配置和硬件规格，即可估算算子耗时、显存占用、首 Token 延迟和解码吞吐，搜索 TP、PP、DP、EP 和[上下文并行](docs/context-parallel.md)部署方案。无需 GPU 或实测数据库。
 
 [中文文档](https://taishan1994.github.io/IFSim/) · [架构设计](docs/architecture.md) · [算子索引](docs/index.md#算子索引) · [开发日志](DEVELOPMENT.md)
 

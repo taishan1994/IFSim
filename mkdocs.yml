@@ -48,12 +48,13 @@ nav:
       - 硬件感知 Roofline、Tile 与 Wave: execution.md
       - FlashAttention、PagedAttention 与 Split-KV: attention-backends.md
       - 多机通信与扩展效率: distributed.md
+      - 上下文并行与 Ring Attention: context-parallel.md
       - 专家、KV、PD 与投机解码: scenarios.md
   - 部署分析:
       - 模型、硬件与精度: config.md
       - 量化、反量化与混合精度: precision.md
       - 显存预算: memory.md
-      - TP / PP / DP / EP: parallel.md
+      - TP / PP / DP / EP / CP: parallel.md
       - TTFT、TPOT 与吞吐: performance.md
       - 方案搜索与实战: search.md
   - 请求调度:

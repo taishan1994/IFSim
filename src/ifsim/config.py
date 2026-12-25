@@ -188,13 +188,28 @@ class Plan:
     dp: int = 1
     ep: int = 1
     batch: int = 1
+    cp: int = 1
+    pcp: int = 1
+    dcp: int = 1
+
+    @property
+    def prefill_ranks(self):
+        return self.cp*self.pcp
+
+    @property
+    def kv_ranks(self):
+        return self.cp*self.dcp
+
+    @property
+    def context_parallel(self):
+        return self.prefill_ranks > 1 or self.dcp > 1
 
     def __post_init__(self):
         dimensions(**vars(self))
 
     @property
     def cards(self):
-        return self.tp*self.pp*self.dp*self.ep
+        return self.tp*self.pp*self.dp*self.ep*self.prefill_ranks
 
     @property
     def requests(self):

@@ -147,8 +147,10 @@ def main():
     parser.add_argument("--detailed", action="store_true")
     parser.add_argument("--unfused-swiglu", action="store_true")
     parser.add_argument("--overlap", type=float, help="analyze only, scenario fraction in [0,1]")
-    for name in ("tp", "pp", "dp", "ep", "batch"):
+    for name in ("tp", "pp", "dp", "ep", "batch", "cp", "pcp", "dcp"):
         parser.add_argument("--"+name, type=int)
+    for name in ("cp", "pcp", "dcp"):
+        parser.add_argument("--"+name+"-sizes", type=int, nargs="+")
     parser.add_argument("--cards", type=int)
     parser.add_argument("--batches", type=int, nargs="+")
     parser.add_argument("--max-ttft-ms", type=float)
@@ -260,11 +262,11 @@ def main():
             system = SYSTEMS.get(ALIASES.get(a.device, a.device))
             if system is None or options["topology"] is not None:
                 parser.error("system topology needs a built-in device without manual fabric flags")
-            cards = a.cards or (a.tp or 1)*(a.pp or 1)*(a.dp or 1)*(a.ep or 1)
+            cards = a.cards or (a.tp or 1)*(a.pp or 1)*(a.dp or 1)*(a.ep or 1)*(a.cp or 1)*(a.pcp or 1)
             if a.system_topology == "node" and system.per_rack and cards > system.per_rack:
                 parser.error("use --system-topology rack for cross-rack plans")
             options["topology"] = system.topology(rack=a.system_topology == "rack")
-        fixed = [a.tp, a.pp, a.dp, a.ep, a.batch]
+        fixed = [a.tp, a.pp, a.dp, a.ep, a.batch, a.cp, a.pcp, a.dcp]
         if a.command == "search":
             if any(x is not None for x in fixed) or a.cards is None:
                 parser.error("search requires --cards and uses --batches instead of fixed plan flags")
@@ -275,6 +277,7 @@ def main():
                           max_mixed_ms=a.max_mixed_ms, chunk_sizes=a.chunk_sizes, kv_split_sizes=a.kv_split_sizes,
                           dsa_fusion_sizes=a.dsa_fusion_sizes, dsa_fusion_modes=a.dsa_fusion_modes,
                           moe_chunk_counts=a.moe_chunk_counts, moe_placements=a.moe_placements, ep_policies=a.ep_policies, ep_sizes=a.ep_sizes, migration_policies=a.migration_policies,
+                          cp_sizes=a.cp_sizes, pcp_sizes=a.pcp_sizes, dcp_sizes=a.dcp_sizes,
                           dp_sizes=a.dp_sizes, dp_policies=a.dp_policies, dp_migration_policies=a.dp_migration_policies, copy_overlaps=a.copy_overlaps,
                           cuda_graph_modes=[v == "on" for v in a.cuda_graph_modes] if a.cuda_graph_modes else None,
                           graph_pools=a.graph_pools, sm_preemption_modes=a.sm_preemption_modes,
@@ -283,7 +286,7 @@ def main():
                           inflight_limits=a.inflight_limits, contention_modes=a.contention_modes,
                           objective=a.objective or "throughput", **options)[:a.limit or 5]
         else:
-            if any(x is not None for x in (a.cards, a.batches, a.max_ttft_ms,
+            if any(x is not None for x in (a.cards, a.cp_sizes, a.pcp_sizes, a.dcp_sizes, a.batches, a.max_ttft_ms,
                                            a.max_tpot_ms, a.objective, a.limit, a.chunk_sizes, a.kv_split_sizes, a.dsa_fusion_sizes, a.dsa_fusion_modes, a.moe_chunk_counts, a.moe_placements, a.ep_policies, a.ep_sizes, a.migration_policies, a.dp_sizes, a.dp_policies, a.dp_migration_policies, a.copy_overlaps, a.inflight_limits, a.contention_modes, a.cuda_graph_modes,
                                            a.copy_stream_counts, a.dma_engine_counts, a.arbitrations, a.priorities, a.graph_pools, a.sm_preemption_modes, a.preempt_sm_counts, a.max_mixed_ms)):
                 parser.error("use search for card budgets, constraints and ranking")
@@ -307,7 +310,9 @@ def main():
         print("No feasible plan. Check memory, context, batches and latency limits.")
     else:
         show = a.chunk_report or a.prefill_chunk_size or a.chunk_sizes or a.decode_batch or any(len(r.chunk_report) > 1 for r in rows)
-        print("TP PP DP EP Batch Requests PeakGiB TTFT_ms TPOT_ms Output_tok/s Status" +
+        context = any(r.plan.context_parallel for r in rows)
+        print("TP PP DP EP Batch" + (" CP PCP DCP" if context else "") +
+              " Requests PeakGiB TTFT_ms TPOT_ms Output_tok/s Status" +
               (" Chunk Rounds MixedMean_ms MixedMax_ms" if show else "") +
               (" KV_Splits" if a.attention_backend == "split_kv" else "") +
               (" DSA_Fusion" if a.dsa_fusion_sizes or a.dsa_fusion else "") +
@@ -315,7 +320,9 @@ def main():
               (" MoE_Placement MoE_Chunks" if grouped else ""))
         for r in rows:
             step = "-" if r.tpot_ms is None else f"{r.tpot_ms:.3f}"
-            print(*vars(r.plan).values(), r.plan.requests, f"{r.peak.total/GIB:.2f}",
+            p = r.plan
+            print(p.tp, p.pp, p.dp, p.ep, p.batch, *([p.cp, p.pcp, p.dcp] if context else []),
+                  p.requests, f"{r.peak.total/GIB:.2f}",
                   f"{r.ttft_ms:.2f}", step, f"{r.output_tps:.1f}", "OK" if r.fits else "OOM",
                   *([r.prefill_chunk_size or "auto", len(r.chunk_report),
                      f"{r.mixed_tpot_ms:.4f}" if r.mixed_tpot_ms else "-",

@@ -402,13 +402,13 @@ v1.1 可用 `--exact-decode` 逐步计算，默认使用一个或两个中间长
 把并行度、本地批量 b、权重和 KV 精度、不同 rank 到物理节点的映射 τ 放入一个候选配置。
 
 $$
-\theta=(TP,PP,DP,EP,b,Q_w,Q_{\mathrm{KV}},\tau)
+\theta=(TP,PP,DP,EP,CP,PCP,DCP,b,Q_w,Q_{\mathrm{KV}},\tau)
 $$
 
-按 IFSim 的并行约定，EP 组内的注意力副本处理独立请求。因此总卡数和全局请求数为
+[上下文并行](context-parallel.md)的 DCP 复用 TP 内的 KV 副本，CP 和 PCP 各自占卡。按 IFSim 的并行约定，EP 组内的注意力副本处理独立请求。因此总卡数和全局请求数为
 
 $$
-n(\theta)=TP\cdot PP\cdot DP\cdot EP,\qquad R(\theta)=b\cdot DP\cdot EP
+n(\theta)=TP\cdot PP\cdot DP\cdot EP\cdot CP\cdot PCP,\qquad R(\theta)=b\cdot DP\cdot EP
 $$
 
 给定输入输出长度，若追求满足时延约束的最高吞吐，可写成

@@ -12,6 +12,7 @@ from .latent import latent_cost
 from .attention import AttentionConfig, attention_cost
 from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from .continuous import simulate
+from .context import context_ops, split_dense, validate_context
 from .cuda import CudaConfig, Program, ordered, signature, submission
 from .fabric import Fabric
 from .graph_pool import GraphPool
@@ -128,9 +129,10 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
     rows = seq+max(output-1, 0)
     row = kv_row_width(m, p)
     rows = min(rows, m.window or rows)
-    blocks = p.batch*ceil(rows/block) - (p.batch-1)*(prefix//block)
+    page_span = block*p.kv_ranks
+    blocks = p.batch*ceil(rows/page_span) - (p.batch-1)*(prefix//page_span)
     bg = rounds[0].decode_batch
-    blocks += bg*ceil(min(background_length, m.window or background_length)/block)
+    blocks += bg*ceil(min(background_length, m.window or background_length)/page_span)
     if lanes is not None:
         blocks = reserved_pages
         state *= len(lanes)+paused
@@ -138,7 +140,7 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
     if attention_config and layers > gdn_count:
         if attention_config.paged:
             # Logical page table entries are not shared even for shared KV payloads.
-            entries = blocks+(p.batch-1)*(prefix//block)
+            entries = blocks+(p.batch-1)*(prefix//page_span)
             cache += entries*attention_config.page_bytes
         if not lanes and attention_config.backend == "split_kv":
             def workspace(batch, length):
@@ -159,7 +161,11 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
                 attention_workspace = max(attention_workspace, 4*bg*m.index_top)
         scratch_extra += attention_workspace
     # Peak scratch estimate for unfused projections and routing.
-    t = max(p.batch*r.query+r.decode_batch for r in rounds)
+    degree = p.prefill_ranks if split_dense(m, p) else 1
+    if lanes is not None:
+        t = sum(ceil(x.query/degree) for x in lanes)
+    else:
+        t = max(p.batch*ceil(r.query/degree)+r.decode_batch for r in rounds)
     h = m.hidden
     heads = m.heads//p.tp
     qkv = (heads*(m.nope+m.rope+m.nope+m.value) + m.latent+m.rope+m.q_rank
@@ -287,7 +293,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("grouped MoE requires a routed model, MoEConfig and no legacy routing override")
     if requests is None and (ep_policy != "least_loaded" or moe and (moe.hot_schedule or moe.hot_stride)):
         raise ValueError("EP request scheduling and dynamic hotspots require requests")
-    if kernel_details and not (profile or tiled or moe):
+    cp = plan.context_parallel
+    validate_context(model, plan, attn, serving)
+    if kernel_details and not (profile or tiled or moe or cp):
         raise ValueError("kernel_details requires hardware_aware, scenario, grouped MoE or tiled attention")
     execution = (dict(mode=performance_model, profile=asdict(profile), scenario=asdict(factors))
                  if profile else None)
@@ -302,6 +310,14 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         if requests is not None:
             execution["ep_policy"] = ep_policy
         factors = factors or Scenario()
+    if cp:
+        factors = factors or Scenario()
+        execution = execution or dict(mode=performance_model)
+        execution["context"] = dict(cp=plan.cp, pcp=plan.pcp, dcp=plan.dcp,
+                                    prefill_ranks=plan.prefill_ranks, kv_ranks=plan.kv_ranks,
+                                    shard_dense=split_dense(model, plan), page_span=block*plan.kv_ranks,
+                                    prefill="ring" if plan.prefill_ranks > 1 else "local",
+                                    decode="all_gather_merge" if plan.kv_ranks > 1 else "local")
     if tiled:
         factors = factors or Scenario()
         execution = execution or dict(mode=performance_model)
@@ -364,7 +380,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise Incompatible("background decode exceeds context")
     overlap_steps = max(0, active_steps-len(rounds))
     if topology:
-        for span in (p.tp, p.tp*p.ep, p.tp*p.ep*p.pp):
+        group = p.tp*p.prefill_ranks
+        for span in (p.dcp, p.tp, p.tp*p.cp, group, group*p.ep, group*p.ep*p.pp):
             g = topology.per_node
             if (span > g and span % g) or (span < g and p.cards > g and g % span):
                 raise Incompatible("topology requires aligned TP/EP/PP groups")
@@ -391,6 +408,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
 
     cost_latent = lru_cache(maxsize=512)(latent_cost)
     cost_attention = lru_cache(maxsize=512)(attention_cost)
+    cost_context = lru_cache(maxsize=512)(context_ops)
+    degree = p.prefill_ranks if split_dense(m, p) else 1
 
     def phase(seq, decode, segment=None, lanes=None, sources=None, step=0, ep_stages=None, source=0, program=None):
         times = Counter()
@@ -398,7 +417,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         history = segment.history if segment else 0
         background = segment.decode_batch if segment else 0
         past = segment.decode_history if segment else 0
-        t = (p.batch if decode else p.batch*seq)+background
+        local_seq = seq if decode else ceil(seq/degree)
+        t = (p.batch if decode else p.batch*local_seq)+background
+        if lanes:
+            t = sum(ceil(x.query/degree) for x in lanes)
         matrix_names = set()
         selected = []
         decoding = all(x.decode for x in lanes) if lanes else decode
@@ -414,7 +436,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             traffic = wop.hbm_bytes
             grid = None
             compute_us, memory_us = cost.compute_s*1e6, cost.memory_s*1e6
-            if (profile or tiled or moe) and not wop.link_bytes and (
+            if (profile or tiled or moe or cp) and not wop.link_bytes and (
                     wop.flops or wop.hbm_bytes or wop.auxiliary_ops or wop.special):
                 estimate = custom or kernel_cost(wop, hw, profile, factors,
                                                   op.shape if profile and op.matrix else (),
@@ -510,6 +532,21 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 b, n, decoding, offset = background, past+1, True, 0
             else:
                 b, n, decoding, offset = p.batch, seq, decode, history
+            if cp and (not decoding or p.kv_ranks > 1):
+                operations = cost_context(m, p, b, 1 if decoding else n, n-1 if decoding else offset,
+                                          decoding, kv, kv_group_size, attn, block, base, profile, factors)
+                for name, kernel, stats, estimate in operations:
+                    if stats:
+                        for field in ("pairs", "padded_pairs", "kv_tiles", "scalar_ops",
+                                      "online_updates", "page_lookups", "page_bytes", "kv_load_bytes", "ring_steps"):
+                            work["attention_"+field] += count*stats[field]
+                        work["kv_scale_bytes"] += count*stats["kv_scale_bytes"]
+                        work["attention_workspace_bytes"] = max(work["attention_workspace_bytes"],
+                                                                stats["workspace_bytes"])
+                    if kernel.link_bytes:
+                        work[name+"_bytes"] += count*kernel.link_bytes
+                    add(replace(op, name=name, work=kernel), count, custom=estimate, info=stats)
+                return
             if m.latent:
                 kernels = cost_latent(m, b, 1 if decoding else n, n-1 if decoding else offset,
                                       m.heads//p.tp, base, config=attn, decode=decoding,
@@ -667,7 +704,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     # Local BF16 routing scores, one multiply per expert and K-1 adds.
                     op = replace(op, work=Work(t*m.hidden*(2*m.top-1),
                                                2*t*((m.top+1)*m.hidden+m.top), scalar=True))
-                if tiled and op.name in ("attention", "mla_decode", "mla_prefill", "index_score", "index_topk"):
+                context_kernel = cp and (p.kv_ranks > 1 or not (
+                    op.span[2] if op.span else decode or op.background))
+                if (tiled or context_kernel) and op.name in ("attention", "mla_decode", "mla_prefill", "index_score", "index_topk"):
                     run_attention(op, count)
                     continue
                 if not op.background:
@@ -745,12 +784,12 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 program.key = key
             if lanes:
                 ops = list(packed_layer(m, p, key[0], lanes, w, WIDTH[kv_dtype], routing,
-                                        chunk=chunk, detailed=detailed, fused=fused_swiglu))
+                                        chunk=chunk, detailed=detailed, fused=fused_swiglu, local_tokens=t))
                 work["state_read_bytes"] += count*sum(
                     op.work.state_bytes for op in ops if op.span and (op.span[2] or op.span[3]))
                 run(key, ordered(ops) if program else ops, count)
                 continue
-            ops = list(layer(m, p, key[0], seq, decode, w, WIDTH[kv_dtype], routing, chunk=chunk,
+            ops = list(layer(m, p, key[0], local_seq, decode, w, WIDTH[kv_dtype], routing, chunk=chunk,
                              detailed=detailed, fused=fused_swiglu, history=history,
                              background=background, past=past))
             if not decode:
@@ -808,7 +847,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                             background_core_ms=work["background_core_ms"],
                             tokens=p.batch*segment.query+segment.decode_batch,
                             ms=sum(times.values()), linear_ms=work["linear_ms"],
-                            attention_ms=sum(times[n] for n in ("attention", "mla_prefill", "mla_decode", "split_kv_reduce", "dsa_union")),
+                            attention_ms=sum(times[n] for n in ("attention", "mla_prefill", "mla_decode", "split_kv_reduce", "cp_softmax_merge", "dsa_union")),
                             **({"index_ms": times["index_score"]+times["index_topk"]+times["index_sort"]} if tiled and m.index_top else {}),
                             delta_ms=times["delta_chunk"]+times["delta_step"],
                             matrix_bytes=work["matrix_bytes"], hbm_bytes=work["hbm_bytes"],
@@ -817,7 +856,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                             flops=work["flops"], ops_ms=dict(times),
                             **({"moe": {k: v for k, v in work.items() if k.startswith("moe_")}} if moe else {}),
                             **({"attention": {k: v for k, v in work.items() if k.startswith("attention_")}}
-                               if tiled else {}),
+                               if tiled or cp else {}),
                             **({"kernels": selected} if selected else {})))
     if unused := overrides.keys()-used:
         raise ValueError(f"unknown linear overrides: {sorted(unused)}")
@@ -981,7 +1020,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
 
         result = simulate(requests, stream_plan, m, evaluate, budget=budget, chunk=stream_chunk,
                           policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
-                          block=block, target=target_tpot_ms, ttft=target_ttft_ms, closed_loop=closed_loop,
+                          block=block*p.kv_ranks, target=target_tpot_ms, ttft=target_ttft_ms, closed_loop=closed_loop,
                           serving=serving, transfer=transfer, fabric=Fabric(p, base, topology), cuda=cuda, pools=pools,
                           ep_policy=ep_policy, dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)))
         return replace(result, execution=execution)
@@ -1023,6 +1062,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         execution["sm_totals"] = {k: pre_work[k]+(output-1)*dec_work[k]
                                   for k in ("cta_blocks", "cta_waves", "sm_preemptions", "sm_delay_ms", "checkpoint_traffic")}
         execution["sm_totals"]["checkpoint_bytes"] = max(pre_work["checkpoint_bytes"], dec_work["checkpoint_bytes"])
+    if cp and not pooled and dec_work["attention_workspace_bytes"] > pre_work["attention_workspace_bytes"]:
+        extra = dec_work["attention_workspace_bytes"]-pre_work["attention_workspace_bytes"]
+        stages = [replace(s, activation=s.activation+extra) if depth > gdn else s
+                  for s, (_, depth, _, gdn, _) in zip(stages, layout)]
     if pooled:
         pool = GraphPool(cuda, p.pp)
         peaks = [replace(x, activation=0) for x in stages]
@@ -1066,6 +1109,7 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            dp_sizes=None, dp_policies=None, dp_migration_policies=None, copy_overlaps=None,
            inflight_limits=None, contention_modes=None, cuda_graph_modes=None, copy_stream_counts=None,
            dma_engine_counts=None, arbitrations=None, priorities=None,
+           cp_sizes=None, pcp_sizes=None, dcp_sizes=None,
            graph_pools=None, sm_preemption_modes=None, preempt_sm_counts=None, **kwargs):
     """Use exactly cards devices. Reject any individual deadline miss for enabled targets."""
     dimensions(cards=cards)
@@ -1165,16 +1209,25 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         if cuda_graph_modes is None and not kwargs.get("cuda"):
             cuda_options = [replace(x, cuda_graph=True) for x in cuda_options]
         cuda_options = list(dict.fromkeys(x if x.cuda_graph else replace(x, graph_pool="off") for x in cuda_options))
-    for tp, pp, ep, size, splits, fusion, mode, cfg, ep_policy, serving, cuda in product(
-            divisors, divisors, ep_candidates, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options, cuda_options):
-        dp, remainder = divmod(cards, tp*pp*ep)
+    axes = []
+    for choices in (cp_sizes, pcp_sizes, dcp_sizes):
+        if choices is None:
+            choices = [1]
+        if not choices:
+            raise ValueError("empty context parallel candidates")
+        for value in choices:
+            dimensions(degree=value)
+        axes.append(sorted(set(choices)))
+    for tp, pp, ep, cp, pcp, dcp, size, splits, fusion, mode, cfg, ep_policy, serving, cuda in product(
+            divisors, divisors, ep_candidates, *axes, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options, cuda_options):
+        dp, remainder = divmod(cards, tp*pp*ep*cp*pcp)
         if dp_sizes is not None and dp not in dp_sizes:
             continue
         if remainder or (ep > 1 and not model.experts) or (ep == 1 and ep_policy != policies[0]):
             continue
         for b in batches:
             try:
-                r = predict(model, Plan(tp, pp, dp, ep, b), **dict(kwargs, prefill_chunk_size=size,
+                r = predict(model, Plan(tp, pp, dp, ep, b, cp, pcp, dcp), **dict(kwargs, prefill_chunk_size=size,
                                                                      kv_splits=splits, dsa_fusion=fusion,
                                                                      dsa_fusion_mode=mode, moe=cfg, serving=serving, cuda=cuda, ep_policy=ep_policy))
             except Incompatible:
