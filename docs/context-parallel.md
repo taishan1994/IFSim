@@ -215,6 +215,37 @@ Python 用 `tp_sizes`、`pp_sizes` 和 `rank_orders` 配合其余并行维度的
 
 例中 TP 优先时，环跨节点，整模型 TTFT 约 27.81 ms。CP 优先时，环留在节点内，但 TP 的两次层内归约都要跨节点，TTFT 约 57.82 ms。两者的算子工作和卡数相同。查看 `execution.context` 的步距和各算子的 .inter 项可以复核差异。
 
+## 连续批处理与按轮选型
+
+运行 [examples/context_scheduling.py](https://github.com/taishan1994/IFSim/blob/main/examples/context_scheduling.py) 可复算算法、稀疏、混合、拓扑和动态五组示例。动态部分如下。
+
+```python
+from ifsim import DEVICES, Model, Plan, Request, predict
+
+r = predict(Model.from_hf("examples/qwen3-8b"), Plan(batch=2, cp=2),
+            device=DEVICES["b200"], requests=[Request("a",16,4), Request("b",160,2)],
+            cp_algorithm="auto", cp_chunk_sizes=[32,64],
+            cuda=dict(cuda_graph=True, graph_pool="private"),
+            target_ttft_ms=2000, target_tpot_ms=30)
+for x in r.timeline:
+    print(x["cp_layout"], x["cp_candidates_ms"], x["cp_chunk"])
+```
+
+CLI 对应 `--cp-algorithm auto --cp-chunk-sizes 32 64`，配合 `--requests` 的请求数组。固定物理组和 KV 所有权，避免逐轮迁移。auto 适用于 P 大于 1 的全局 MHA、GQA 和混合 GDN。MLA、DSA 和滑窗可以保留原来的 CP 算法，仅扫描 Chunk 上限。
+
+1. 对每个上限，先由现有 [TTFT 与 TPOT 调度器](dual-slo.md)试算可行批次。每次试算按实际的查询、历史和 Decode 数，比较轮转、连续和 Zigzag。头数可整除且未启用环重叠时加入 Ulysses。混合 GDN 还会加入 handoff。
+2. 分别试算模型时间、图提交和显存池。排除放不下的方案，在当前批次上先取总时间最短的算法，同分时取显存更小者。纯 Decode 只计一次。各算法拥有独立图签名，仅实际执行的图提交池增长。
+3. 各上限之间优先避免 TPOT 超时和 TTFT 风险，再比较参与请求数、每毫秒处理的 Token 数及轮次耗时。固定 `prefill_chunk_size` 仍是硬上限。候选上限和实际处理量分别记录，已完成的请求按实际 Token 时间验收 SLO。
+
+| 轮次 | 总 Token | 选择的每请求上限 | 布局 | 理论耗时 ms |
+|---|---:|---:|---|---:|
+| 1 | 80 | 64 | ring | 2.0245 |
+| 2 | 65 | 64 | ring | 2.0215 |
+| 3 | 33 | 32 | ulysses | 2.0017 |
+| 4 | 2 | 32 | decode | 1.9719 |
+
+末轮无 Prefill，记录的上限不影响执行。显式候选数越多，离线搜索时间越长。策略只比较当前可见请求和候选集合，不保证整条未来轨迹最优。
+
 ## 适用范围
 
 - 支持全局 MHA、GQA 和 Gated GQA。混合 GDN 与 MoE 默认采用保守路径，保留完整的非注意力计算及状态，按 `cp_output_gather` 计入输出还原。混合模型还可显式选择 handoff。未模拟 CP 与专家路由融合。

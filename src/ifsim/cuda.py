@@ -140,6 +140,8 @@ def submission(cfg, count, cold, decode, weight=1):
 def price_round(cfg, cost, parts, seen):
     program = cost["_program"]
     batch = tuple(tuple((x.query, x.decode, x.emit) for x in lanes) for lanes, _, _ in parts)
+    if "cp_layout" in cost:
+        batch = (cost["cp_layout"], batch)
     key = signature(program, batch) if cfg.cuda_graph else None
     decode = all(x.decode for lanes, _, _ in parts for x in lanes)
     bill = submission(cfg, len(program), key not in seen, decode)

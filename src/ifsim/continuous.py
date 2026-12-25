@@ -319,7 +319,7 @@ def choose_round(ready, slots, budget, chunk, block, window, max_pages, preempti
 
 def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preemption,
              max_pages, block, target=None, ttft=None, closed_loop=False,
-             ep_policy="least_loaded", dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
+             ep_policy="least_loaded", auto_cp=False, cp_chunks=None, dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
     for name, value in (("target_tpot_ms", target), ("target_ttft_ms", ttft)):
         if value is not None and (type(value) not in (int, float) or not isfinite(value) or value <= 0):
             raise ValueError(f"{name} must be finite and positive")
@@ -362,14 +362,29 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     graph_cache = [set() for _ in range(plan.dp)]
 
     def run_round(replica, pending, history, step, now, caches, evaluate, allow_ep=True):
-        if cuda:
+        if cuda or auto_cp:
             raw = evaluate
+
             def evaluate(parts, step):
                 result = raw(parts, step)
-                if not result:
+                choices = result["_layouts"] if auto_cp else {None: result}
+                priced = {}
+                for name, option in choices.items():
+                    if not option:
+                        continue
+                    if auto_cp:
+                        option["cp_layout"] = name
+                    if cuda:
+                        price_round(cuda, option, parts, graph_cache[replica])
+                        if pools and not pools[replica].price(option):
+                            continue
+                    priced[name] = option
+                if not priced:
                     return None
-                price_round(cuda, result, parts, graph_cache[replica])
-                return pools[replica].price(result) if pools else result
+                best = min(priced.values(), key=lambda x: (x["ms"], x["peak_bytes"]))
+                if auto_cp:
+                    best["cp_candidates_ms"] = {n: v["ms"] for n, v in priced.items()}
+                return best
         for job in pending:
             job.prediction = serving.forecast(job, history, model.context)
             if not job.initial_prediction:
@@ -378,17 +393,45 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         service_start = now
         if dynamic or cuda:
             caches = [{} for _ in range(plan.ep)]
+        def choose_cap(launch):
+            if not cp_chunks:
+                return launch(chunk, caches)
+            choices = {}
+            for cap in cp_chunks:
+                try:
+                    choices[cap] = launch(cap, [{} for _ in range(plan.ep)])
+                except Incompatible:
+                    continue
+            if not choices:
+                raise Incompatible("no feasible CP chunk for this cohort")
+
+            def score(cap):
+                proposal, _, info = choices[cap]
+                cost = proposal.cost
+                gap = info.get("chunk_decision", {}).get("remaining_ms")
+                late = gap is not None and cost["ms"] > gap+1e-9
+                risk = info.get("ttft_decision", {}).get("status") in ("at_risk", "blocked")
+                return late, risk, -len(proposal.lanes), -cost["tokens"]/cost["ms"], cost["ms"]
+
+            cap = min(choices, key=score)
+            chosen = choices[cap]
+            chosen[2]["cp_chunk"] = dict(cap=cap, candidates=[
+                dict(cap=n, tokens=x.cost["tokens"], ms=x.cost["ms"], layout=x.cost.get("cp_layout"))
+                for n, (x, _, _) in choices.items()])
+            return chosen
+
         if plan.ep == 1:
             def single(ls, pages, held):
                 return evaluate([(ls, pages, held)], step)
-            proposal, paused, details = choose_round(
-                ready, slots, budget, chunk, block, model.window, max_pages, preemption,
-                single, now, target, ttft, caches[0])
+            proposal, paused, details = choose_cap(lambda cap, cache: choose_round(
+                ready, slots, budget, cap, block, model.window, max_pages, preemption,
+                single, now, target, ttft, cache[0]))
         else:
             queues = assign(ready, plan.ep, slots, ep_policy)
             def launch(groups, when):
-                return joint_round(groups, slots, budget, chunk, block, model.window,
-                                   max_pages, preemption, evaluate, when, target, ttft, caches, step)
+                return choose_cap(lambda cap, cache: joint_round(
+                    groups, slots, budget, cap, block, model.window,
+                    max_pages, preemption, evaluate, when, target, ttft, cache, step))
             result = launch(queues, now)
             if serving.migration != "off" and allow_ep:
                 result, queues, decision = rebalance(
@@ -504,6 +547,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     reports = [j.report() for j in jobs]
     metrics = {k: distribution(r[k] for r in reports)
                for k in ("queue_ms", "wait_ms", "ttft_ms", "tpot_ms", "latency_ms")}
+    if auto_cp:
+        metrics["cp_layout_rounds"] = dict(Counter(x["cp_layout"] for x in timeline))
+    if cp_chunks:
+        metrics["cp_chunk_sizes"] = cp_chunks
     metrics["itl_ms"] = distribution(b-a for j in jobs for a, b in zip(j.times, j.times[1:]))
     mixed = [r["ms"] for r in timeline if len({l["decode"] for l in r["lanes"]}) == 2]
     elapsed = max(j.times[-1] for j in jobs)-jobs[0].request.arrival_ms

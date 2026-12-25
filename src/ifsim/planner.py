@@ -236,7 +236,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             requests=None, serving=None, cuda=None, ep_policy="least_loaded", scheduling_policy="fcfs", preemption="recompute", max_cache_pages=None,
             target_tpot_ms=None, target_ttft_ms=None, performance_model="ideal",
             execution_profile=None, scenario=None, kernel_details=False,
-            cp_algorithm="ring", ring_overlap=0.,
+            cp_algorithm="ring", ring_overlap=0., cp_chunk_sizes=None,
             attention_backend="ideal", attention_q_tile=64, attention_kv_tile=64,
             kv_splits=None, page_entry_bytes=4, attention_saturation_ctas=None,
             dsa_layout="scattered", dsa_fusion=1, dsa_sinks=4, sliding_window=None,
@@ -299,6 +299,15 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("EP request scheduling and dynamic hotspots require requests")
     cp = plan.context_parallel
     validate_context(model, plan, attn, serving)
+    auto = cp_algorithm == "auto"
+    if auto and requests is None:
+        raise Incompatible("automatic CP layouts require requests")
+    if cp_chunk_sizes is not None:
+        if not cp or requests is None or not cp_chunk_sizes:
+            raise Incompatible("cp_chunk_sizes needs context parallel requests and nonempty sizes")
+        for cap in cp_chunk_sizes:
+            dimensions(cp_chunk=cap)
+        cp_chunk_sizes = sorted({min(n, prefill_chunk_size or n) for n in cp_chunk_sizes})
     handoff = cp_algorithm == "handoff"
     if handoff and not model.gdn_layers:
         raise Incompatible("handoff requires GDN layers")
@@ -431,9 +440,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     cost_attention = lru_cache(maxsize=512)(attention_cost)
     cost_shards = lru_cache(maxsize=512)(sharded_ops)
     cost_context = lru_cache(maxsize=512)(context_ops)
-    degree = p.prefill_ranks if handoff or split_dense(m, p) else 1
-
-    def phase(seq, decode, segment=None, lanes=None, sources=None, step=0, ep_stages=None, source=0, program=None):
+    def phase(seq, decode, segment=None, lanes=None, sources=None, step=0, ep_stages=None,
+              source=0, program=None, algorithm="ring" if auto else cp_algorithm):
+        handoff = algorithm == "handoff"
+        degree = p.prefill_ranks if handoff or split_dense(m, p) else 1
         times = Counter()
         work = Counter()
         history = segment.history if segment else 0
@@ -560,7 +570,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     table = cost_shards(*inputs, attn, block, WIDTH[kv_dtype], kv_group_size, base, profile, factors)
                     operations = table.get(op.name, ())
                 else:
-                    operations = cost_context(*inputs, kv, kv_group_size, attn, block, base, profile, factors, cp_algorithm)
+                    operations = cost_context(*inputs, kv, kv_group_size, attn, block, base, profile, factors, algorithm)
                 for name, kernel, stats, estimate in operations:
                     exposed = 1.
                     if name == "cp_ring_kv":
@@ -978,13 +988,13 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     if requests is not None:
         pools = ([GraphPool(cuda, p.pp, p.ep, device.gib*GIB) for _ in range(p.dp)] if pooled else None)
 
-        def evaluate_rank(rank, lanes, pages, paused, sources, step, stages):
+        def evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm):
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
             program = Program() if cuda else None
             if lanes:
                 times, work, selected = phase(t, False, segment, lanes, sources, step,
-                                              stages if not stages else None, rank, program)
+                                              stages if not stages else None, rank, program, algorithm)
             else:
                 # No local attention. This rank can still receive remote rows
                 # and retain KV for paused streams.
@@ -995,7 +1005,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             local = [memory(m, p, t, 0, weights, kv, reserve, depth, routed,
                             work["conversion_scratch"], block, 0, [segment], gdn_count,
                             states.get("linear_attention", 0), 1, gather_logits, last, chunk,
-                            lanes=lanes, reserved_pages=pages, paused=paused, attention_config=attn, handoff=handoff,
+                            lanes=lanes, reserved_pages=pages, paused=paused, attention_config=attn, handoff=algorithm == "handoff",
                             attention_workspace=work["attention_workspace_bytes"], moe_workspace=work["moe_workspace_bytes"])
                      for weights, depth, routed, gdn_count, last in layout]
             if work["checkpoint_bytes"]:
@@ -1011,6 +1021,18 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                         work={k: v for k, v in work.items() if "." not in k})
 
         def evaluate(parts, step):
+            if not auto:
+                return fixed_round(parts, step, cp_algorithm)
+            if all(x.decode for lanes, _, _ in parts for x in lanes):
+                return {"_layouts": {"decode": fixed_round(parts, step, "ring")}}
+            choices = ["ring", "contiguous", "zigzag"]
+            if not ring_overlap and not ((m.heads//p.tp) % p.prefill_ranks or kv_heads(m, p) % p.prefill_ranks):
+                choices.append("ulysses")
+            if m.gdn_layers:
+                choices.append("handoff")
+            return {"_layouts": {a: fixed_round(parts, step, a) for a in choices}}
+
+        def fixed_round(parts, step, algorithm):
             # Each source prices its own attention and dense work. Every path
             # includes the same group-wide MoE barriers; charge that path once.
             sources = tuple(sum(x.query for x in lanes) for lanes, _, _ in parts)
@@ -1018,7 +1040,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             costs = {}
             for rank in sorted(range(p.ep), key=lambda i: not sources[i]):
                 lanes, pages, paused = parts[rank]
-                cost = evaluate_rank(rank, lanes, pages, paused, sources, step, stages)
+                cost = evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm)
                 if cost is None:
                     return None
                 costs[rank] = cost
@@ -1097,7 +1119,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                           policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
                           block=block*p.kv_ranks, target=target_tpot_ms, ttft=target_ttft_ms, closed_loop=closed_loop,
                           serving=serving, transfer=transfer, fabric=Fabric(p, base, topology), cuda=cuda, pools=pools,
-                          ep_policy=ep_policy, dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)))
+                          ep_policy=ep_policy, auto_cp=auto, cp_chunks=cp_chunk_sizes, dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)))
         return replace(result, execution=execution)
     # Decode positions are prompt+1 ... prompt+output-1.
     dec, dec_work = Counter(), Counter()

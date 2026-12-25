@@ -154,6 +154,7 @@ def main():
     parser.add_argument("--rank-orders", nargs="+", choices=("tp_first", "cp_first"))
     for name in ("tp", "pp", "cp", "pcp", "dcp"):
         parser.add_argument("--"+name+"-sizes", type=int, nargs="+")
+    parser.add_argument("--cp-chunk-sizes", nargs="+", type=int)
     parser.add_argument("--cp-algorithm", choices=ALGORITHMS)
     parser.add_argument("--cp-algorithms", choices=ALGORITHMS, nargs="+")
     parser.add_argument("--ring-overlap", type=float)
@@ -277,7 +278,7 @@ def main():
             if not options["topology"] or a.rank_orders:
                 parser.error("--rank-order needs topology and no --rank-orders")
             options["topology"] = replace(options["topology"], rank_order=a.rank_order)
-        for key in ("cp_algorithm", "ring_overlap"):
+        for key in ("cp_algorithm", "ring_overlap", "cp_chunk_sizes"):
             if getattr(a, key) is not None:
                 options[key] = getattr(a, key)
         fixed = [a.tp, a.pp, a.dp, a.ep, a.batch, a.cp, a.pcp, a.dcp]
