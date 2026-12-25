@@ -1089,6 +1089,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../dp-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    跨 DP 调度与异步复制
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../mla/" class="md-nav__link">
         
   
@@ -2303,7 +2326,7 @@
 <p>各分布使用最近秩法，升序第 ceil(p × n) 个样本为分位数。样本少时 P99 常等于最大值。顶层 TTFT 和 TPOT 是请求等权均值。搜索的 <code>--max-ttft-ms</code> 和 <code>--max-tpot-ms</code> 约束这两个均值。<code>--max-mixed-ms</code> 约束混合轮。默认按吞吐降序，<code>--objective latency</code> 按平均端到端延迟升序。</p>
 <p>CLI 的 <code>predict</code> 和 <code>search</code> 在传入 <code>--requests</code> 后输出 JSON 数组。<code>analyze</code> 返回 <code>prediction</code> 和模型参数。请求列表决定输入输出长度，静态的 <code>prompt</code>、<code>output</code> 不参与计算。仅支持每次生成保留最后一行 logits，不能同时配置静态背景批次、前缀命中或共享。动态模式逐轮计算，无需打开 <code>--exact-decode</code>。</p>
 <h2 id="_7">适用边界<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
-<p>这是有限轨迹的纯理论重放。可启用<a href="../kv-migration/">输出长度预测与 KV 跨卡迁移</a>，让调度器只看到已完成请求的长度和当前生成进度。支持 TP、串行 PP 和独立 DP，MoE 的<a href="../ep-continuous/">多 EP 回放</a>在每个 DP 副本内按轮同步，按源卡独立限制并发、token 和 KV 页。当前未模拟跨副本迁移、CPU 换出、调度器耗时、采样、网络请求延迟和真实内核利用率。长轨迹的逐轮报告会增加内存开销。结果适合比较同一轨迹下的调度选择，线上尾延迟仍需用真实负载验证。</p>
+<p>这是有限轨迹的纯理论重放。可启用<a href="../kv-migration/">输出长度预测与 KV 跨卡迁移</a>，让调度器只看到已完成请求的长度和当前生成进度。支持 TP、串行 PP 和独立 DP，MoE 的<a href="../ep-continuous/">多 EP 回放</a>在每个 DP 副本内按轮同步，按源卡独立限制并发、token 和 KV 页。<a href="../dp-migration/">跨 DP 调度</a>支持跨副本迁移及异步复制。当前未模拟 CPU 换出、调度器耗时、采样、网络请求延迟和真实内核利用率。长轨迹的逐轮报告会增加内存开销。结果适合比较同一轨迹下的调度选择，线上尾延迟仍需用真实负载验证。</p>
 
 
 

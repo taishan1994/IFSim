@@ -14,7 +14,7 @@
         <link rel="prev" href="../ep-continuous/">
       
       
-        <link rel="next" href="../mla/">
+        <link rel="next" href="../dp-migration/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -1056,6 +1056,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../dp-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    跨 DP 调度与异步复制
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../mla/" class="md-nav__link">
         
   
@@ -2049,7 +2072,7 @@
 
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>T</mi><mrow><mi>c</mi><mi>o</mi><mi>p</mi><mi>y</mi></mrow></msub><mo>&#x0003D;</mo><mfrac><mrow><mi>s</mi><mi>t</mi><mi>a</mi><mi>r</mi><mi>t</mi><mi>u</mi><msub><mi>p</mi><mrow><mi>u</mi><mi>s</mi></mrow></msub></mrow><mrow><mn>1000</mn></mrow></mfrac><mo>&#x0002B;</mo><mn>1000</mn><munder><mo>&#x02211;</mo><mi>k</mi></munder><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><msub><mi>V</mi><mi>k</mi></msub></mrow><mrow><mi>B</mi><msub><mi>W</mi><mrow><mi>l</mi><mi>i</mi><mi>n</mi><mi>k</mi></mrow></msub></mrow></mfrac><mo>&#x0002B;</mo><mfrac><mrow><mn>2</mn><msub><mi>V</mi><mi>k</mi></msub><mo>&#x0002B;</mo><mi>N</mi><mi>e</mi></mrow><mrow><mi>B</mi><msub><mi>W</mi><mrow><mi>H</mi><mi>B</mi><mi>M</mi></mrow></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
 
-<p>带宽单位 B/s，时间单位 ms。e 为本地重建的每页表项字节数，未启用分页后端时为零。对应 TP 分片同时复制，PP 阶段串行。配置 Topology 后，跨节点使用 Planner 的 network_rate，节点内使用设备链路。模型将启动、链路和两端 HBM 访问串行相加，未模拟异步重叠、链路竞争和跨 DP 迁移。</p>
+<p>带宽单位 B/s，时间单位 ms。e 为本地重建的每页表项字节数，未启用分页后端时为零。对应 TP 分片同时复制，PP 阶段串行。配置 Topology 后，跨节点使用 Planner 的 network_rate，节点内使用设备链路。模型将启动、链路和两端 HBM 访问串行相加，副本内 EP 迁移同步执行。另见<a href="../dp-migration/">跨 DP 迁移和异步重叠</a>。</p>
 <h2 id="4">4. 何时值得迁移<a class="headerlink" href="#4" title="Permanent link">&para;</a></h2>
 <p>用推迟了复制时间的时钟重新执行整组试算，重新分配专家负载并检查 TTFT、逐 token 间隔和页预算。迁入请求必须实际执行。原本能执行的请求不能减少查询行数，暂停驻留的请求不能被额外驱逐。如果当前轮末已超过任一就绪请求的首 token 或下一 token 截止时间，保守拒绝迁移。</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>G</mi><mo>&#x0003D;</mo><mi>H</mi><mo stretchy="false">&#x00028;</mo><msub><mi>T</mi><mrow><mi>b</mi><mi>a</mi><mi>s</mi><mi>e</mi></mrow></msub><mo>&#x02212;</mo><msub><mi>T</mi><mrow><mi>t</mi><mi>r</mi><mi>i</mi><mi>a</mi><mi>l</mi></mrow></msub><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><msub><mi>T</mi><mrow><mi>c</mi><mi>o</mi><mi>p</mi><mi>y</mi></mrow></msub></mrow></math></div>
@@ -2158,13 +2181,13 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
         
         
           
-          <a href="../mla/" class="md-footer__link md-footer__link--next" aria-label="下一页: MLA 潜在注意力">
+          <a href="../dp-migration/" class="md-footer__link md-footer__link--next" aria-label="下一页: 跨 DP 调度与异步复制">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                MLA 潜在注意力
+                跨 DP 调度与异步复制
               </div>
             </div>
             <div class="md-footer__button md-icon">

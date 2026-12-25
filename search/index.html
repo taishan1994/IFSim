@@ -1065,6 +1065,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../dp-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    跨 DP 调度与异步复制
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../mla/" class="md-nav__link">
         
   
@@ -1951,6 +1974,7 @@
 
 
 <h1 id="_1">搜索部署方案<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
+<p><a href="../dp-migration/">跨 DP 调度、KV 迁移与异步复制</a>用两张 B200 上的 Qwen3.8-27B 复算状态传输、重叠时间和吞吐。</p>
 <p><a href="../kv-migration/">输出长度预测与 KV 跨卡迁移</a>介绍在线分位数、迁移成本和 Planner 策略搜索，并给出 8 张 B200 上的两组理论算例。</p>
 <h2 id="b200">单卡 B200 能维持多少并发<a class="headerlink" href="#b200" title="Permanent link">&para;</a></h2>
 <p>Qwen3.8-27B，BF16 权重和 KV，每条输入 8192、输出 1024，单请求 Prefill 分块上限 8192，整轮预算采用默认的 16384。每条 TTFT ≤ 2000 ms，每个相邻输出间隔 ≤ 30 ms。设并发为 C，客户端同时提交 C 条，每完成一条立即补位，合计 10C 条。按<a href="../dual-slo/">双约束调度</a>重放。</p>

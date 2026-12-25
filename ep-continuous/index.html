@@ -1089,6 +1089,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../dp-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    跨 DP 调度与异步复制
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../mla/" class="md-nav__link">
         
   
@@ -2247,7 +2270,7 @@
 </tbody>
 </table>
 <p>本轨迹故意交替设置长短请求。轮询把编号相隔 4 的多个长请求分给同一源端，形成排队。工作量策略允许未开始的请求在下一轮重新选卡。最后一行情景总耗时为 240.50 ms，四个源端分别处理 1183、943、587、798 行。整组 58 层路由专家累计接收 3511 × 8 × 58 = 1629104 条分配，分到各端均为 407276 条。</p>
-<p>这些都是理论情景。真实路由相关性、调度器运行时间、跨副本迁移和网络争用未建模。平均 TPOT 小于 30 ms 也不能证明每个间隔都满足 30 ms 约束。</p>
+<p>这些都是理论情景。可另行启用<a href="../dp-migration/">跨副本迁移和异步复制</a>。真实路由相关性、调度器运行时间和网络争用未建模。平均 TPOT 小于 30 ms 也不能证明每个间隔都满足 30 ms 约束。</p>
 <h2 id="6-planner">6. Planner 搜索与结果核对<a class="headerlink" href="#6-planner" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>ifsim<span class="w"> </span>search<span class="w"> </span>examples/deepseek-v32<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--cards<span class="w"> </span><span class="m">8</span><span class="w"> </span>--batches<span class="w"> </span><span class="m">2</span><span class="w"> </span>--requests<span class="w"> </span>examples/deepseek-v32/ep-arrivals.json<span class="w"> </span>--ep-policies<span class="w"> </span>round_robin<span class="w"> </span>least_loaded<span class="w"> </span>--quant<span class="w"> </span>fp8<span class="w"> </span>--max-num-batched-tokens<span class="w"> </span><span class="m">256</span><span class="w"> </span>--prefill-chunk-size<span class="w"> </span><span class="m">128</span><span class="w"> </span>--block<span class="w"> </span><span class="m">16</span><span class="w"> </span>--performance-model<span class="w"> </span>hardware_aware<span class="w"> </span>--attention-backend<span class="w"> </span>split_kv<span class="w"> </span>--kv-splits<span class="w"> </span><span class="m">4</span><span class="w"> </span>--dsa-layout<span class="w"> </span>recent<span class="w"> </span>--dsa-fusion<span class="w"> </span><span class="m">16</span><span class="w"> </span>--moe-placement<span class="w"> </span>striped<span class="w"> </span>--moe-chunks<span class="w"> </span><span class="m">2</span><span class="w"> </span>--moe-overlap<span class="w"> </span><span class="m">1</span><span class="w"> </span>--moe-hot-schedule<span class="w"> </span><span class="m">0</span><span class="w"> </span>.25<span class="w"> </span>.75<span class="w"> </span><span class="m">1</span><span class="w"> </span>.5<span class="w"> </span>.25<span class="w"> </span>--moe-hot-stride<span class="w"> </span><span class="m">64</span><span class="w"> </span>--limit<span class="w"> </span><span class="m">3</span>
 </code></pre></div>
