@@ -993,6 +993,29 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cuda-streams/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    CUDA Graph、Stream 与 DMA 队列
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2217,7 +2240,7 @@ TPOT ≈ 中间上下文长度的单步 Decode 耗时
 </code></pre></div>
 <p>同名 Kernel 跨层累加，单位毫秒。每个 Kernel 先取资源时间最大值，再对串行阶段求和。DP 副本同时处理独立请求，吞吐乘以副本数，延迟不乘。</p>
 <h2 id="_3">如何解读<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
-<p>这些值描述理想静态批次。排队、采样、分词、网络请求、连续批处理、算子启动和利用率损失均未计入。若 fits 为 false，时间仅供诊断，不能作为可部署性能。</p>
+<p>默认结果描述理想静态批次，不计入排队、采样、分词、网络请求、算子启动和利用率损失。可用<a href="../continuous/">连续批处理</a>回放动态负载，用 <a href="../cuda-streams/">CUDA Graph 与 Stream</a>比较逐内核提交、首次捕获及后续回放对 TTFT 和 TPOT 的影响。若 fits 为 false，时间仅供诊断，不能作为可部署性能。</p>
 <p><a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py">计算实现</a></p>
 
 
