@@ -1,0 +1,2343 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://taishan1994.github.io/IFSim/chunked/">
+      
+      
+        <link rel="prev" href="../memory/">
+      
+      
+        <link rel="next" href="../continuous/">
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.6.21">
+    
+    
+      
+        <title>分块 Prefill 与混合批次 - IFSim</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.2a3383ac.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../style.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#chunked-prefill" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href=".." title="IFSim" class="md-header__button md-logo" aria-label="IFSim" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 19v1h18v2H2V2h2v15c3 0 6-2 8.1-5.6 3-5 6.3-7.4 9.9-7.4v2c-2.8 0-5.5 2.1-8.1 6.5C11.3 16.6 7.7 19 4 19"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            IFSim
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              分块 Prefill 与混合批次
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="indigo"  aria-label="深色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="深色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="indigo"  aria-label="浅色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="浅色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="搜索" placeholder="搜索" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="查找">
+        
+        <button type="reset" class="md-search__icon md-icon" title="清空当前内容" aria-label="清空当前内容" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            正在初始化搜索引擎
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/taishan1994/IFSim" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.0.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    taishan1994/IFSim
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="IFSim" class="md-nav__button md-logo" aria-label="IFSim" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 19v1h18v2H2V2h2v15c3 0 6-2 8.1-5.6 3-5 6.3-7.4 9.9-7.4v2c-2.8 0-5.5 2.1-8.1 6.5C11.3 16.6 7.7 19 4 19"/></svg>
+
+    </a>
+    IFSim
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/taishan1994/IFSim" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.0.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    taishan1994/IFSim
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    快速开始
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../unified/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    从算子到多机的统一公式
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    架构与计算约定
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    纯理论分析
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            纯理论分析
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    分析报告与参数扫描
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../resources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    多层 Roofline 与拐点
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../execution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    硬件感知 Roofline、Tile 与 Wave
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attention-backends/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    FlashAttention、PagedAttention 与 Split-KV
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../distributed/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    多机通信与扩展效率
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scenarios/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    专家、KV、PD 与投机解码
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    部署分析
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            部署分析
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    模型、硬件与精度
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../precision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    量化、反量化与混合精度
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    显存预算
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    分块 Prefill 与混合批次
+    
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    分块 Prefill 与混合批次
+    
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#b200" class="md-nav__link">
+    <span class="md-ellipsis">
+      B200 单卡示例
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      两个分块参数与缓存
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      一轮内部如何计费
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="一轮内部如何计费">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      线性层与通信
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gated-gqa" class="md-nav__link">
+    <span class="md-ellipsis">
+      普通注意力与 Gated GQA
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gdnmla-dsa" class="md-nav__link">
+    <span class="md-ellipsis">
+      GDN、MLA 与 DSA
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      四轮手算核对
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      如何解读报告
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../continuous/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Continuous Batching 与抢占
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../round7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    第 7 轮混合批次逐算子拆解
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dynamic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    动态分块与 TPOT 约束
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dual-slo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    TTFT 与 TPOT 双约束
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../parallel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    TP / PP / DP / EP
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    TTFT、TPOT 与吞吐
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    方案搜索与实战
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    复合算子
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            复合算子
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../swiglu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    SwiGLU 与稠密层
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../moe/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    MoE 与路由
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../moe-pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    MoE 负载、Grouped GEMM 与 EP 流水线
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ep-continuous/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    多 EP 持续批处理与跨卡请求调度
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kv-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    输出长度预测与 KV 跨卡迁移
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mla/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    MLA 潜在注意力
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dsa/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    DSA 稀疏索引
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../latent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    MLA 与 DSA 分块建模及 B200 对照
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../window-fusion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    滑动窗口 MLA 与 DSA 跨查询融合
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dsa-costs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    DSA 排序、随机访存与融合开销
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hybrid/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Qwen 混合模型与词表并行
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    算子手册
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            算子手册
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/rmsnorm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    RMSNorm · 均方根归一化
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/l2norm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    L2Norm · 向量归一化
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/fused_add_rmsnorm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Fused Add RMSNorm · 残差融合
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/gated_rmsnorm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Gated RMSNorm · 门控归一化
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/activation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Activation · 激活函数
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/silu_and_mul/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    SiLUAndMul · FFN 门控
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/sigmoid_and_mul/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    SigmoidAndMul · 输出门控
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/softmax/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Softmax · 稳定归一化
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/rope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    RoPE · 部分旋转
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/fused_qk_norm_rope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Fused QK Norm RoPE · 归一化与旋转
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/causal_conv1d/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Causal Conv1D · 因果逐通道卷积
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/gdn_gate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    GDN Gate · 写入与衰减
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/recurrent_gated_delta_rule/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Recurrent Delta Rule · 逐步递推
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/chunk_gated_delta_rule/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Chunk Delta Rule · 分块预填充
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/gemm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    GEMM · 矩阵乘法
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/bmm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    BMM · 批量矩阵乘法
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/grouped_gemm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Grouped GEMM · 专家矩阵乘法
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/elementwise/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Elementwise · 逐元素操作
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/reduction/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Reduction · 行求和
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/memory_op/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    MemoryOp · 数据搬运
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/embedding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Embedding · 词向量查表
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/quantization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Quantization · 量化缩放
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/attention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Attention · 预填充与解码
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/topk/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Top‑K · 路由筛选
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/collective/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Collective · 集合通信
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/p2p/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    P2P · 点对点传输
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#b200" class="md-nav__link">
+    <span class="md-ellipsis">
+      B200 单卡示例
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      两个分块参数与缓存
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      一轮内部如何计费
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="一轮内部如何计费">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      线性层与通信
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gated-gqa" class="md-nav__link">
+    <span class="md-ellipsis">
+      普通注意力与 Gated GQA
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gdnmla-dsa" class="md-nav__link">
+    <span class="md-ellipsis">
+      GDN、MLA 与 DSA
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      四轮手算核对
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      如何解读报告
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="chunked-prefill">模型级 Chunked Prefill 与混合批次<a class="headerlink" href="#chunked-prefill" title="Permanent link">&para;</a></h1>
+<p>需要按不同到达时间、输入与输出长度模拟补位和抢占时，请使用 <a href="../continuous/">Continuous Batching</a>。</p>
+<p>IFSim 1.4 把长提示切成多轮。每一轮从 Embedding 开始，走完所有 Decoder 层，更新缓存后才执行下一轮。已有请求可以在同一轮各生成一个 Token。选择块大小时，需要同时看新请求等首个 Token 的时间、已有请求等待下一次输出的时间，以及模型工作区。</p>
+<h2 id="b200">B200 单卡示例<a class="headerlink" href="#b200" title="Permanent link">&para;</a></h2>
+<p>Qwen3.8-27B 文本主干，BF16 权重和 KV，1 个新请求，8192 输入、1024 输出。混跑列额外加入 8 个历史长度为 8192 的已有请求，每轮各生成一个 Token，在新请求得到首个 Token 后退出。GDN 内部块长固定为 64。每卡预留 2 GiB，表中工作区只含 activation。下表由当前 Planner 在构建时计算。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">每请求分块</th>
+<th style="text-align: right;">轮数</th>
+<th style="text-align: right;">纯 Prefill TTFT ms</th>
+<th style="text-align: right;">纯 Prefill 工作区 MiB</th>
+<th style="text-align: right;">混跑 TTFT ms</th>
+<th style="text-align: right;">已有请求平均间隔 ms</th>
+<th style="text-align: right;">最长间隔 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">8192</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">204.805</td>
+<td style="text-align: right;">993.50</td>
+<td style="text-align: right;">205.881</td>
+<td style="text-align: right;">205.881</td>
+<td style="text-align: right;">205.881</td>
+</tr>
+<tr>
+<td style="text-align: right;">4096</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">204.852</td>
+<td style="text-align: right;">496.75</td>
+<td style="text-align: right;">207.333</td>
+<td style="text-align: right;">103.666</td>
+<td style="text-align: right;">105.143</td>
+</tr>
+<tr>
+<td style="text-align: right;">2048</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">204.946</td>
+<td style="text-align: right;">248.38</td>
+<td style="text-align: right;">210.238</td>
+<td style="text-align: right;">52.559</td>
+<td style="text-align: right;">53.664</td>
+</tr>
+<tr>
+<td style="text-align: right;">1024</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">205.134</td>
+<td style="text-align: right;">124.19</td>
+<td style="text-align: right;">216.048</td>
+<td style="text-align: right;">27.006</td>
+<td style="text-align: right;">27.650</td>
+</tr>
+<tr>
+<td style="text-align: right;">512</td>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">205.516</td>
+<td style="text-align: right;">62.09</td>
+<td style="text-align: right;">227.680</td>
+<td style="text-align: right;">14.230</td>
+<td style="text-align: right;">14.575</td>
+</tr>
+<tr>
+<td style="text-align: right;">256</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">244.745</td>
+<td style="text-align: right;">31.05</td>
+<td style="text-align: right;">284.304</td>
+<td style="text-align: right;">8.885</td>
+<td style="text-align: right;">9.063</td>
+</tr>
+<tr>
+<td style="text-align: right;">128</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">448.447</td>
+<td style="text-align: right;">15.52</td>
+<td style="text-align: right;">527.967</td>
+<td style="text-align: right;">8.249</td>
+<td style="text-align: right;">8.342</td>
+</tr>
+</tbody>
+</table>
+<p>如果已有请求最长允许等待 20 ms，表中 512 是满足条件且新请求 TTFT 最短的候选。单请求时从整段改成 2048，工作区从 993.5 MiB 降为 248.375 MiB。继续减到 128，主干线性层需要执行 64 次，权重流量令 TTFT 上升。这个选择取决于硬件、精度、批量及目标。</p>
+<div class="highlight"><pre><span></span><code>ifsim<span class="w"> </span>predict<span class="w"> </span>examples/qwen3.8-27b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--prompt<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--output<span class="w"> </span><span class="m">1024</span><span class="w"> </span>--prefill-chunk-size<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--gdn-chunk-size<span class="w"> </span><span class="m">64</span><span class="w"> </span>--chunk-report
+ifsim<span class="w"> </span>predict<span class="w"> </span>examples/qwen3.8-27b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--prompt<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--output<span class="w"> </span><span class="m">1024</span><span class="w"> </span>--prefill-chunk-size<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--decode-batch<span class="w"> </span><span class="m">8</span><span class="w"> </span>--decode-history<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--max-num-batched-tokens<span class="w"> </span><span class="m">2056</span><span class="w"> </span>--chunk-report
+ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3.8-27b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--cards<span class="w"> </span><span class="m">1</span><span class="w"> </span>--batches<span class="w"> </span><span class="m">1</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--output<span class="w"> </span><span class="m">1024</span><span class="w"> </span>--decode-batch<span class="w"> </span><span class="m">8</span><span class="w"> </span>--decode-history<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--chunk-sizes<span class="w"> </span><span class="m">128</span><span class="w"> </span><span class="m">256</span><span class="w"> </span><span class="m">512</span><span class="w"> </span><span class="m">1024</span><span class="w"> </span><span class="m">2048</span><span class="w"> </span><span class="m">4096</span><span class="w"> </span><span class="m">8192</span><span class="w"> </span>--max-mixed-ms<span class="w"> </span><span class="m">20</span><span class="w"> </span>--objective<span class="w"> </span>latency
+</code></pre></div>
+<p>运行 <code>python examples/qwen3.8-27b/b200_chunks.py</code> 在示例目录生成 b200-chunks.csv 与 b200-rounds.csv，分别保存方案汇总和逐轮耗时。复算时使用同一提示长度和相同 GDN 块长。</p>
+<h2 id="_1">两个分块参数与缓存<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Python 参数</th>
+<th>CLI</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>prefill_chunk_size</td>
+<td>--prefill-chunk-size</td>
+<td>每轮每条新请求最多处理的 Token，默认整段</td>
+</tr>
+<tr>
+<td>gdn_chunk_size</td>
+<td>--gdn-chunk-size</td>
+<td>Delta Rule 内部块长，默认 64，保留旧名 --chunk</td>
+</tr>
+<tr>
+<td>max_num_batched_tokens</td>
+<td>--max-num-batched-tokens</td>
+<td>每副本每轮总 Token 预算，默认 16384，含已有请求</td>
+</tr>
+<tr>
+<td>cached_tokens</td>
+<td>--cached-tokens</td>
+<td>每条提示已经算过的长度，默认 0，假设对应 KV、卷积和递归状态可直接读取</td>
+</tr>
+<tr>
+<td>prefix</td>
+<td>--prefix</td>
+<td>多条请求按完整 KV 页共享存储，不自动跳过计算</td>
+</tr>
+<tr>
+<td>block</td>
+<td>--block</td>
+<td>KV 页大小，与模型和 GDN 的分块独立</td>
+</tr>
+<tr>
+<td>decode_batch</td>
+<td>--decode-batch</td>
+<td>每副本已有请求数，默认 0</td>
+</tr>
+<tr>
+<td>decode_history</td>
+<td>--decode-history</td>
+<td>已有请求首轮之前的历史长度，默认 0</td>
+</tr>
+<tr>
+<td>decode_steps</td>
+<td>--decode-steps</td>
+<td>已有请求剩余步数，默认仅覆盖 Prefill 轮次</td>
+</tr>
+</tbody>
+</table>
+<p>前台批量 B 由 Plan.batch 或 --batch 指定。给定提示长度 S、已算历史 L、当前已有请求数 D、分块上限 C 和预算 T，一轮的每请求新增长度 q 和合批矩阵行数 M 为</p>
+<div class="highlight"><pre><span></span><code>q = min(S − L, C, floor((T − D) / B))
+M = Bq + D
+下一轮历史 = L + q
+</code></pre></div>
+<p>默认总预算为 16384。Python 显式传入 <code>max_num_batched_tokens=None</code> 可取消总预算。单请求块长默认不额外设限。每条前台请求至少取得一个位置，余数留空。已有请求每轮各推进一步，全部退出后释放预算。例如 B=2、D=4、T=12、S=17，已有请求再执行两步，前台每条依次处理 4、4、6、3 个位置。输入长度包含缓存命中的位置。至少保留一个新位置，所有待取 Logits 的位置都必须未命中。</p>
+<h2 id="_2">一轮内部如何计费<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<h3 id="_3">线性层与通信<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h3>
+<p>对同一投影，前台和已有请求拼成 M 行，执行一次本地矩阵乘法。权重按每轮读取一次建模。每次跨轮重读增加流量，常驻参数量不随轮数增加。MoE 按该轮 Token 数重新估算专家覆盖。TP、EP 和 PP 的通信以每轮实际行数计入，链路时间遵循<a href="../distributed/">多机拓扑</a>。</p>
+<p>默认只在最后一轮给每条前台请求做一次 LM Head。若保留最后 J 个位置，每轮投影数为 B 乘以当前区间与最后 J 个位置的交集长度，再加 D。取 0 表示保留全部位置。混跑示例的四轮投影行数为 8、8、8、9。缩放、转换与临时缓冲沿用<a href="../precision/">量化模型</a>。</p>
+<h3 id="gated-gqa">普通注意力与 Gated GQA<a class="headerlink" href="#gated-gqa" title="Permanent link">&para;</a></h3>
+<p>新查询只与本请求的历史和块内因果位置配对，已有请求独立读自己的历史。设查询头数 H、头维 d、已有请求历史 A。无窗口的有效工作量为</p>
+<div class="highlight"><pre><span></span><code>前台配对数 = B × [qL + q(q+1)/2]
+已有请求配对数 = D × (A+1)
+主要 FLOPs = 4Hd × (前台配对数 + 已有请求配对数)
+</code></pre></div>
+<p>滑动窗口对每个查询取可见长度上限。前台历史部分按每轮读取一次计，新增 KV 计一次写入；已有请求当前 K/V 在片上参与计算并单独写缓存。分块前后的总有效因果配对数相同，但历史 KV 会跨轮重读。两条注意力核心分别取 Roofline，时间相加。</p>
+<h3 id="gdnmla-dsa">GDN、MLA 与 DSA<a class="headerlink" href="#gdnmla-dsa" title="Permanent link">&para;</a></h3>
+<p>GDN 在每轮内部按 <a href="../kernels/chunk_gated_delta_rule/">Chunk Delta Rule</a> 重新补齐尾块。冷启动仅写状态，后续每轮读取上一轮的递归矩阵和卷积缓冲再写出。已有请求使用逐步递推。共享投影和门控，卷积与状态更新分开估算。48 层固定状态共 147.75 MiB，每增加一轮，每条前台请求按完整缓冲读写多搬运 295.5 MiB。</p>
+<p>MLA 在 Prefill 重建当前块可用的历史潜变量和新增位置，已有请求走吸收投影的 Decode 路径。两者投影图不同，MLA 分支分别执行，FFN 仍合批。DSA 按新增查询与可见总长度计算索引分数，注意力配对数受 Top-K 截断。未模拟后端稀疏重建优化。</p>
+<h2 id="_4">四轮手算核对<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
+<p>单卡 BF16，前台 1 条，无已有请求。每轮处理 2048 个位置，内部 GDN 分块为 64。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">轮次</th>
+<th style="text-align: right;">历史</th>
+<th style="text-align: right;">线性层 ms</th>
+<th style="text-align: right;">注意力核心 ms</th>
+<th style="text-align: right;">Delta 核心 ms</th>
+<th style="text-align: right;">历史 KV MiB</th>
+<th style="text-align: right;">轮耗时 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">44.556</td>
+<td style="text-align: right;">0.367</td>
+<td style="text-align: right;">0.443</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">50.039</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">2048</td>
+<td style="text-align: right;">44.556</td>
+<td style="text-align: right;">1.100</td>
+<td style="text-align: right;">0.462</td>
+<td style="text-align: right;">128</td>
+<td style="text-align: right;">50.792</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">4096</td>
+<td style="text-align: right;">44.556</td>
+<td style="text-align: right;">1.833</td>
+<td style="text-align: right;">0.462</td>
+<td style="text-align: right;">256</td>
+<td style="text-align: right;">51.525</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">6144</td>
+<td style="text-align: right;">44.886</td>
+<td style="text-align: right;">2.566</td>
+<td style="text-align: right;">0.462</td>
+<td style="text-align: right;">384</td>
+<td style="text-align: right;">52.589</td>
+</tr>
+</tbody>
+</table>
+<p>轮耗时还包括归一化、门控、卷积和其他算子。主干矩阵读取共 4 × 48,701,112,320 字节，末轮另读输出头 2,542,796,800 字节。TTFT 约 204.946 ms。分块使总历史 KV 额外读取 768 MiB。</p>
+<h2 id="_5">如何解读报告<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="kn">import</span> <span class="n">DEVICES</span><span class="p">,</span> <span class="n">Model</span><span class="p">,</span> <span class="n">Plan</span><span class="p">,</span> <span class="n">analyze</span>
+
+<span class="n">m</span> <span class="o">=</span> <span class="n">Model</span><span class="o">.</span><span class="n">from_hf</span><span class="p">(</span><span class="s2">"examples/qwen3.8-27b"</span><span class="p">)</span>
+<span class="n">r</span> <span class="o">=</span> <span class="n">analyze</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">Plan</span><span class="p">(</span><span class="n">batch</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">device</span><span class="o">=</span><span class="n">DEVICES</span><span class="p">[</span><span class="s2">"b200"</span><span class="p">],</span>
+            <span class="n">prompt</span><span class="o">=</span><span class="mi">8192</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span> <span class="n">prefill_chunk_size</span><span class="o">=</span><span class="mi">2048</span><span class="p">,</span>
+            <span class="n">gdn_chunk_size</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span> <span class="n">cached_tokens</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span>
+            <span class="n">decode_batch</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">decode_history</span><span class="o">=</span><span class="mi">8192</span><span class="p">,</span> <span class="n">decode_steps</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+            <span class="n">max_num_batched_tokens</span><span class="o">=</span><span class="mi">2056</span><span class="p">,</span> <span class="n">quant</span><span class="o">=</span><span class="s2">"nvfp4"</span><span class="p">,</span>
+            <span class="n">kv_dtype</span><span class="o">=</span><span class="s2">"fp8"</span><span class="p">,</span> <span class="n">kv_group_size</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span> <span class="n">exact_decode</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s2">"schedule"</span><span class="p">])</span>
+<span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">r</span><span class="p">[</span><span class="s2">"prediction"</span><span class="p">][</span><span class="s2">"chunk_report"</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"history"</span><span class="p">],</span> <span class="n">row</span><span class="p">[</span><span class="s2">"query"</span><span class="p">],</span> <span class="n">row</span><span class="p">[</span><span class="s2">"ms"</span><span class="p">],</span> <span class="n">row</span><span class="p">[</span><span class="s2">"history_read_bytes"</span><span class="p">])</span>
+</code></pre></div>
+<ul>
+<li>ttft_ms 是前台首 Token 等待时长，等于所有 Prefill 轮次之和。chunk_report 逐轮保存 ops_ms、矩阵字节、历史读取、状态读取、通信和总耗时。background_core_ms 只含独立执行的已有请求核心，不含共享矩阵。</li>
+<li>mixed_tpot_ms、mixed_max_ms 统计已有请求参与 Prefill 时每轮的平均和最大服务间隔。默认已有请求在前台得到首 Token 时退出。此后 tpot_ms 是前台输出第 2 个 Token 起的平均间隔。指定更长 decode_steps 时，已有请求在后续 Decode 中继续合批，直到退出或前台完成。默认分批量区间取中点，--exact-decode 逐步平均。</li>
+<li>output_tps 只计前台输出。combined_output_tps 还计入同一观测窗口内的已有请求输出。不同块长默认会令已有请求推进不同步数，比较固定工作量时请指定相同的 decode_steps。search 的吞吐目标按前台吞吐排序，--max-mixed-ms 限制 Prefill 混跑的最大轮间隔，--max-tpot-ms 限制前台后续平均间隔。</li>
+<li>显存按每段最大工作区预留，线性层按峰值 M，内部 GDN 临时矩阵按最大补齐块长。KV 与状态为保守容量预算，前台按完整输入加输出，已有请求按初始历史加实际执行步数，不提前回收。驻留容量只算一次。背景请求跨入前台 Decode 时，不报告单一历史长度的 KV 交点。</li>
+</ul>
+<p>这是同步批次的理论模型。两组内各自等长，已有请求一起进入、一起退出。没有模拟随机到达、任意异长的连续补位、排队、抢占、前缀查找与状态复制、内核启动或真实硬件利用率。最长轮间隔不等于线上 P99。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="页脚" >
+        
+          
+          <a href="../memory/" class="md-footer__link md-footer__link--prev" aria-label="上一页: 显存预算">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                上一页
+              </span>
+              <div class="md-ellipsis">
+                显存预算
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../continuous/" class="md-footer__link md-footer__link--next" aria-label="下一页: Continuous Batching 与抢占">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                下一页
+              </span>
+              <div class="md-ellipsis">
+                Continuous Batching 与抢占
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      <script id="__config" type="application/json">{"base": "..", "features": ["navigation.sections", "navigation.footer", "navigation.top", "content.code.copy", "search.highlight"], "search": "../assets/javascripts/workers/search.973d3a69.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.f55a23d4.min.js"></script>
+      
+    
+  </body>
+</html>

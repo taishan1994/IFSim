@@ -11,10 +11,10 @@
         <link rel="canonical" href="https://taishan1994.github.io/IFSim/memory/">
       
       
-        <link rel="prev" href="../config/">
+        <link rel="prev" href="../precision/">
       
       
-        <link rel="next" href="../parallel/">
+        <link rel="next" href="../chunked/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -407,6 +407,52 @@
   
   
     <li class="md-nav__item">
+      <a href="../execution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    硬件感知 Roofline、Tile 与 Wave
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attention-backends/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    FlashAttention、PagedAttention 与 Split-KV
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../distributed/" class="md-nav__link">
         
   
@@ -525,6 +571,29 @@
                 
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../precision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    量化、反量化与混合精度
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
     
   
   
@@ -587,6 +656,24 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      混合模型状态
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dsa" class="md-nav__link">
+    <span class="md-ellipsis">
+      DSA 临时空间
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#kv-cache" class="md-nav__link">
     <span class="md-ellipsis">
       KV Cache
@@ -596,7 +683,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_3" class="md-nav__link">
+  <a href="#_4" class="md-nav__link">
     <span class="md-ellipsis">
       激活与预留
     </span>
@@ -608,6 +695,121 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../chunked/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    分块 Prefill 与混合批次
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../continuous/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Continuous Batching 与抢占
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../round7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    第 7 轮混合批次逐算子拆解
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dynamic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    动态分块与 TPOT 约束
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dual-slo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    TTFT 与 TPOT 双约束
+    
+  </span>
+  
+
+      </a>
     </li>
   
 
@@ -785,6 +987,75 @@
   
   
     <li class="md-nav__item">
+      <a href="../moe-pipeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    MoE 负载、Grouped GEMM 与 EP 流水线
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ep-continuous/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    多 EP 持续批处理与跨卡请求调度
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kv-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    输出长度预测与 KV 跨卡迁移
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../mla/" class="md-nav__link">
         
   
@@ -814,6 +1085,98 @@
   
   <span class="md-ellipsis">
     DSA 稀疏索引
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../latent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    MLA 与 DSA 分块建模及 B200 对照
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../window-fusion/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    滑动窗口 MLA 与 DSA 跨查询融合
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dsa-costs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    DSA 排序、随机访存与融合开销
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hybrid/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Qwen 混合模型与词表并行
     
   </span>
   
@@ -873,6 +1236,328 @@
             算子手册
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/rmsnorm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    RMSNorm · 均方根归一化
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/l2norm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    L2Norm · 向量归一化
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/fused_add_rmsnorm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Fused Add RMSNorm · 残差融合
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/gated_rmsnorm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Gated RMSNorm · 门控归一化
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/activation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Activation · 激活函数
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/silu_and_mul/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    SiLUAndMul · FFN 门控
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/sigmoid_and_mul/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    SigmoidAndMul · 输出门控
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/softmax/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Softmax · 稳定归一化
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/rope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    RoPE · 部分旋转
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/fused_qk_norm_rope/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Fused QK Norm RoPE · 归一化与旋转
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/causal_conv1d/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Causal Conv1D · 因果逐通道卷积
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/gdn_gate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    GDN Gate · 写入与衰减
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/recurrent_gated_delta_rule/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Recurrent Delta Rule · 逐步递推
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kernels/chunk_gated_delta_rule/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Chunk Delta Rule · 分块预填充
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1193,6 +1878,24 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      混合模型状态
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dsa" class="md-nav__link">
+    <span class="md-ellipsis">
+      DSA 临时空间
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#kv-cache" class="md-nav__link">
     <span class="md-ellipsis">
       KV Cache
@@ -1202,7 +1905,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_3" class="md-nav__link">
+  <a href="#_4" class="md-nav__link">
     <span class="md-ellipsis">
       激活与预留
     </span>
@@ -1230,14 +1933,20 @@
 
 
 <h1 id="_1">显存预算<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
+<p><a href="../moe-pipeline/">MoE 专家负载、Grouped GEMM 与 EP 流水线</a>说明专家权重、分发缓冲、最慢卡耗时及可隐藏通信的计算方法。</p>
 <p>对每个 PP 阶段独立估算一张卡所需的字节数。任意阶段超过容量，搜索即排除该方案。</p>
 <div class="highlight"><pre><span></span><code>total = weights + cache + activation + reserve
 peak = max(total over PP stages)
 </code></pre></div>
 <h2 id="_2">常驻权重<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <p>逐个线性层累计本地输入维度 × 输出维度 × 权重字节数。专家层按全部本地专家计，包括这一批没有命中的专家。输入词表放在首段，输出头放在末段。共享词表仅在 PP=1 时可直接复用。另计每层两组归一化和末段最终归一化的权重。</p>
+<h2 id="_3">混合模型状态<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<p><a href="../hybrid/">Qwen3.8-27B</a> 按 PP 段的实际层序计数。下表中的 L 只取该段全注意力层数。每个 GDN 层额外占用 B × (4 × 本地值头数 × 键维 × 值维 + 2 × 本地卷积通道数 × 卷积槽数) 字节。调整 KV 精度不改变这些状态的宽度。分块工作区计入 activation，固定状态计入 cache。</p>
+<h2 id="dsa">DSA 临时空间<a class="headerlink" href="#dsa" title="Permanent link">&para;</a></h2>
+<p><a href="../dsa-costs/">DSA 成本模型</a>中，Radix 排序的额外 ID 缓冲、跨头共享的位置与掩码缓冲及 Split-KV 归约结果在不同阶段使用。串行执行时按峰值复用，计入 activation。Bitonic 的共享内存单独校验，不占用这部分 HBM 工作区。</p>
 <h2 id="kv-cache">KV Cache<a class="headerlink" href="#kv-cache" title="Permanent link">&para;</a></h2>
-<p>令 B 为每个注意力副本的批量，L 为本阶段层数，S 为输入加输出长度，w 为 KV 元素字节数。</p>
+<p><a href="../window-fusion/">滑动窗口 MLA 与 DSA</a>按窗口限制常驻行数，索引器与主核共用页表。每个 Prefill 块仍需展开块内所有新行和至多 W−1 行历史。跨查询融合只在 CTA 内暂存掩码和位置，不改变常驻 KV 容量。</p>
+<p>令 B 为每个注意力副本的批量，L 为本阶段层数，S 为实际写入的最大位置数（输入长度 + 输出长度 − 1，最后生成的 Token 不再送回模型），w 为 KV 元素字节数。</p>
 <table>
 <thead>
 <tr>
@@ -1264,11 +1973,11 @@ peak = max(total over PP stages)
 </tr>
 </tbody>
 </table>
-<p>以 Qwen3‑8B、TP=2、B=4、512 输入和 128 输出为例，KV 占用为 4 × 36 × 640 × 2 × 4 × 128 × 2 = 180 MiB。</p>
+<p>以 Qwen3‑8B、TP=2、B=4、512 输入、128 输出和 16 行一页为例，639 行向上对齐到 640 行，KV 占用为 4 × 36 × 640 × 2 × 4 × 128 × 2 = 180 MiB。</p>
 <p>如需计入分页和共享前缀，参见<a href="../scenarios/">分页计算</a>。默认设置下每块一个位置，无共享。</p>
-<h2 id="_3">激活与预留<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h2 id="_4">激活与预留<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
 <p>按整段 Prefill 估算。每个 Token 留两份残差宽度，加上 QKV 和 FFN 工作区中较大者。稠密 FFN 使用三倍本地中间维度，路由分支另计分发副本和路由分数。DSA 将完整 FP32 索引分数矩阵作为候选峰值，最后与局部 logits 比较。</p>
-<p>默认每卡另留 2 GiB，可用 <code>--reserve 6</code> 修改。估算不模拟具体分配器、图捕获、分页碎片或分块预填充。整段 DSA 分数矩阵可能显著高于分块实现。</p>
+<p>默认每卡另留 2 GiB，可用 <code>--reserve 6</code> 修改。<a href="../chunked/">模型级分块</a> 按各轮工作区峰值估算，完整保留请求的缓存预算。估算不模拟具体分配器、图捕获或分页碎片。</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Model</span><span class="p">,</span> <span class="n">Plan</span><span class="p">,</span> <span class="n">predict</span>
 <span class="n">r</span> <span class="o">=</span> <span class="n">predict</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">from_hf</span><span class="p">(</span><span class="s2">"examples/qwen3-8b"</span><span class="p">),</span> <span class="n">Plan</span><span class="p">(</span><span class="n">pp</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">batch</span><span class="o">=</span><span class="mi">4</span><span class="p">))</span>
 <span class="k">for</span> <span class="n">stage</span><span class="p">,</span> <span class="n">mem</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">stages</span><span class="p">):</span>
@@ -1310,7 +2019,7 @@ peak = max(total over PP stages)
       <nav class="md-footer__inner md-grid" aria-label="页脚" >
         
           
-          <a href="../config/" class="md-footer__link md-footer__link--prev" aria-label="上一页: 模型、硬件与精度">
+          <a href="../precision/" class="md-footer__link md-footer__link--prev" aria-label="上一页: 量化、反量化与混合精度">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1320,20 +2029,20 @@ peak = max(total over PP stages)
                 上一页
               </span>
               <div class="md-ellipsis">
-                模型、硬件与精度
+                量化、反量化与混合精度
               </div>
             </div>
           </a>
         
         
           
-          <a href="../parallel/" class="md-footer__link md-footer__link--next" aria-label="下一页: TP / PP / DP / EP">
+          <a href="../chunked/" class="md-footer__link md-footer__link--next" aria-label="下一页: 分块 Prefill 与混合批次">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                TP / PP / DP / EP
+                分块 Prefill 与混合批次
               </div>
             </div>
             <div class="md-footer__button md-icon">
