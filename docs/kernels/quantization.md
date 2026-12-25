@@ -27,6 +27,8 @@ print(result.us, result.bottleneck)
 
 ## 适用范围
 
+本页保留 AISim 简化算子。新 API `quantize`、`dequantize` 和 `quantized_linear` 的分组、尾块、临时缓冲与转换时间推导见[量化手册](../precision.md)。
+
 系数来自 AISim 特定缩放路径。不能直接套用到任意 FP4 打包、反量化或融合量化。
 
 ## 源码与依据

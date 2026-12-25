@@ -1,5 +1,9 @@
 # 纯理论分析报告
 
+1.7.2 起，`sensitivity` 支持连续轨迹并报告实际请求数、峰值显存和目标达标率。扫描 prompt 或 output 时统一替换轨迹内每条请求的相应长度。1.8 新增[硬件配置与情景参数扫描](execution.md)。
+
+1.4 的 `schedule` 汇总前台和已有请求的 Token 数、混跑间隔及合计吞吐，逐轮结果位于 `prediction.chunk_report`。扫描轴支持 `prefill_chunk_size`、`gdn_chunk_size`、`cached_tokens`、`decode_batch`、`decode_history`、`decode_steps` 和 `max_num_batched_tokens`。启用 Token 预算时，最大批量按块长固定的区间分别二分。详见[调度说明](chunked.md)。
+
 IFSim 1.1 的分析命令只读本地配置。先在仓库根目录执行 `python -m pip install -e .`，然后运行：
 
 ```bash
@@ -30,6 +34,8 @@ python -m ifsim analyze examples/qwen3-8b --tp 2 --batch 4 --block 16 --prefix 1
 这是当前算子图涵盖的参数量，未建模的偏置、专用归一化、量化元数据和额外预测头不会自动计入。不能代替逐张量检查权重文件。
 
 ### 两个拐点的区别
+
+[混合模型](hybrid.md) 另报 gdn_state_bytes，分母只含全注意力层的 KV 增量。混合模型的权重交点计入 LM Head，旧模型保留 1.1 的层内权重口径。扫描轴也支持 chunk 和 logits_to_keep。
 
 投影临界行数来自[算术强度](resources.md)。KV 临界历史长度等于每步各层访问的矩阵权重字节数除以每个历史位置对应的 KV 字节数。后者已乘本地批量。若窗口或上下文先截断，`kv_crossover_reachable` 为 false。该标记只检查长度，显存约束仍要单独判断。
 

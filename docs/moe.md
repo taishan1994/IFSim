@@ -1,5 +1,9 @@
 # MoE 与专家路由
 
+[多 EP 持续批处理与跨卡调度](ep-continuous.md)提供动态请求、热点变化、逐轮路由与 B200 调度对照。
+
+[MoE 专家负载、Grouped GEMM 与 EP 流水线](moe-pipeline.md)说明专家权重、分发缓冲、最慢卡耗时及可隐藏通信的计算方法。
+
 路由层满足零基层号 ≥ first_k_dense_replace，且层号可被 moe_layer_freq 整除。其他层使用稠密 FFN。
 
 默认采用最大覆盖。使用 `--routing uniform` 可按[专家覆盖概率](scenarios.md)计算均匀期望。
@@ -15,6 +19,6 @@
 
 以 E=256、EP=8、K=8、T=1 为例，每卡驻留 32 个专家，理想均衡下收到 8 条路由，最多读取 8 份权重。实际重复命中会减少读取量，热点专家则会增加最慢卡耗时。
 
-若有真实路由分布，可用 [Grouped GEMM](kernels/grouped_gemm.md) 单独估算每卡工作量。当前预测器不模拟分组路由约束、非均匀负载或通信重叠。
+若有真实路由分布，可用 [Grouped GEMM](kernels/grouped_gemm.md) 单独估算每卡工作量。[分组 MoE 路径](moe-pipeline.md)可按整数路由负载估算非均匀分配、专家权重访问和通信重叠。默认路径仍采用上面的覆盖近似。
 
 [查看 Python 实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py)

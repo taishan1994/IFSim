@@ -1,14 +1,25 @@
-"""Static synchronized batches with serial pipeline stages."""
+"""Static batches and continuous replay with serial pipeline stages."""
 from collections import Counter
-from dataclasses import dataclass, field
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from itertools import product
 from math import ceil
 
-from .blocks import Op, kv_heads, layer, linear
+from .sparse import FUSION_MODES, causal_count
+from .moe import MoEConfig, grouped_cost
+from .latent import latent_cost
+from .attention import AttentionConfig, attention_cost
+from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
+from .continuous import simulate
+from .serving import ServingConfig
 from .config import DEVICES, WIDTH, Device, Model, Plan
-from .core import dimensions
-from .kernels import embedding, p2p, collective
+from .core import Work, dimensions
+from .execution import Scenario, kernel_cost, resolve_execution
+from .kernels import rmsnorm, p2p
 from .theory import Topology
+from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS, Incompatible, Round, schedule
+from .precision import policy, quantized_linear, kv_width
 
 GIB = 2**30
 
@@ -37,17 +48,24 @@ class Prediction:
     decode_ms: dict
     prefill_work: dict = field(default_factory=dict)
     decode_work: dict = field(default_factory=dict)
+    stage_parameters: tuple = ()
+    stage_storage: tuple = ()
+    chunk_report: tuple = ()
+    mixed_tpot_ms: float | None = None
+    mixed_max_ms: float | None = None
+    combined_output_tps: float = 0
+    prefill_chunk_size: int | None = None
+    background_tokens: int = 0
+    execution: dict | None = None
 
     @property
     def peak(self):
         return max(self.stages, key=lambda s: s.total)
 
 
-class Incompatible(ValueError):
-    """A valid topology that cannot shard this model."""
-
-
 def validate(m, p):
+    if m.layer_types and (m.key_heads % p.tp or m.value_heads % p.tp):
+        raise Incompatible("TP must split GDN key and value heads evenly")
     if p.pp > m.layers or m.heads % p.tp:
         raise Incompatible("PP exceeds layers or TP cannot split attention heads")
     if not m.latent and max(p.tp, m.kv_heads) % min(p.tp, m.kv_heads):
@@ -59,39 +77,234 @@ def validate(m, p):
         raise Incompatible("TP must divide FFN dimensions")
 
 
-def memory(m, p, seq, output, width, kv, reserve, layers, routed, layer_sizes, edges,
-           block, prefix):
-    rows = seq+output
-    if m.latent:
-        row = m.latent+m.rope+m.index_dim
+def cache_conversion(op, m, p, seq, decode, group, history=0):
+    """One FP16 scale per local group, including tails."""
+    cols = m.latent+m.rope if m.latent else m.dim
+    vectors = p.batch if m.latent else 2*p.batch*kv_heads(m, p)
+    writes = reads = 0
+    if m.latent and m.window:
+        history = min(history, m.window-1)
+        if decode:
+            seq = min(seq, m.window)
+    if op.name == "cache_store" or (op.name == "attention" and not decode):
+        writes = vectors*(1 if decode else seq)
+        if op.name == "attention":
+            reads = vectors*(min(history, m.window-1) if m.window else history)
+    elif op.name == "latent_read":
+        reads = vectors*history
+    elif op.name == "attention" and decode:
+        reads = vectors*(min(seq, m.window or seq)-1)
+    elif op.name == "mla_decode":
+        reads = vectors*(min(seq, m.index_top or seq)-1 if m.window else min(seq-1, m.index_top or seq-1))
+    elif op.name == "index_score":
+        cols = m.index_dim
+        reads = p.batch*(seq-int(not m.window) if decode else seq+history)
     else:
-        row = 2*kv_heads(m, p)*m.dim
-        rows = min(rows, m.window or rows)
+        return op
+    aux = (4*writes+2*reads)*cols
+    scales = 2*(writes+reads)*ceil(cols/group)
+    if op.name == "cache_store" and m.index_dim:
+        aux += 4*writes*m.index_dim
+        scales += 2*writes*ceil(m.index_dim/group)
+    return replace(op, work=replace(op.work, auxiliary_ops=aux,
+                                    hbm_bytes=op.work.hbm_bytes+scales))
+
+
+def kv_row_width(m, p):
+    return m.latent+m.rope+m.index_dim if m.latent else 2*kv_heads(m, p)*m.dim
+
+
+def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch_extra,
+           block, prefix, rounds, gdn_count=0, state=0, logits=1, gather=False, last=True, chunk=64, background_length=0,
+           lanes=None, reserved_pages=None, paused=0,
+           attention_config=None, attention_workspace=0, moe_workspace=0):
+    # The last sampled token is never fed back through the model.
+    rows = seq+max(output-1, 0)
+    row = kv_row_width(m, p)
+    rows = min(rows, m.window or rows)
     blocks = p.batch*ceil(rows/block) - (p.batch-1)*(prefix//block)
-    cache = blocks*block*layers*row*kv
-    params = edges + (layers-routed)*layer_sizes[False] + routed*layer_sizes[True]
+    bg = rounds[0].decode_batch
+    blocks += bg*ceil(min(background_length, m.window or background_length)/block)
+    if lanes is not None:
+        blocks = reserved_pages
+        state *= len(lanes)+paused
+    cache = blocks*block*(layers-gdn_count)*row*kv + gdn_count*state
+    if attention_config and layers > gdn_count:
+        if attention_config.paged:
+            # Logical page table entries are not shared even for shared KV payloads.
+            entries = blocks+(p.batch-1)*(prefix//block)
+            cache += entries*attention_config.page_bytes
+        if not lanes and attention_config.backend == "split_kv":
+            def workspace(batch, length):
+                span = min(length, m.window or length)
+                if m.index_top:
+                    span = min(span, m.index_top)
+                splits = min(attention_config.splits or 4, ceil(span/attention_config.kv_tile))
+                return batch*(m.heads//p.tp)*splits*((m.latent or m.dim)+2)*4 if splits > 1 else 0
+            attention_workspace = max(attention_workspace,
+                                      workspace(p.batch, seq+output-1) if output > 1 else 0,
+                                      workspace(bg, background_length))
+        if (not lanes and attention_config.dsa_sort == "radix" and m.index_top > 1
+                and (not m.window or m.window > m.index_top)):
+            # The last Decode position may cross K after the midpoint sample.
+            if output > 1 and seq+output-1 > m.index_top:
+                attention_workspace = max(attention_workspace, 4*p.batch*m.index_top)
+            if background_length > m.index_top:
+                attention_workspace = max(attention_workspace, 4*bg*m.index_top)
+        scratch_extra += attention_workspace
     # Peak scratch estimate for unfused projections and routing.
-    t = p.batch*seq
+    t = max(p.batch*r.query+r.decode_batch for r in rounds)
     h = m.hidden
     heads = m.heads//p.tp
     qkv = (heads*(m.nope+m.rope+m.nope+m.value) + m.latent+m.rope+m.q_rank
            if m.latent else (heads+2*kv_heads(m, p))*m.dim)
+    if m.layer_types:
+        qkv = 2*(heads+kv_heads(m, p))*m.dim if layers > gdn_count else 0
+        if gdn_count:
+            qkv = max(qkv, 2*(m.key_heads*m.key_dim+m.value_heads*(m.value_dim+1))//p.tp)
     ffn = 3*m.intermediate//p.tp if routed < layers else 0
     if routed:
-        ffn = max(ffn, 3*m.shared_dim//p.tp,
+        ffn = max(ffn, 3*m.shared_dim//p.tp, m.experts if moe_workspace else
                   m.top*(2*h+3*m.expert_dim//p.tp)+m.experts)
     scratch = 2*t*(2*h+max(qkv, ffn))
+    if routed and moe_workspace:
+        scratch = max(scratch, 2*t*(2*h+m.experts)+moe_workspace)
+    if m.latent and (lanes or len(rounds) > 1 or rounds[0].history):
+        def expanded_rows(q, history):
+            return q+(min(history, m.window-1) if m.window else history)
+        expanded = (sum(expanded_rows(x.query, x.history) for x in lanes if not x.decode) if lanes
+                    else p.batch*max(expanded_rows(r.query, r.history) for r in rounds))
+        # Historical latent rows are expanded again for each prefill chunk.
+        scratch = max(scratch, 2*(t*(2*h+heads*(m.nope+m.rope)+m.latent+m.rope+m.q_rank)
+                                 + expanded*heads*(m.nope+m.value)))
     if m.index_top:
-        scratch = max(scratch, 4*t*seq+2*t*(2*h+m.index_heads*m.index_dim))
-    scratch = max(scratch, 2*p.batch*ceil(m.vocab/p.tp))
-    return Memory(params*width, cache, scratch, reserve*GIB)
+        scores = max(max(p.batch*r.query*(r.history+r.query),
+                         r.decode_batch*(r.decode_history+1)) for r in rounds)
+        scores = max(scores, bg*background_length)
+        if lanes:
+            scores = sum(x.query*(x.history+x.query) for x in lanes)
+        index_bytes = 4*scores
+        if m.window or (attention_config and attention_config.backend != "ideal"):
+            def index_space(q, history):
+                window = m.window or history+q
+                valid = causal_count(history, q, window)
+                selected = causal_count(history, q, min(window, m.index_top))
+                return 4*valid+8*selected
+            if lanes:
+                index_bytes = sum(index_space(x.query, x.history) for x in lanes)
+            else:
+                index_bytes = max(p.batch*index_space(r.query, r.history) for r in rounds)
+                index_bytes = max(index_bytes, bg*index_space(1, max(0, background_length-1)),
+                                  p.batch*index_space(1, seq+output-2) if output > 1 else 0)
+        scratch = max(scratch, index_bytes+2*t*(2*h+m.index_heads*m.index_dim))
+    if gdn_count:
+        # Two FP32 chunk matrices plus transformed K and V for all padded chunks.
+        padded = p.batch*ceil(max(r.query for r in rounds)/chunk)*chunk
+        if lanes:
+            padded = sum(ceil(x.query/chunk)*chunk for x in lanes if not x.decode)
+        scratch = max(scratch, 4*padded*(m.value_heads//p.tp)*(2*chunk+m.key_dim+m.value_dim)
+                      + 2*t*(2*h+qkv))
+    if last or (not m.layer_types and logits == 1 and not gather):
+        projected = max(r.logits_rows for r in rounds)
+        scratch = max(scratch, 2*projected*ceil(m.vocab/p.tp)*(p.tp if gather else 1))
+    return Memory(weight_bytes, cache, scratch+scratch_extra, reserve*GIB)
 
 
 def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             prompt=512, output=128, dtype="bf16", kv_dtype="bf16", reserve=2.0,
             topology: Topology | None = None, block=1, prefix=0, routing="maximum",
-            exact_decode=False):
+            exact_decode=False, chunk=64, logits_to_keep=1, gather_logits=False,
+            detailed=False, fused_swiglu=True, quant=None, quant_overrides=None, kv_group_size=None,
+            prefill_chunk_size=None, gdn_chunk_size=None, cached_tokens=0,
+            decode_batch=0, decode_history=0, max_num_batched_tokens=DEFAULT_MAX_NUM_BATCHED_TOKENS,
+            decode_steps=None, closed_loop=False,
+            requests=None, serving=None, ep_policy="least_loaded", scheduling_policy="fcfs", preemption="recompute", max_cache_pages=None,
+            target_tpot_ms=None, target_ttft_ms=None, performance_model="ideal",
+            execution_profile=None, scenario=None, kernel_details=False,
+            attention_backend="ideal", attention_q_tile=64, attention_kv_tile=64,
+            kv_splits=None, page_entry_bytes=4, attention_saturation_ctas=None,
+            dsa_layout="scattered", dsa_fusion=1, dsa_sinks=4, sliding_window=None,
+            dsa_sort="presorted", dsa_transaction_bytes=0, dsa_gather_latency_ns=0,
+            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None):
+    """Estimate serial chunk rounds followed by decode.
+
+    Batch is the foreground count per replica. An optional background cohort
+    generates one token per round, through prefill by default. decode_steps
+    overrides its lifetime, capped at the foreground completion time.
+    The default per-replica token budget includes both phases. Explicit None
+    disables it. With closed_loop, clients replace completed requests immediately.
+    With requests, target_tpot_ms enables adaptive chunks and protects
+    individual inter-token gaps. target_ttft_ms protects the earliest prompt
+    deadline. Inspect ttft_slo, tpot_slo and joint_slo separately from memory fits.
+    """
+    if sliding_window is not None:
+        if type(sliding_window) is not int or sliding_window < 0:
+            raise ValueError("sliding_window must be a nonnegative integer")
+        model = replace(model, window=sliding_window)
+    profile, factors = resolve_execution(device, performance_model, execution_profile, scenario)
+    attn = AttentionConfig(attention_backend, attention_q_tile, attention_kv_tile,
+                           kv_splits, page_entry_bytes, attention_saturation_ctas, dsa_layout,
+                           dsa_fusion, dsa_sinks, dsa_sort, dsa_transaction_bytes,
+                           dsa_gather_latency_ns, dsa_gather_parallelism, dsa_fusion_mode, dsa_barrier_ns)
+    tiled = attn.backend != "ideal"
+    if attn.dsa_enabled and not (model.index_top and tiled):
+        raise ValueError("DSA options require a tiled DSA model")
+    if dsa_sinks != 4 and dsa_layout != "sink_recent":
+        raise ValueError("dsa_sinks requires sink_recent")
+    if not tiled and attention_saturation_ctas is not None:
+        raise ValueError("attention_saturation_ctas requires a tiled attention backend")
+    if isinstance(serving, dict):
+        serving = ServingConfig(**serving)
+    if serving is not None and (requests is None or not isinstance(serving, ServingConfig)):
+        raise ValueError("serving requires requests and a ServingConfig")
+    if serving and serving.migration != "off" and plan.ep < 2:
+        raise Incompatible("KV migration requires multiple EP ranks")
+    if requests is not None and plan.ep > 1 and moe is None:
+        moe = MoEConfig()
+    if isinstance(moe, dict):
+        moe = MoEConfig(**moe)
+    if moe is not None and (not isinstance(moe, MoEConfig) or not model.experts or routing != "maximum"):
+        raise ValueError("grouped MoE requires a routed model, MoEConfig and no legacy routing override")
+    if requests is None and (ep_policy != "least_loaded" or moe and (moe.hot_schedule or moe.hot_stride)):
+        raise ValueError("EP request scheduling and dynamic hotspots require requests")
+    if kernel_details and not (profile or tiled or moe):
+        raise ValueError("kernel_details requires hardware_aware, scenario, grouped MoE or tiled attention")
+    execution = (dict(mode=performance_model, profile=asdict(profile), scenario=asdict(factors))
+                 if profile else None)
+    if moe:
+        execution = execution or dict(mode=performance_model)
+        execution["moe"] = asdict(moe)
+        if requests is not None:
+            execution["ep_policy"] = ep_policy
+        factors = factors or Scenario()
+    if tiled:
+        factors = factors or Scenario()
+        execution = execution or dict(mode=performance_model)
+        execution["attention"] = dict(asdict(attn), block=block, window=model.window)
+    if requests is not None:
+        if prefix or cached_tokens or decode_batch or decode_history or decode_steps is not None or logits_to_keep != 1:
+            raise ValueError("requests requires private empty caches, no background cohort and last-token logits")
+        # Probe resident weights and per-sequence state once, outside the replay clock.
+        if serving:
+            execution = execution or dict(mode=performance_model)
+            execution["serving"] = asdict(serving)
+        serving = serving or ServingConfig()
+        stream_plan, stream_chunk, budget = plan, prefill_chunk_size, max_num_batched_tokens
+        plan = replace(plan, batch=1)
+        prompt, output, prefill_chunk_size, max_num_batched_tokens = 1, 2, None, None
+    elif (closed_loop or target_ttft_ms is not None or target_tpot_ms is not None or max_cache_pages is not None
+          or scheduling_policy != "fcfs" or preemption != "recompute"):
+        raise ValueError("continuous scheduling options require requests")
+    if gdn_chunk_size is not None:
+        if chunk != 64 and chunk != gdn_chunk_size:
+            raise ValueError("conflicting GDN chunk lengths")
+        chunk = gdn_chunk_size
+    dimensions(chunk=chunk)
     dimensions(prompt=prompt, output=output, block=block)
+    if type(logits_to_keep) is not int or not 0 <= logits_to_keep <= prompt:
+        raise ValueError("logits_to_keep must be in [0, prompt]")
+    logits = logits_to_keep or prompt
+    detailed = detailed or bool(model.layer_types)
     if routing not in ("uniform", "maximum"):
         raise ValueError("routing must be uniform or maximum")
     if type(prefix) is not int or not 0 <= prefix <= prompt or (prefix and model.window):
@@ -103,9 +316,28 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("Request exceeds context length")
     if kv_dtype not in ("fp16", "bf16", "fp8", "int8"):
         raise ValueError("Unsupported KV precision")
+    if dtype == "nvfp4" and quant is None:
+        quant, dtype = dtype, "bf16"
+    if (quant is not None or quant_overrides) and dtype != "bf16":
+        raise ValueError("use quant instead of combining quantization with a legacy dtype")
+    default = policy(quant) if quant is not None else None
+    overrides = {key: policy(q) for key, q in (quant_overrides or {}).items()}
+    if any(not isinstance(key, str) or not key for key in overrides):
+        raise ValueError("expected string override names")
+    used = set()
     tensor, base = device.hardware(dtype), device.hardware()
-    w, kv = WIDTH[dtype], WIDTH[kv_dtype]
+    w, kv = WIDTH[dtype], kv_width(m, kv_dtype, kv_group_size)
+    cost_for = lru_cache(maxsize=None)(quantized_linear)
+    compute_hw = lru_cache(maxsize=None)(device.hardware)
     validate(m, p)
+    rounds = tuple(schedule(p.batch, prompt, logits, m.context, prefill_chunk_size=prefill_chunk_size,
+                            cached_tokens=cached_tokens, decode_batch=decode_batch,
+                            decode_history=decode_history, max_num_batched_tokens=max_num_batched_tokens,
+                            decode_steps=decode_steps))
+    active_steps = min(decode_steps or len(rounds), len(rounds)+output-1) if decode_batch else 0
+    if decode_history+active_steps > m.context:
+        raise Incompatible("background decode exceeds context")
+    overlap_steps = max(0, active_steps-len(rounds))
     if topology:
         for span in (p.tp, p.tp*p.ep, p.tp*p.ep*p.pp):
             g = topology.per_node
@@ -114,24 +346,99 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     vocab = ceil(m.vocab/p.tp)
     edge = vocab*m.hidden
     counts = [m.routed(i) for i in range(m.layers)]
-    n_moe = sum(counts)
-    sizes = {False: 0, True: 0}
+    kinds = m.layer_types or counts
+    # Only split a repeated layer group when a specific layer is overridden.
+    indices = {key.partition(".")[0] for key in overrides if "." in key}
+    keys = [(kind, str(i) if str(i) in indices else "") for i, kind in enumerate(kinds)]
+    groups = Counter(keys)
+    states, storage = {}, {}
+    head_key = ("head", "")
 
-    def phase(seq, decode):
+    @lru_cache(maxsize=128)
+    def price_experts(tokens, gate, down, step):
+        return grouped_cost(m, p, tokens, moe, device, dtype, dict(gate_up=gate, down=down),
+                            profile, factors, topology, detailed, fused_swiglu, step)
+
+    cost_latent = lru_cache(maxsize=512)(latent_cost)
+    cost_attention = lru_cache(maxsize=512)(attention_cost)
+
+    def phase(seq, decode, segment=None, lanes=None, sources=None, step=0, ep_stages=None, source=0):
         times = Counter()
         work = Counter()
-        t = p.batch if decode else p.batch*seq
+        history = segment.history if segment else 0
+        background = segment.decode_batch if segment else 0
+        past = segment.decode_history if segment else 0
+        t = (p.batch if decode else p.batch*seq)+background
+        matrix_names = set()
+        selected = []
 
-        def add(op, count=1):
-            hw = tensor if op.matrix else base
+        def add(op, count=1, hardware=None, input_bytes=None, operand_bytes=2, custom=None, info=None):
+            hw = hardware or (tensor if op.matrix else base)
             wop = op.work
             work["flops"] += wop.flops*count
+            cost = wop.on(hw)
+            us = cost.us
+            compute_us, memory_us = cost.compute_s*1e6, cost.memory_s*1e6
+            if (profile or tiled or moe) and not wop.link_bytes and (
+                    wop.flops or wop.hbm_bytes or wop.auxiliary_ops or wop.special):
+                estimate = custom or kernel_cost(wop, hw, profile, factors,
+                                                  op.shape if profile and op.matrix else (),
+                                                  input_bytes, operand_bytes)
+                us = estimate["us"]
+                resources = estimate["resource_us"]
+                compute_us = max(resources[k] for k in ("tensor", "scalar", "sfu"))
+                memory_us = max(resources.get(k, 0) for k in ("l2", "smem", "hbm", "gather"))
+                work["ideal_local_ms"] += count*cost.us/1000
+                work["bound_"+estimate["dominant"]+"_ms"] += count*us/1000
+                for level in ("hbm", "l2", "smem"):
+                    work["modeled_"+level+"_bytes"] += count*estimate[level+"_bytes"]
+                if op.matrix and profile:
+                    work["gemm_padded_flops"] += count*estimate["padded_flops"]
+                if kernel_details:
+                    selected.append(dict(op=op.name, shape=op.shape, count=count,
+                                         logical_flops=wop.flops, logical_hbm_bytes=wop.hbm_bytes,
+                                         ideal_us=cost.us, **deepcopy(estimate)))
+                    if info:
+                        selected[-1]["attention"] = dict(info)
+            if op.background:
+                work["background_core_ms"] += count*us/1000
+            if info and "history_read_bytes" in info:
+                work["history_read_bytes"] += count*info["history_read_bytes"]
+            elif op.name in ("attention", "mla_decode", "latent_read", "index_score"):
+                length = past if op.background else (seq-1 if decode else history)
+                batch = background if op.background else p.batch
+                if op.span:
+                    batch, size, decoding, offset = op.span
+                    length = size-1 if decoding else offset
+                if op.name == "attention":
+                    limit = min(length, m.window-1) if m.window else length
+                    dim = m.dim
+                    vectors = 2*kv_heads(m, p)
+                else:
+                    limit = min(length, m.index_top or length) if op.name == "mla_decode" else length
+                    if m.window:
+                        limit = min(length, m.window-1)
+                        if op.name == "mla_decode" and m.index_top:
+                            limit = min(limit, m.index_top-1)
+                    dim = m.index_dim if op.name == "index_score" else m.latent+m.rope
+                    vectors = 1
+                size = dim*WIDTH[kv_dtype]+(2*ceil(dim/kv_group_size) if kv_group_size else 0)
+                work["history_read_bytes"] += count*batch*limit*vectors*size
+            if wop.auxiliary_ops:
+                work["auxiliary_ops"] += count*wop.auxiliary_ops
+                work[op.name+".auxiliary_ops"] += count*wop.auxiliary_ops
+                aux_ms = count*wop.auxiliary_ops*1000/(hw.conversion or hw.scalar)
+                work["auxiliary_ms"] += aux_ms
+                work[op.name+".auxiliary_ms"] += aux_ms
+            for kind, amount in wop.special:
+                work[op.name+"."+kind] += count*amount
+            if wop.state_bytes:
+                work[op.name+".state_bytes"] += count*wop.state_bytes
             work["hbm_bytes"] += wop.hbm_bytes*count
             if not wop.link_bytes:
-                cost = wop.on(hw)
-                work["compute_ms"] += count*cost.compute_s*1000
-                work["memory_ms"] += count*cost.memory_s*1000
-                work["local_ms"] += count*cost.us/1000
+                work["compute_ms"] += count*compute_us/1000
+                work["memory_ms"] += count*memory_us/1000
+                work["local_ms"] += count*us/1000
                 work[op.name+".flops"] += count*wop.flops
                 work[op.name+".hbm_bytes"] += count*wop.hbm_bytes
             if topology and wop.link_bytes:
@@ -142,52 +449,460 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 times[op.name+".inter"] += 1000*remote/topology.network_rate(p)
             else:
                 work["link_bytes"] += count*wop.link_bytes
-                times[op.name] += count*wop.on(hw).us/1000
+                times[op.name] += count*us/1000
 
-        add(Op("embedding", embedding(t, m.hidden, w)))
-        add(Op("embedding_reduce", collective("all_reduce", 2*t*m.hidden, p.tp)))
-        for routed, count in ((False, m.layers-n_moe), (True, n_moe)):
-            if count:
-                ops = list(layer(m, p, routed, seq, decode, w, kv, routing))
-                sizes[routed] = sum(op.weights for op in ops)
-                for op in ops:
-                    add(op, count)
+        def run_attention(op, count):
+            if op.span:
+                b, n, decoding, offset = op.span
+            elif op.background:
+                b, n, decoding, offset = background, past+1, True, 0
+            else:
+                b, n, decoding, offset = p.batch, seq, decode, history
+            if m.latent:
+                kernels = cost_latent(m, b, 1 if decoding else n, n-1 if decoding else offset,
+                                      m.heads//p.tp, base, config=attn, decode=decoding,
+                                      block=block, kv_width=WIDTH[kv_dtype], kv_group_size=kv_group_size,
+                                      profile=profile, scenario=factors)
+                names = [op.name]
+                if op.name == "index_topk" and "index_sort" in kernels:
+                    names.append("index_sort")
+                if op.name == "mla_prefill" and "dsa_union" in kernels:
+                    names.insert(0, "dsa_union")
+                if op.name == "mla_decode" and "split_kv_reduce" in kernels:
+                    names.append("split_kv_reduce")
+                for name in names:
+                    kernel, estimate, stats = kernels[name]
+                    for metric in ("pairs", "padded_pairs", "kv_tiles", "online_updates", "scalar_ops",
+                                   "page_lookups", "page_bytes", "kv_load_bytes", "index_candidates",
+                                   "fusion_saved_rows", "fusion_ops", "kv_loaded_rows", "sort_items",
+                                   "sort_ops", "sort_bytes", "gather_segments", "gather_latency_us",
+                                   "gather_hbm_extra", "gather_l2_extra", "gather_metadata_bytes", "fusion_mask_ops", "union_bytes",
+                                   "fusion_smem_bytes", "fusion_barriers", "fusion_stall_us",
+                                   "index_selected", "index_score_bytes", "index_comparisons", "index_id_bytes"):
+                        if metric in stats:
+                            work["attention_"+metric] += count*stats[metric]
+                    work["kv_scale_bytes"] += count*stats.get("kv_scale_bytes", 0)
+                    work["attention_workspace_bytes"] = max(work["attention_workspace_bytes"],
+                                                            stats.get("workspace_bytes", 0))
+                    add(replace(op, name=name, work=kernel), count, custom=estimate, info=stats)
+                return
+            result = cost_attention(b, 1 if decoding else n, n-1 if decoding else offset,
+                                    m.heads//p.tp, kv_heads(m, p), m.dim, base,
+                                    config=attn, decode=decoding, block=block, window=m.window,
+                                    kv_width=WIDTH[kv_dtype], kv_group_size=kv_group_size,
+                                    profile=profile, scenario=factors)
+            stats = result.stats
+            for name in ("pairs", "padded_pairs", "kv_tiles", "online_updates", "scalar_ops",
+                         "page_lookups", "page_bytes", "kv_load_bytes"):
+                work["attention_"+name] += count*stats[name]
+            work["kv_scale_bytes"] += count*stats["kv_scale_bytes"]
+            work["attention_workspace_bytes"] = max(work["attention_workspace_bytes"],
+                                                     stats["workspace_bytes"])
+            add(replace(op, work=result.core), count, custom=result.estimate, info=stats)
+            if stats["workspace_bytes"]:
+                add(replace(op, name="split_kv_reduce", work=result.reduction), count,
+                    custom=result.reduce_estimate)
+
+        def run_experts(index, count, resident):
+            policies = {}
+            for name in ("gate_up", "down"):
+                q = default
+                for alias in (name, "expert_"+name):
+                    for candidate in ([alias, f"{index}.{alias}"] if index else [alias]):
+                        if candidate in overrides:
+                            used.add(candidate)
+                            q = overrides[candidate]
+                policies[name] = q
+            stages, weights, scratch, workspace = price_experts(
+                sources or t, policies["gate_up"], policies["down"],
+                step if moe.hot_schedule or moe.hot_stride else 0)
+            if sources is not None:
+                workspace = stages[0][0]["rank_workspace"][source]
+                scratch = max(stage["rank_scratch"][source] for stage, _ in stages)
+            if ep_stages is not None:
+                ep_stages.extend(dict(stage, layers=count) for stage, _ in stages)
+            local = m.experts//p.ep
+            resident["parameters"] += local*3*m.hidden*(m.expert_dim//p.tp)
+            fields = ("payload", "scales", "zeros")
+            for parts in weights.values():
+                for field, size in zip(fields, parts):
+                    resident[field] += local*size
+            work["moe_workspace_bytes"] = max(work["moe_workspace_bytes"], workspace)
+            work["moe_assignments"] += (sum(sources) if sources else t*p.ep)*m.top*count
+            work["moe_resident_weight_bytes"] += local*sum(map(sum, weights.values()))*count
+            for stage, ops in stages:
+                sent = stage["tokens"]*m.top
+                rank = stage["critical_rank"]
+                work["moe_max_imbalance"] = max(work["moe_max_imbalance"], stage["imbalance"])
+                work["moe_max_expert_imbalance"] = max(work["moe_max_expert_imbalance"], stage["expert_imbalance"])
+                work["moe_peak_expert_rows"] = max(work["moe_peak_expert_rows"], max(map(max, stage["rows"])))
+                work["moe_remote_assignments"] += count*(sum(stage["rank_rows"])-sum(
+                    row[i] for i, row in enumerate(stage["flow"])))
+                work["moe_critical_rows"] += count*stage["rank_rows"][rank]
+                work["moe_active_expert_calls"] += count*stage["active"][rank]
+                work["moe_weight_bytes"] += count*stage["rank_weight_bytes"][rank]
+                work["moe_group_weight_bytes"] += count*sum(stage["rank_weight_bytes"])
+                work["moe_expert_ms"] += count*stage["compute_us"]/1000
+                if p.ep > 1:
+                    add(Op("dispatch_pack", Work(sent, sent*(4*m.hidden+16), scalar=True)), count)
+                for name, size in (("dispatch", 2*m.hidden+8), ("combine", 2*m.hidden)):
+                    raw = count*stage[name+"_us"]/1000
+                    exposed = count*stage["exposed_"+name+"_us"]/1000
+                    work["moe_"+name+"_ms"] += raw
+                    work["moe_hidden_ms"] += raw-exposed
+                    work["moe_exposed_ms"] += exposed
+                    intra = count*stage["intra_rows"]*size
+                    inter = count*stage["inter_rows"]*size
+                    work["moe_"+name+"_bytes"] += intra+inter
+                    work["moe_"+name+"_intra_bytes"] += intra
+                    work["moe_"+name+"_inter_bytes"] += inter
+                    if topology:
+                        work["intra_bytes"] += intra
+                        work["inter_bytes"] += inter
+                    else:
+                        work["link_bytes"] += intra
+                    times[name] += exposed
+                for op, hw, price in ops:
+                    if op.matrix:
+                        matrix_names.add(op.name)
+                        name = op.name.removeprefix("expert_")
+                        rows, k, n, _, active = op.shape
+                        for field, size in zip(fields, weights[name]):
+                            work["matrix_"+field+"_bytes"] += count*active*size
+                            work[op.name+"."+field+"_bytes"] += count*active*size
+                            work["matrix_bytes"] += count*active*size
+                        q = policies[name]
+                        if q and q.mode != "bandwidth":
+                            if q.native:
+                                data, scale = q.activation_storage(rows, k)
+                                work["activation_scale_bytes"] += count*scale
+                                if q.mode == "separate":
+                                    work["activation_roundtrip_bytes"] += 2*count*(data+scale)
+                            elif q.mode == "separate" and q.weight not in ("bf16", "fp16"):
+                                work["weight_roundtrip_bytes"] += 4*k*n*active*count
+                        for level in ("hbm", "l2"):
+                            work["moe_operand_b_"+level+"_bytes"] += count*price["operand_b_"+level+"_bytes"]
+                        work["moe_logical_flops"] += op.work.flops*count
+                        work["moe_padded_flops"] += price.get("padded_flops", op.work.flops)*count
+                    add(op, count, hw, custom=price)
+                    if kernel_details and op.name == "expert_gate_up":
+                        selected[-1]["moe"] = stage
+                if p.ep > 1:
+                    add(Op("combine_unpack", Work(sent, sent*(4*m.hidden+4), scalar=True)), count)
+            return scratch
+
+        def run(key, ops, count):
+            kind, index = key
+            resident = Counter()
+            scratch = 0
+            skip_routed = False
+            for op in ops:
+                if moe and op.name == "dispatch":
+                    scratch = max(scratch, run_experts(index, count, resident))
+                    skip_routed = True
+                    continue
+                if skip_routed:
+                    skip_routed = op.name != "combine"
+                    continue
+                if moe and op.name == "weighted_sum":
+                    # Local BF16 routing scores, one multiply per expert and K-1 adds.
+                    op = replace(op, work=Work(t*m.hidden*(2*m.top-1),
+                                               2*t*((m.top+1)*m.hidden+m.top), scalar=True))
+                if tiled and op.name in ("attention", "mla_decode", "mla_prefill", "index_score", "index_topk"):
+                    run_attention(op, count)
+                    continue
+                if not op.background:
+                    resident["parameters"] += op.weights
+                if op.matrix:
+                    matrix_names.add(op.name)
+                q = default
+                if op.matrix:
+                    name = "kv_up" if op.name in ("absorb_q", "expand_v") else op.name
+                    for name in ([name, f"{index}.{name}"] if index else [name]):
+                        if name in overrides:
+                            used.add(name)
+                            q = overrides[name]
+                if not op.matrix or q is None:
+                    if not op.background:
+                        resident["payload"] += op.weights*w
+                    if op.matrix:
+                        _, k, n, _, active = op.shape
+                        work["matrix_bytes"] += k*n*active*w*count
+                    if kv_group_size and kind != "linear_attention":
+                        before = op.work.hbm_bytes
+                        if op.span:
+                            b, n, decoding, offset = op.span
+                            op = cache_conversion(op, m, replace(p, batch=b), n, decoding, kv_group_size, offset)
+                        elif op.background:
+                            op = cache_conversion(op, m, replace(p, batch=background),
+                                                  past+1, True, kv_group_size)
+                        else:
+                            op = cache_conversion(op, m, p, seq, decode, kv_group_size, history)
+                        work["kv_scale_bytes"] += count*(op.work.hbm_bytes-before)
+                    add(op, count, operand_bytes=1 if dtype == "fp8" else 2)
+                    continue
+                rows, k, n, copies, active = op.shape
+                cost = cost_for(rows, k, n, q, active)
+                if q.native and q.mode != "bandwidth":
+                    a_data, a_scale = q.activation_storage(rows, k)
+                    work["activation_scale_bytes"] += a_scale*count
+                    if q.mode == "separate":
+                        work["activation_roundtrip_bytes"] += 2*(a_data+a_scale)*count
+                elif cost.scratch:
+                    work["weight_roundtrip_bytes"] += 4*k*n*active*count
+                for field_name in ("payload", "scales", "zeros"):
+                    size = getattr(cost, field_name)
+                    if not op.background:
+                        resident[field_name] += size*copies
+                    work["matrix_"+field_name+"_bytes"] += size*active*count
+                    work["matrix_bytes"] += size*active*count
+                    work[op.name+"."+field_name+"_bytes"] += size*active*count
+                if cost.conversion.hbm_bytes:
+                    suffix = ".quantize" if q.native else ".dequantize"
+                    add(Op(op.name+suffix, cost.conversion), count)
+                scratch = max(scratch, cost.scratch)
+                packed_input = q.native and q.mode == "separate"
+                add(replace(op, work=cost.gemm), count, compute_hw(cost.compute),
+                    cost.scratch if packed_input else None, WIDTH[q.activation] if q.native else 2)
+            if lanes:
+                work["conversion_scratch"] = max(work["conversion_scratch"], scratch)
+                return
+            if key not in storage:
+                resident["scratch"] = scratch
+                storage[key] = resident
+            elif not decode or m.latent or background or moe:
+                # MLA partitions kv_up differently in its two phases.
+                for field_name in ("payload", "scales", "zeros"):
+                    storage[key][field_name] = max(storage[key][field_name], resident[field_name])
+                storage[key]["scratch"] = max(storage[key]["scratch"], scratch)
+
+        for op in vocab_parallel_embedding(t, m.hidden, m.vocab, p.tp, w, detailed=detailed):
+            add(op)
+        if detailed:
+            add(Op("input_norm", rmsnorm(t, m.hidden)))
+        for key, count in groups.items():
+            if lanes:
+                ops = list(packed_layer(m, p, key[0], lanes, w, WIDTH[kv_dtype], routing,
+                                        chunk=chunk, detailed=detailed, fused=fused_swiglu))
+                work["state_read_bytes"] += count*sum(
+                    op.work.state_bytes for op in ops if op.span and (op.span[2] or op.span[3]))
+                run(key, ops, count)
+                continue
+            ops = list(layer(m, p, key[0], seq, decode, w, WIDTH[kv_dtype], routing, chunk=chunk,
+                             detailed=detailed, fused=fused_swiglu, history=history,
+                             background=background, past=past))
+            if not decode:
+                states[key[0]] = max(states.get(key[0], 0), sum(op.work.state_bytes for op in ops))
+            if not decode and key[0] == "linear_attention":
+                work["state_read_bytes"] += count*sum(
+                    op.work.state_bytes for op in ops if op.background or history)
+            run(key, ops, count)
         add(Op("pipeline", p2p(2*t*m.hidden)), p.pp-1)
-        add(linear("lm_head", p.batch, m.hidden, vocab, w))
-        return times, work
+        rows = p.batch+background if decode else segment.logits_rows
+        if rows:
+            run(head_key, lm_head(rows, m.hidden, m.vocab, p.tp, w, gather=gather_logits), 1)
+        work["linear_ms"] = sum(times[name] for name in matrix_names)
+        return times, work, selected
 
-    pre, pre_work = phase(prompt, False)
-    stages = []
+    pre, pre_work = Counter(), Counter()
+    reports = []
+    for i, segment in enumerate(rounds, 1):
+        times, work, selected = phase(segment.query, False, segment)
+        pre.update(times)
+        for name, value in work.items():
+            if name.endswith(".state_bytes") or name in ("attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
+                pre_work[name] = max(pre_work[name], value)
+            else:
+                pre_work[name] += value
+        reports.append(dict(index=i, **vars(segment),
+                            history_read_bytes=work["history_read_bytes"],
+                            background_core_ms=work["background_core_ms"],
+                            tokens=p.batch*segment.query+segment.decode_batch,
+                            ms=sum(times.values()), linear_ms=work["linear_ms"],
+                            attention_ms=sum(times[n] for n in ("attention", "mla_prefill", "mla_decode", "split_kv_reduce", "dsa_union")),
+                            **({"index_ms": times["index_score"]+times["index_topk"]+times["index_sort"]} if tiled and m.index_top else {}),
+                            delta_ms=times["delta_chunk"]+times["delta_step"],
+                            matrix_bytes=work["matrix_bytes"], hbm_bytes=work["hbm_bytes"],
+                            state_read_bytes=work["state_read_bytes"],
+                            communication_ms=max(0, sum(times.values())-work["local_ms"]) if p.cards > 1 else 0,
+                            flops=work["flops"], ops_ms=dict(times),
+                            **({"moe": {k: v for k, v in work.items() if k.startswith("moe_")}} if moe else {}),
+                            **({"attention": {k: v for k, v in work.items() if k.startswith("attention_")}}
+                               if tiled else {}),
+                            **({"kernels": selected} if selected else {})))
+    if unused := overrides.keys()-used:
+        raise ValueError(f"unknown linear overrides: {sorted(unused)}")
+    moe_workspace = pre_work["moe_workspace_bytes"]
+    if output > 1 and (moe or m.latent and (default or overrides) or overlap_steps):
+        _, probe, _ = phase(prompt+1, True, Round(0, 1, decode_batch if overlap_steps else 0,
+                                                 decode_history+len(rounds), 0))
+        moe_workspace = max(moe_workspace, probe["moe_workspace_bytes"])
+        if moe and 0 < overlap_steps < output-1:
+            moe_workspace = max(moe_workspace, phase(prompt+1, True)[1]["moe_workspace_bytes"])
+    stages, metadata, params, layout = [], [], [], []
     start = 0
+    head_q = overrides.get("lm_head", default)
+    tied_copy = m.tied and p.pp == 1 and (head_q is None or head_q.weight in ("bf16", "fp16"))
     for i in range(p.pp):
         depth = m.layers//p.pp + int(i < m.layers % p.pp)
         routed = sum(counts[start:start+depth])
+        gdn_count = m.layer_types[start:start+depth].count("linear_attention")
+        last = i == p.pp-1
+        entries = [storage[key] for key in keys[start:start+depth]]
         start += depth
-        copies = int(i == 0) + int(i == p.pp-1 and (not m.tied or p.pp > 1))
-        stages.append(memory(m, p, prompt, output, w, kv, reserve, depth, routed,
-                             sizes, copies*edge + (m.hidden if i == p.pp-1 else 0), block, prefix))
+        if last and not tied_copy:
+            entries.append(storage[head_key])
+        extra = (edge if i == 0 else 0) + (m.hidden if last else 0)
+        summary = Counter(parameters=extra, payload=extra*w)
+        for entry in entries:
+            summary.update(entry)
+        params.append(summary.pop("parameters"))
+        summary["scratch"] = max(entry["scratch"] for entry in entries)
+        metadata.append(dict(summary))
+        weight_bytes = summary["payload"]+summary["scales"]+summary["zeros"]
+        layout.append((weight_bytes, depth, routed, gdn_count, last))
+        stages.append(memory(m, p, prompt, output, weight_bytes, kv, reserve, depth, routed,
+                             summary["scratch"], block, prefix, rounds, gdn_count,
+                             states.get("linear_attention", 0), logits, gather_logits, last, chunk,
+                             decode_history+active_steps, attention_config=attn,
+                             attention_workspace=pre_work["attention_workspace_bytes"], moe_workspace=moe_workspace))
+    if requests is not None:
+        def evaluate_rank(rank, lanes, pages, paused, sources, step, stages):
+            t = sources[rank]
+            segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
+            if lanes:
+                times, work, selected = phase(t, False, segment, lanes, sources, step,
+                                              stages if not stages else None, rank)
+            else:
+                # No local attention. This rank can still receive remote rows
+                # and retain KV for paused streams.
+                times, selected = {}, []
+                work = Counter(conversion_scratch=max(s["rank_scratch"][rank] for s in stages),
+                               moe_workspace_bytes=max(s["rank_workspace"][rank] for s in stages
+                                                       if "rank_workspace" in s))
+            local = [memory(m, p, t, 0, weights, kv, reserve, depth, routed,
+                            work["conversion_scratch"], block, 0, [segment], gdn_count,
+                            states.get("linear_attention", 0), 1, gather_logits, last, chunk,
+                            lanes=lanes, reserved_pages=pages, paused=paused, attention_config=attn,
+                            attention_workspace=work["attention_workspace_bytes"], moe_workspace=work["moe_workspace_bytes"])
+                     for weights, depth, routed, gdn_count, last in layout]
+            peak = max(local, key=lambda x: x.total)
+            if peak.total > device.gib*GIB:
+                return None
+            return dict(ms=sum(times.values()), tokens=t, logits_rows=segment.logits_rows,
+                        peak_bytes=peak.total, peak_stage=vars(peak), ops_ms=dict(times),
+                        **({"kernels": selected} if selected else {}),
+                        work={k: v for k, v in work.items() if "." not in k})
+
+        def evaluate(parts, step):
+            # Each source prices its own attention and dense work. Every path
+            # includes the same group-wide MoE barriers; charge that path once.
+            sources = tuple(sum(x.query for x in lanes) for lanes, _, _ in parts)
+            stages = [] if moe else None
+            costs = {}
+            for rank in sorted(range(p.ep), key=lambda i: not sources[i]):
+                lanes, pages, paused = parts[rank]
+                cost = evaluate_rank(rank, lanes, pages, paused, sources, step, stages)
+                if cost is None:
+                    return None
+                costs[rank] = cost
+            critical = max(costs, key=lambda i: costs[i]["ms"])
+            result = dict(costs[critical])
+            if moe:
+                peak_rank = max(costs, key=lambda i: costs[i]["peak_bytes"])
+                peak = costs[peak_rank]
+                fraction, offset = moe.hotspot(step, m.experts)
+                received = [sum(g["rank_rows"][i]*g["layers"] for g in stages) for i in range(p.ep)]
+                result.update(tokens=sum(sources), logits_rows=sum(c["logits_rows"] for c in costs.values()),
+                              peak_bytes=peak["peak_bytes"], peak_stage=peak["peak_stage"],
+                              ep=dict(step=step, source_tokens=sources, critical_source=critical,
+                                      source_ms=[costs[i]["ms"] for i in range(p.ep)], peak_rank=peak_rank,
+                                      rank_peak_bytes=[costs[i]["peak_bytes"] for i in range(p.ep)],
+                                      rank_workspace=[costs[i]["work"]["moe_workspace_bytes"] for i in range(p.ep)],
+                                      rank_assignments=received, imbalance=max(received)*p.ep/sum(received),
+                                      hot_fraction=fraction, hot_offset=offset, stages=stages))
+            return result
+
+        def transfer(job, dst, queue):
+            # Direct page-to-page DMA. Source pages stay live until the barrier.
+            def rows(n):
+                return min(n, m.window or n)
+
+            valid = rows(job.context)
+            pages = ceil(valid/block)
+            resident = [j for j in queue if j.context]+[job]
+            required = sum(ceil(rows(j.planned_context if preemption == "none" else j.context)/block)
+                           for j in resident)
+            if max_cache_pages is not None and required > max_cache_pages:
+                return None
+            width = kv_row_width(m, p)
+            entry = attn.page_bytes if attn.paged else 0
+            payload = 0
+            peaks = []
+            for weights, depth, _, gdn, _ in layout:
+                if gdn:
+                    raise Incompatible("KV migration does not transfer recurrent state")
+                stride = depth*width*kv
+                payload += valid*stride
+                peaks.append(Memory(weights, required*(block*stride+entry), 0, reserve*GIB))
+            peak = max(peaks, key=lambda x: x.total)
+            if peak.total > device.gib*GIB:
+                return None
+            remote = bool(topology and job.source*p.tp//topology.per_node != dst*p.tp//topology.per_node)
+            rate = topology.network_rate(p) if remote else base.link
+            link_ms = 1000*payload/rate
+            hbm_ms = 1000*(2*payload+pages*entry*p.pp)/base.hbm
+            return dict(rows=valid, pages=pages, bytes=payload*p.tp, inter_node=remote,
+                        destination_pages=required, destination_peak_bytes=peak.total,
+                        destination_stage=vars(peak), link_ms=link_ms, hbm_ms=hbm_ms,
+                        ms=serving.startup_us/1000+link_ms+hbm_ms)
+
+        result = simulate(requests, stream_plan, m, evaluate, budget=budget, chunk=stream_chunk,
+                          policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
+                          block=block, target=target_tpot_ms, ttft=target_ttft_ms, closed_loop=closed_loop,
+                          serving=serving, transfer=transfer,
+                          ep_policy=ep_policy, dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)))
+        return replace(result, execution=execution)
     # Decode positions are prompt+1 ... prompt+output-1.
     dec, dec_work = Counter(), Counter()
-    if output > 1:
-        mid = prompt + output//2
-        positions = range(prompt+1, prompt+output) if exact_decode else range(mid, mid+1+output%2)
-        for position in positions:
-            times, work = phase(position, True)
-            dec.update(times)
-            dec_work.update(work)
-        for totals in (dec, dec_work):
-            for key in totals:
-                totals[key] /= len(positions)
+    for offset, length, bg in ((0, overlap_steps, decode_batch),
+                               (overlap_steps, output-1-overlap_steps, 0)):
+        if not length:
+            continue
+        # Sample the midpoint of each constant-batch interval independently.
+        start = offset+1
+        mid = start+(length-1)//2
+        steps = range(start, start+length) if exact_decode else range(mid, mid+2-length%2)
+        for step in steps:
+            segment = Round(0, 1, bg, decode_history+len(rounds)+step-1, 0) if bg else None
+            times, work, selected = phase(prompt+step, True, segment)
+            if selected:
+                execution.setdefault("decode_samples", []).append(
+                    dict(step=step, weight=length/len(steps)/(output-1), kernels=selected))
+            for totals, values in ((dec, times), (dec_work, work)):
+                for name, value in values.items():
+                    if name in ("attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
+                        totals[name] = max(totals[name], value)
+                    else:
+                        totals[name] += value*length/len(steps)/(output-1)
     ttft, step = sum(pre.values()), sum(dec.values())
     tps = 1000*p.requests*output/(ttft+(output-1)*step)
+    mixed = [r["ms"] for r in reports if r["decode_batch"]]
+    mixed_mean = sum(mixed)/len(mixed) if mixed else None
+    mixed_max = max(mixed, default=None)
+    bg_tokens = decode_batch*active_steps*p.dp*p.ep
+    combined = tps*(1+bg_tokens/(p.requests*output))
     return Prediction(p, tuple(stages), all(s.total <= device.gib*GIB for s in stages),
                       ttft, step if output > 1 else None, tps, dict(pre), dict(dec),
-                      dict(pre_work), dict(dec_work))
+                      dict(pre_work), dict(dec_work), tuple(params), tuple(metadata),
+                      tuple(reports), mixed_mean, mixed_max, combined, prefill_chunk_size, bg_tokens, execution)
 
 
 def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
-           max_ttft_ms=None, max_tpot_ms=None, objective="throughput", **kwargs):
-    """Use exactly cards devices, enumerating all integer factorizations."""
+           max_ttft_ms=None, max_tpot_ms=None, objective="throughput",
+           max_mixed_ms=None, chunk_sizes=None, kv_split_sizes=None, dsa_fusion_sizes=None,
+           dsa_fusion_modes=None, moe_chunk_counts=None, moe_placements=None, ep_policies=None, ep_sizes=None, migration_policies=None, **kwargs):
+    """Use exactly cards devices. Reject any individual deadline miss for enabled targets."""
     dimensions(cards=cards)
     if objective not in ("throughput", "latency"):
         raise ValueError("objective must be throughput or latency")
@@ -196,23 +911,101 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         dimensions(batch=b)
     results = []
     divisors = [i for i in range(1, cards+1) if cards % i == 0]
-    for tp, pp, ep in product(divisors, repeat=3):
+    sizes = [kwargs.get("prefill_chunk_size")]
+    if chunk_sizes is not None:
+        if not chunk_sizes or sizes[0] is not None:
+            raise ValueError("supply chunk_sizes or prefill_chunk_size, not both")
+        sizes = sorted(set(chunk_sizes))
+        for size in sizes:
+            dimensions(prefill_chunk_size=size)
+    split_sizes = [kwargs.get("kv_splits")]
+    if kv_split_sizes is not None:
+        if not kv_split_sizes or split_sizes[0] is not None or kwargs.get("attention_backend") != "split_kv":
+            raise ValueError("kv_split_sizes requires split_kv and no fixed kv_splits")
+        split_sizes = sorted(set(kv_split_sizes))
+        for splits in split_sizes:
+            dimensions(kv_splits=splits)
+    fusion_sizes = [kwargs.get("dsa_fusion", 1)]
+    if dsa_fusion_sizes is not None:
+        if not dsa_fusion_sizes or "dsa_fusion" in kwargs:
+            raise ValueError("supply dsa_fusion_sizes or dsa_fusion, not both")
+        fusion_sizes = sorted(set(dsa_fusion_sizes))
+        for f in fusion_sizes:
+            dimensions(dsa_fusion=f)
+    modes = [kwargs.get("dsa_fusion_mode", "basic")]
+    if dsa_fusion_modes is not None:
+        if (not dsa_fusion_modes or "dsa_fusion_mode" in kwargs
+                or any(mode not in FUSION_MODES for mode in dsa_fusion_modes)):
+            raise ValueError("supply valid dsa_fusion_modes or a fixed dsa_fusion_mode")
+        modes = list(dict.fromkeys(dsa_fusion_modes))
+    ep_candidates = divisors
+    if ep_sizes is not None:
+        if not ep_sizes or any(type(n) is not int or n not in divisors for n in ep_sizes):
+            raise ValueError("ep_sizes must contain positive divisors of cards")
+        ep_candidates = sorted(set(ep_sizes))
+    replay = kwargs.get("requests") is not None
+    if replay and kwargs.get("routing") == "uniform":
+        ep_candidates = [n for n in ep_candidates if n == 1]
+    configs = [kwargs.get("moe")]
+    # Compare EP=1 and EP>1 with identical routing assumptions in a joint sweep.
+    if (replay and configs[0] is None and
+            any(n > 1 and model.experts and model.experts % n == 0 for n in ep_candidates)):
+        configs = [MoEConfig()]
+    if moe_chunk_counts is not None or moe_placements is not None:
+        cfg = configs[0] or MoEConfig()
+        if isinstance(cfg, dict):
+            cfg = MoEConfig(**cfg)
+        chunks = [cfg.chunks] if moe_chunk_counts is None else moe_chunk_counts
+        placements = [cfg.placement] if moe_placements is None else moe_placements
+        if not chunks or not placements:
+            raise ValueError("empty MoE candidates")
+        configs = [replace(cfg, chunks=n, placement=place)
+                   for n, place in dict.fromkeys(product(chunks, placements))]
+    policies = [kwargs.get("ep_policy", "least_loaded")]
+    if ep_policies is not None:
+        if not ep_policies or kwargs.get("requests") is None or "ep_policy" in kwargs:
+            raise ValueError("ep_policies requires requests and no fixed ep_policy")
+        policies = list(dict.fromkeys(ep_policies))
+    serving_options = [kwargs.get("serving")]
+    if migration_policies is not None:
+        if not migration_policies or kwargs.get("requests") is None:
+            raise ValueError("migration_policies requires requests and nonempty candidates")
+        base_config = serving_options[0] or ServingConfig()
+        if isinstance(base_config, dict):
+            base_config = ServingConfig(**base_config)
+        serving_options = [replace(base_config, migration=x) for x in dict.fromkeys(migration_policies)]
+    for tp, pp, ep, size, splits, fusion, mode, cfg, ep_policy, serving in product(
+            divisors, divisors, ep_candidates, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options):
         dp, remainder = divmod(cards, tp*pp*ep)
-        if remainder or (ep > 1 and not model.experts):
+        if remainder or (ep > 1 and not model.experts) or (ep == 1 and ep_policy != policies[0]):
             continue
         for b in batches:
             try:
-                r = predict(model, Plan(tp, pp, dp, ep, b), **kwargs)
+                r = predict(model, Plan(tp, pp, dp, ep, b), **dict(kwargs, prefill_chunk_size=size,
+                                                                     kv_splits=splits, dsa_fusion=fusion,
+                                                                     dsa_fusion_mode=mode, moe=cfg, serving=serving, ep_policy=ep_policy))
             except Incompatible:
+                if kwargs.get("requests") is not None or cfg is not None:
+                    continue
                 break
             if not r.fits:
+                if cfg is not None or kwargs.get("max_num_batched_tokens", DEFAULT_MAX_NUM_BATCHED_TOKENS):
+                    continue
                 break
+            if kwargs.get("target_ttft_ms") is not None and not r.ttft_slo["met"]:
+                continue
+            if kwargs.get("target_tpot_ms") is not None and not r.tpot_slo["met"]:
+                continue
+            if max_mixed_ms is not None and (r.mixed_max_ms or 0) > max_mixed_ms:
+                continue
             if max_ttft_ms is not None and r.ttft_ms > max_ttft_ms:
                 continue
             if max_tpot_ms is not None and (r.tpot_ms or 0) > max_tpot_ms:
                 continue
             results.append(r)
     steps = kwargs.get("output", 128)-1
+    if objective == "latency" and kwargs.get("requests") is not None:
+        return sorted(results, key=lambda r: (r.metrics["latency_ms"]["mean"], -r.output_tps))
     if objective == "latency":
         return sorted(results, key=lambda r: (r.ttft_ms+steps*(r.tpot_ms or 0), -r.output_tps))
     return sorted(results, key=lambda r: (-r.output_tps, r.ttft_ms))

@@ -1,5 +1,7 @@
 # Attention · 预填充与解码
 
+[FlashAttention、PagedAttention 与 Split-KV 理论分析](../attention-backends.md)涵盖分块、页表、分区归约和 B200 整模型对比。
+
 B=batch，S=seq，H=heads，G=kv_heads，d=dim，v=kv_width。H 必须能被 G 整除。P 为每头每序列的查询与键配对数，Q 为查询数，L 为计入流量的 KV 行数。
 
 ## 推导
@@ -33,6 +35,10 @@ print(result.us, result.bottleneck)
 ```
 
 <!-- estimate -->
+
+## 1.2 可选参数
+
+Prefill 可设 `prefix=P`。令 f(n) 为上表的因果配对数，新增 S 行的配对数是 f(P+S)−f(P)。历史读取行数为 P，窗口模式最多读取 window−1 行历史。该参数与规划器的共享页参数分开使用。
 
 ## 适用范围
 

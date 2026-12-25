@@ -27,11 +27,11 @@ def roofline(work, hw, *, l2=None, shared=None, fraction=1):
                 dominant=max(times, key=times.get) if any(times.values()) else "idle")
 
 
-def tiling(m, n, k, *, tile, sms, resident=1):
-    dimensions(m=m, n=n, k=k, sms=sms, resident=resident)
+def tiling(m, n, k, *, tile, sms, resident=1, groups=1):
+    dimensions(m=m, n=n, k=k, sms=sms, resident=resident, groups=groups)
     x, y, z = tile
     dimensions(x=x, y=y, z=z)
-    blocks = ceil(m/x)*ceil(n/y)
+    blocks = groups*ceil(m/(groups*x))*ceil(n/y)
     waves = ceil(blocks/(sms*resident))
     return dict(blocks=blocks, waves=waves, wave_fill=blocks/(waves*sms*resident),
                 tile_fill=m*n*k/(blocks*x*y*ceil(k/z)*z))

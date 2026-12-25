@@ -24,6 +24,10 @@ print(result.us, result.bottleneck)
 
 <!-- estimate -->
 
+## 1.2 可选参数
+
+`algorithm="repeated_max"` 假设候选驻留片上，每次移除当前最大值。每行比较 K(2H−K−1)/2 次，H 为列数。默认 traffic 只计流量。
+
 ## 适用范围
 
 仅给出流量下界。没有将比较次数当作 FLOPs，也没有估计排序、同步或临时空间。

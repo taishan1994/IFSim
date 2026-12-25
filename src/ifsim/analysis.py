@@ -2,10 +2,16 @@
 from collections import Counter
 from dataclasses import asdict, replace
 
-from .blocks import layer, kv_heads
+from .blocks import layer, kv_heads, layer_groups
+from .execution import ExecutionProfile, Scenario, resolve_execution
+from .serving import ServingConfig
+from .continuous import ContinuousResult
 from .config import Plan, WIDTH, DEVICES
 from .core import dimensions
+from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
 from .planner import predict, Incompatible, GIB
+from .precision import policy, kv_width, tensor_crossover
+from .moe import MoEConfig
 from .theory import critical_rows, expert_coverage, overlap
 
 
@@ -15,12 +21,15 @@ def parameters(model):
     routed = sum(m.routed(i) for i in range(m.layers))
     groups = Counter(embedding=m.vocab*m.hidden, final_norm=m.hidden,
                      head=0 if m.tied else m.vocab*m.hidden)
-    for is_moe, count in ((False, m.layers-routed), (True, routed)):
+    for is_moe, count in layer_groups(m):
         if not count:
             continue
         for op in layer(m, Plan(), is_moe, 1, False, 2, 2):
             if op.weights:
-                groups[("moe." if is_moe else "dense.")+op.name] += count*op.weights
+                prefix = "moe." if is_moe is True else "dense."
+                if m.layer_types and op.name not in ("gate_up", "down", "add_norm"):
+                    prefix = "gdn." if is_moe == "linear_attention" else "gqa."
+                groups[prefix+op.name.removeprefix("gdn_")] += count*op.weights
     total = sum(groups.values())
     expert = 3*m.hidden*m.expert_dim*routed
     # Full vocabulary head is accessed even when the embedding table is tied.
@@ -34,24 +43,60 @@ def parameters(model):
 def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
     """Single-plan accounting, thresholds and conditional estimates."""
     m, p = model, plan
+    if options.get("sliding_window") is not None:
+        m = replace(m, window=options["sliding_window"])
     result = predict(m, p, **options)
+    if options.get("requests") is not None:
+        if overlap_fraction:
+            raise ValueError("continuous replay uses serial kernel timing")
+        return dict(prediction=asdict(result), parameters=parameters(m))
     device = options.get("device", DEVICES["h100"])
     dtype = options.get("dtype", "bf16")
     w = WIDTH[dtype]
-    kv = WIDTH[options.get("kv_dtype", "bf16")]
+    kv = kv_width(m, options.get("kv_dtype", "bf16"), options.get("kv_group_size"))
     hw = device.hardware(dtype)
     row = (m.latent+m.rope+m.index_dim if m.latent else 2*kv_heads(m, p)*m.dim)
-    per_position = kv*row*m.layers*p.batch
+    per_position = kv*row*(m.layers-m.gdn_layers)*p.batch
     projected = m.heads//p.tp
     name = "q_up" if m.latent else "qkv"
     n = projected*(m.nope+m.rope) if m.latent else (projected+2*kv_heads(m, p))*m.dim
+    if m.layer_types:
+        name = "qz_kv"
+        n += projected*m.dim
     k = (m.q_rank or m.hidden) if m.latent else m.hidden
+    quant = options.get("quant") or ("nvfp4" if dtype == "nvfp4" else None)
+    overrides = options.get("quant_overrides") or {}
+    index = m.layer_types.index("full_attention") if m.layer_types else 0
+    q = overrides.get(f"{index}.{name}", overrides.get(name, quant))
+    if q is not None:
+        spec = policy(q)
+        hw = device.hardware(spec.compute)
+        critical = tensor_crossover(k, n, spec, hw)
+    else:
+        critical = critical_rows(n, k, hw, w)
     report = dict(prediction=asdict(result), parameters=parameters(m),
                   global_requests=p.requests, cards=p.cards, peak_gib=result.peak.total/GIB,
                   ridge_flop_per_byte=hw.tensor/hw.hbm,
-                  projection=name, critical_projection_rows=critical_rows(n, k, hw, w),
+                  projection=name, critical_projection_rows=critical,
                   kv_bytes_per_position=per_position,
-                  resident_parameters_by_stage=[s.weights/w for s in result.stages])
+                  resident_parameters_by_stage=list(result.stage_parameters))
+    report["schedule"] = dict(chunks=len(result.chunk_report),
+                              prefill_tokens=sum(r["query"] for r in result.chunk_report)*p.requests,
+                              background_tokens=result.background_tokens,
+                              mixed_tpot_ms=result.mixed_tpot_ms, mixed_max_ms=result.mixed_max_ms,
+                              combined_output_tps=result.combined_output_tps)
+    if result.execution:
+        report["critical_rows_basis"] = "ideal_tensor_hbm"
+    if quant or overrides:
+        report["projection_layer"] = index
+        report["conversion_tops"] = (hw.conversion or hw.scalar)/1e12
+        report["quantization"] = dict(default=asdict(policy(quant or "bf16")),
+                                      overrides={k: asdict(policy(v)) for k, v in overrides.items()})
+    if m.layer_types:
+        report["gdn_state_bytes"] = sum(v for k, v in result.prefill_work.items()
+                                        if k.endswith(".state_bytes"))
+        report["gdn_layers"] = m.gdn_layers
+        report["gated_gqa_layers"] = m.layers-m.gdn_layers
     if m.experts:
         report["decode_expert_coverage_per_group"] = expert_coverage(
             m.experts, m.top, p.batch*p.ep)
@@ -60,23 +105,23 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
         if times:
             report[phase+"_top_ms"] = sorted(times.items(), key=lambda item: -item[1])[:5]
             local = work["local_ms"]
-            comm = max(0, sum(times.values())-local)
+            hidden = work.get("moe_hidden_ms", 0)
+            comm = max(0, sum(times.values())-local)+hidden
+            if options.get("moe") is not None:
+                report[phase+"_moe"] = {k: v for k, v in work.items() if k.startswith("moe_")}
             report[phase+"_scenario_ms"] = dict(
                 local=local, communication=comm, full_overlap=max(local, comm),
                 serialized=local+comm, partial=overlap([local, comm], overlap_fraction))
-    if not m.latent and result.decode_work:
+            if options.get("moe") is not None:
+                report[phase+"_scenario_ms"].update(moe_hidden=hidden, scheduled=sum(times.values()))
+    if not m.latent and result.decode_work and result.background_tokens <= sum(
+            r["decode_batch"] for r in result.chunk_report)*p.dp*p.ep:
         # Compare local matrix weight traffic against the history read across all layers.
-        routed_layers = report["parameters"]["routed_layers"]
-        accessed = 0
-        for routed, count in ((False, m.layers-routed_layers), (True, routed_layers)):
-            if count:
-                for op in layer(m, p, routed, 2, True, w, kv, options.get("routing", "maximum")):
-                    if op.matrix:
-                        accessed += count*op.weights
-        if m.experts:
-            active = report["decode_expert_coverage_per_group"][options.get("routing", "maximum")]
-            accessed -= (m.experts-active)/p.ep*3*m.hidden*(m.expert_dim//p.tp)*routed_layers
-        threshold = accessed*w/per_position
+        accessed = result.decode_work["matrix_bytes"]
+        if not m.layer_types and not (quant or overrides):
+            # Legacy reports excluded the vocabulary projection.
+            accessed -= ((m.vocab+p.tp-1)//p.tp)*m.hidden*w
+        threshold = accessed/per_position
         report["kv_crossover_history"] = threshold
         report["kv_crossover_reachable"] = threshold <= min(m.context-1, (m.window or m.context)-1)
     return report
@@ -87,23 +132,74 @@ def sensitivity(model, plan, axis, values, **options):
     rows = []
     for value in values:
         p, opts = plan, options.copy()
-        if axis in vars(plan):
+        candidate = model
+        if opts.get("requests") is not None and axis in ("prompt", "output"):
+            opts["requests"] = [dict(r if isinstance(r, dict) else vars(r), **{axis: value})
+                                for r in opts["requests"]]
+        elif axis.startswith("moe_") and axis[4:] in MoEConfig.__dataclass_fields__:
+            cfg = opts.get("moe") or MoEConfig()
+            if isinstance(cfg, dict):
+                cfg = MoEConfig(**cfg)
+            opts["moe"] = replace(cfg, **{axis[4:]: value})
+        elif axis == "index_top":
+            if not model.index_top or type(value) is not int or value <= 0:
+                raise ValueError("index_top requires DSA and a positive integer")
+            candidate = replace(model, index_top=value)
+        elif axis in vars(plan):
             p = replace(plan, **{axis: value})
-        elif axis in DEVICE_FIELDS:
-            opts["device"] = replace(opts.get("device", DEVICES["h100"]), **{axis: value})
-        elif axis in ("prompt", "output", "dtype", "kv_dtype", "routing", "block",
-                      "prefix", "topology", "reserve"):
+        elif axis in Scenario.__dataclass_fields__:
+            factors = opts.get("scenario") or Scenario()
+            if isinstance(factors, dict):
+                factors = Scenario(**factors)
+            opts.update(performance_model="scenario", scenario=replace(factors, **{axis: value}))
+        elif axis in DEVICE_FIELDS or axis in ExecutionProfile.__dataclass_fields__:
+            device = opts.get("device", DEVICES["h100"])
+            mode = opts.get("performance_model", "ideal")
+            if axis not in DEVICE_FIELDS and mode == "ideal":
+                mode = opts["performance_model"] = "hardware_aware"
+            if mode != "ideal":
+                opts["execution_profile"], _ = resolve_execution(
+                    device, mode, opts.get("execution_profile"), opts.get("scenario"))
+            if axis in DEVICE_FIELDS:
+                opts["device"] = replace(device, **{axis: value})
+            else:
+                opts["execution_profile"] = replace(opts["execution_profile"], **{axis: value})
+        elif axis in ServingConfig.__dataclass_fields__:
+            config = opts.get("serving") or ServingConfig()
+            if isinstance(config, dict):
+                config = ServingConfig(**config)
+            opts["serving"] = replace(config, **{axis: value})
+        elif axis in ("ep_policy", "dsa_sort", "dsa_fusion_mode", "dsa_barrier_ns", "dsa_transaction_bytes",
+                      "dsa_gather_latency_ns", "dsa_gather_parallelism", "sliding_window", "dsa_layout", "dsa_fusion", "dsa_sinks",
+                      "attention_backend", "attention_q_tile", "attention_kv_tile", "kv_splits",
+                      "page_entry_bytes", "attention_saturation_ctas", "performance_model", "prompt", "output", "dtype", "kv_dtype", "routing", "block",
+                      "prefix", "topology", "reserve", "chunk", "logits_to_keep",
+                      "quant", "kv_group_size", "prefill_chunk_size", "gdn_chunk_size",
+                      "cached_tokens", "decode_batch", "decode_history", "decode_steps", "max_num_batched_tokens",
+                      "target_ttft_ms", "target_tpot_ms", "max_cache_pages"):
             opts[axis] = value
         else:
             raise ValueError(f"Unknown sensitivity axis: {axis}")
         try:
-            r = predict(model, p, **opts)
+            r = predict(candidate, p, **opts)
         except Incompatible:
             rows.append(dict(value=value, status="incompatible"))
             continue
+        if isinstance(r, ContinuousResult):
+            mixed = [x["ms"] for x in r.timeline if len({l["decode"] for l in x["lanes"]}) > 1]
+            rows.append(dict(value=value, status="ok", cards=p.cards, requests=len(r.requests),
+                             ttft_ms=r.ttft_ms, tpot_ms=r.tpot_ms, tps=r.output_tps,
+                             peak_gib=r.peak_bytes/GIB, chunks=len(r.timeline),
+                             mixed_max_ms=r.mixed_max_ms,
+                             mixed_tpot_ms=sum(mixed)/len(mixed) if mixed else None,
+                             metrics=r.metrics, ttft_slo=r.ttft_slo, tpot_slo=r.tpot_slo,
+                             joint_slo=r.joint_slo))
+            continue
         rows.append(dict(value=value, status="ok" if r.fits else "oom",
                          cards=p.cards, requests=p.requests, ttft_ms=r.ttft_ms,
-                         tpot_ms=r.tpot_ms, tps=r.output_tps, peak_gib=r.peak.total/GIB))
+                         tpot_ms=r.tpot_ms, tps=r.output_tps, peak_gib=r.peak.total/GIB,
+                         chunks=len(r.chunk_report), mixed_max_ms=r.mixed_max_ms,
+                         mixed_tpot_ms=r.mixed_tpot_ms))
     return rows
 
 
@@ -134,16 +230,57 @@ def scaling(model, plans, *, mode="strong", **options):
     return rows
 
 
-def max_batch(model, plan=Plan(), *, limit=65536, max_ttft_ms=None, max_tpot_ms=None, **options):
-    """Largest feasible integer batch in [1, limit], zero if none."""
+def max_batch(model, plan=Plan(), *, limit=65536, max_ttft_ms=None, max_tpot_ms=None,
+              max_mixed_ms=None, **options):
+    """Binary search within intervals where the effective prompt chunk is fixed."""
+    if options.get("requests") is not None:
+        raise ValueError("use search with batches for continuous replay")
+    # Candidate probes need timings and capacity only, never per-kernel reports.
+    options["kernel_details"] = False
     dimensions(limit=limit)
-    lo, hi = 0, limit
-    while lo < hi:
-        mid = (lo+hi+1)//2
-        r = predict(model, replace(plan, batch=mid), **options)
-        if (r.fits and (max_ttft_ms is None or r.ttft_ms <= max_ttft_ms)
-                and (max_tpot_ms is None or (r.tpot_ms or 0) <= max_tpot_ms)):
-            lo = mid
-        else:
-            hi = mid-1
-    return lo
+    budget = options.get("max_num_batched_tokens", DEFAULT_MAX_NUM_BATCHED_TOKENS)
+    available = limit
+    if budget is not None:
+        dimensions(max_num_batched_tokens=budget)
+        available = budget-options.get("decode_batch", 0)
+    hi = min(limit, available)
+    if budget is not None and hi > 1:
+        # Bound the range before simulating thousands of tiny rounds. Foreground
+        # cache is affine in batch even with shared pages. Discard scratch and
+        # background cache to obtain a necessary (optimistic) capacity bound.
+        fixed = dict(options, max_num_batched_tokens=None, prefill_chunk_size=None,
+                     decode_batch=0, decode_history=0, decode_steps=None, exact_decode=False)
+        one, two = (predict(model, replace(plan, batch=b), **fixed) for b in (1, 2))
+        capacity = options.get("device", DEVICES["h100"]).gib*GIB
+        for a, b in zip(one.stages, two.stages):
+            increment = b.cache-a.cache
+            if increment > 0:
+                hi = min(hi, 1+int((capacity-a.weights-a.reserve-a.cache)//increment))
+    cap = options.get("prefill_chunk_size") or options.get("prompt", 512)
+    cap = min(cap, options.get("prompt", 512)-options.get("cached_tokens", 0))
+    while hi > 0:
+        # floor(available/batch) changes at integer breakpoints. Moving to a
+        # larger chunk cannot increase the number of background decode steps.
+        lower = 1
+        if budget is not None and available//hi < cap:
+            lower = available//(available//hi+1)+1
+        if budget is not None and options.get("decode_steps") and available != budget and budget//hi < cap:
+            lower = max(lower, budget//(budget//hi+1)+1)
+        left, right = lower-1, hi
+        while left < right:
+            mid = (left+right+1)//2
+            try:
+                r = predict(model, replace(plan, batch=mid), **options)
+            except Incompatible:
+                right = mid-1
+                continue
+            if (r.fits and (max_ttft_ms is None or r.ttft_ms <= max_ttft_ms)
+                    and (max_tpot_ms is None or (r.tpot_ms or 0) <= max_tpot_ms)
+                    and (max_mixed_ms is None or (r.mixed_max_ms or 0) <= max_mixed_ms)):
+                left = mid
+            else:
+                right = mid-1
+        if left >= lower:
+            return left
+        hi = lower-1
+    return 0

@@ -1,15 +1,59 @@
+from .moe import MoEConfig, expert_routes
+from .latent import latent_cost
+from .attention import AttentionConfig, AttentionCost, attention_cost
+from .execution import ExecutionProfile, Tile, Scenario, PROFILES, gemm_candidates
+from .serving import ServingConfig
+from .continuous import Request, ContinuousResult
+from .systems import SYSTEMS, System
+from .precision import PRESETS, Quantization, quantize, dequantize, quantized_linear
 from .core import H100, Hardware, Work, Estimate, serial_seconds
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from .planner import Memory, Prediction, predict, search
 from .analysis import analyze, parameters, max_batch, scaling, sensitivity
 from .theory import (Topology, roofline, overlap, tiling, critical_rows, expert_coverage,
                      pages, pipeline, disaggregated, speculative)
+from .blocks import gated_gqa, gdn, lm_head, vocab_parallel_embedding
 from .kernels import (
+    rmsnorm,
+    l2norm,
+    fused_add_rmsnorm,
+    gated_rmsnorm,
+    activation,
+    silu_and_mul,
+    sigmoid_and_mul,
+    softmax,
+    rope,
+    fused_qk_norm_rope,
+    causal_conv1d,
+    gdn_gate,
+    recurrent_gated_delta_rule,
+    chunk_gated_delta_rule,
     gemm, bmm, grouped_gemm, elementwise, reduction, memory_op,
     embedding, quantization, attention, topk, collective, p2p,
 )
 
 __all__ = [
+    "MoEConfig", "expert_routes",
+    "latent_cost", "AttentionConfig", "AttentionCost", "attention_cost",
+    "ExecutionProfile", "Tile", "Scenario", "PROFILES", "gemm_candidates",
+    "ServingConfig", "Request", "ContinuousResult",
+    "PRESETS", "Quantization", "quantize", "dequantize", "quantized_linear",
+    "SYSTEMS", "System",
+    "gated_gqa", "gdn", "lm_head", "vocab_parallel_embedding",
+    "rmsnorm",
+    "l2norm",
+    "fused_add_rmsnorm",
+    "gated_rmsnorm",
+    "activation",
+    "silu_and_mul",
+    "sigmoid_and_mul",
+    "softmax",
+    "rope",
+    "fused_qk_norm_rope",
+    "causal_conv1d",
+    "gdn_gate",
+    "recurrent_gated_delta_rule",
+    "chunk_gated_delta_rule",
     "analyze", "parameters", "max_batch", "scaling", "sensitivity",
     "Topology", "roofline", "overlap", "tiling", "critical_rows", "expert_coverage",
     "pages", "pipeline", "disaggregated", "speculative",

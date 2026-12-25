@@ -25,6 +25,10 @@ print(result.us, result.bottleneck)
 
 <!-- estimate -->
 
+## 1.2 可选参数
+
+`kind="sum_squares"` 在求和前增加每元素一次乘法。`kind="max"` 则将每行 H−1 次比较记录到 special。
+
 ## 适用范围
 
 假设部分和留在片上。此模型只覆盖求和，完整 Softmax 还需要最大值、指数与归一化。

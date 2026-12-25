@@ -1,5 +1,11 @@
 # DSA 稀疏索引
 
+[DSA 排序、随机访存与融合开销](dsa-costs.md)对比位置排序、离散 KV 读取和流式或预生成掩码的成本。
+
+[滑动窗口 MLA 与 DSA 跨查询融合](window-fusion.md)提供稀疏位置示例、计算公式和融合行数搜索方法。
+
+[MLA 与 DSA 分块建模及 B200 对照](latent.md)说明压缩缓存、因果索引、稀疏读取与 Split-KV 归约。下文保留默认 `ideal` 路径的公式。
+
 DeepSeek‑V3.2 在 [MLA](mla.md) 前使用索引器筛选历史位置。候选扫描与稀疏主注意力采用不同长度。
 
 令 B 为批量，Q 为每请求查询数，T=BQ，L 为候选长度，N 为索引头数，D 为索引头维，w 为 KV 字节数。Prefill 时 Q=L=输入长度，Decode 时 Q=1、L=历史长度。

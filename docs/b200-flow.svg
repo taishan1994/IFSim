@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1880" viewBox="0 0 1600 1880">
+<title>Qwen3.8-27B · B200 单卡推理耗时</title>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#647e94"/></marker></defs>
+<rect x="0" y="0" width="1600" height="1880" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.6"/>
+<rect x="0" y="0" width="1600" height="164" rx="0" fill="#122942" stroke="none" stroke-width="1.6"/>
+<text x="58" y="47" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#9adbd6" text-anchor="start">IFSim    /    PREFILL                                        B200 SXM    ·    BF16    ·    Batch 1</text>
+<text x="55" y="117" font-family="Arial, Microsoft YaHei, sans-serif" font-size="52" font-weight="700" fill="white" text-anchor="start">Qwen3.8-27B   推理全流程</text>
+<text x="1540" y="58" font-family="Arial, Microsoft YaHei, sans-serif" font-size="23" font-weight="400" fill="#c7d9ee" text-anchor="end">首个 Token 理论前向耗时</text>
+<text x="1540" y="125" font-family="Arial, Microsoft YaHei, sans-serif" font-size="61" font-weight="700" fill="#89ead5" text-anchor="end">204.805 ms</text>
+<text x="60" y="211" font-family="Arial, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="#122942" text-anchor="start">01    输入与归一化</text>
+<text x="1540" y="211" font-family="Arial, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#455e75" text-anchor="end">节点读法     单次耗时（μs） / 全模型累计（ms）</text>
+<rect x="60" y="237" width="273" height="83" rx="14" fill="#122942" stroke="none" stroke-width="1.6"/>
+<text x="196" y="288" font-family="Arial, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="white" text-anchor="middle">8,192 个输入 Token</text>
+<rect x="395" y="237" width="322" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="556.0" y="269" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#122942" text-anchor="middle">Embedding</text>
+<text x="556.0" y="301" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">21.793 / 0.022</text>
+<rect x="779" y="237" width="320" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="939.0" y="269" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#122942" text-anchor="middle">Input RMSNorm</text>
+<text x="939.0" y="301" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">21.789 / 0.022</text>
+<rect x="1161" y="237" width="379" height="83" rx="14" fill="#e1eaf3" stroke="none" stroke-width="1.6"/>
+<text x="1350" y="270" font-family="Arial, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#122942" text-anchor="middle">进入第 1 层</text>
+<text x="1350" y="300" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#455e75" text-anchor="middle">8,192 × 5,120</text>
+<path d="M333 278 h58" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M717 278 h58" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1099 278 h58" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1350 320 v29 H40 V433 H73" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="60" y="385" font-family="Arial, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="#122942" text-anchor="start">02    解码器主干    /    4 层为一组，按顺序执行 16 组</text>
+<text x="1540" y="385" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#455e75" text-anchor="end">每一层都包含混合算子、残差归一化和 FFN</text>
+<rect x="78" y="404" width="267" height="59" rx="11" fill="#006c64" stroke="none" stroke-width="1.6"/>
+<text x="211" y="442" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="white" text-anchor="middle">第 1 层   GDN</text>
+<path d="M345 433 h43" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="393" y="404" width="267" height="59" rx="11" fill="#006c64" stroke="none" stroke-width="1.6"/>
+<text x="526" y="442" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="white" text-anchor="middle">第 2 层   GDN</text>
+<path d="M660 433 h43" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="708" y="404" width="267" height="59" rx="11" fill="#006c64" stroke="none" stroke-width="1.6"/>
+<text x="841" y="442" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="white" text-anchor="middle">第 3 层   GDN</text>
+<path d="M975 433 h43" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="1023" y="404" width="267" height="59" rx="11" fill="#364fb5" stroke="none" stroke-width="1.6"/>
+<text x="1156" y="442" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="white" text-anchor="middle">第 4 层   Gated GQA</text>
+<path d="M1290 433 h43" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="1338" y="404" width="202" height="59" rx="11" fill="#dee7f0" stroke="none" stroke-width="1.6"/>
+<text x="1439" y="443" font-family="Arial, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#122942" text-anchor="middle">× 16 组</text>
+<text x="800" y="508" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="400" fill="#455e75" text-anchor="middle">每层按上方顺序选用下方一种路径，随后进入共同的残差和 FFN 步骤</text>
+<rect x="60" y="533" width="870" height="688" rx="20" fill="#e0f3ef" stroke="none" stroke-width="1.6"/>
+<rect x="956" y="533" width="584" height="688" rx="20" fill="#e7ecfc" stroke="none" stroke-width="1.6"/>
+<text x="88" y="579" font-family="Arial, Microsoft YaHei, sans-serif" font-size="28" font-weight="700" fill="#006c64" text-anchor="start">GDN    × 48 层</text>
+<text x="900" y="579" font-family="Arial, Microsoft YaHei, sans-serif" font-size="27" font-weight="700" fill="#006c64" text-anchor="end">47.931 ms</text>
+<text x="984" y="579" font-family="Arial, Microsoft YaHei, sans-serif" font-size="27" font-weight="700" fill="#364fb5" text-anchor="start">Gated GQA    × 16 层</text>
+<text x="1512" y="579" font-family="Arial, Microsoft YaHei, sans-serif" font-size="26" font-weight="700" fill="#364fb5" text-anchor="end">19.199 ms</text>
+<path d="M495 593 V606" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" />
+<path d="M240 606 H809" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" />
+<path d="M240 606 V628" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M490 606 V628" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M647 606 V628" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M809 606 V628" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="86" y="632" width="308" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="240.0" y="664" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#006c64" text-anchor="middle">QKV Projection</text>
+<text x="240.0" y="696" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">381.775 / 18.325</text>
+<rect x="418" y="632" width="144" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="490.0" y="664" font-family="Arial, Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#006c64" text-anchor="middle">A Projection</text>
+<text x="490.0" y="696" font-family="Arial, Microsoft YaHei, sans-serif" font-size="17" font-weight="400" fill="#122942" text-anchor="middle">11.060 / 0.531</text>
+<rect x="575" y="632" width="144" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="647.0" y="664" font-family="Arial, Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#006c64" text-anchor="middle">B Projection</text>
+<text x="647.0" y="696" font-family="Arial, Microsoft YaHei, sans-serif" font-size="17" font-weight="400" fill="#122942" text-anchor="middle">11.060 / 0.531</text>
+<rect x="732" y="632" width="154" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="809.0" y="664" font-family="Arial, Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#006c64" text-anchor="middle">Z Projection</text>
+<text x="809.0" y="696" font-family="Arial, Microsoft YaHei, sans-serif" font-size="17" font-weight="400" fill="#122942" text-anchor="middle">229.065 / 10.995</text>
+<rect x="86" y="752" width="308" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="240.0" y="784" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#006c64" text-anchor="middle">Causal Conv1D</text>
+<text x="240.0" y="816" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">43.598 / 2.093</text>
+<rect x="418" y="752" width="301" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="568.5" y="784" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#006c64" text-anchor="middle">GDN Gate</text>
+<text x="568.5" y="816" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">0.613 / 0.029</text>
+<path d="M240 715 V748" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M490 715 V748" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M647 715 V748" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="86" y="872" width="308" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="240.0" y="904" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#006c64" text-anchor="middle">QK L2Norm</text>
+<text x="240.0" y="936" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">17.431 / 0.837</text>
+<path d="M240 835 V868" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M240 955 V988" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M371 835 V853 H405 V973 H350 V988" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="424" y="941" font-family="Arial, Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#455e75" text-anchor="middle">V</text>
+<path d="M569 835 V988" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="584" y="910" font-family="Arial, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#455e75" text-anchor="start">β 与衰减系数</text>
+<rect x="86" y="992" width="633" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="402.5" y="1024" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#006c64" text-anchor="middle">Chunk Gated Delta Rule   ·   C = 64</text>
+<text x="402.5" y="1056" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">35.679 / 1.713</text>
+<path d="M260 1075 V1108" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M809 715 V1093 H440 V1108" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="86" y="1112" width="406" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="289.0" y="1144" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#006c64" text-anchor="middle">Gated RMSNorm</text>
+<text x="289.0" y="1176" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">39.219 / 1.883</text>
+<path d="M492 1153 H542" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="546" y="1112" width="340" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="716.0" y="1144" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#006c64" text-anchor="middle">Output Projection</text>
+<text x="716.0" y="1176" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">229.065 / 10.995</text>
+<rect x="988" y="632" width="423" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="1199.5" y="664" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#364fb5" text-anchor="middle">QZKV Projection</text>
+<text x="1199.5" y="696" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">534.485 / 8.552</text>
+<rect x="988" y="752" width="423" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="1199.5" y="784" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#364fb5" text-anchor="middle">QK RMSNorm + RoPE</text>
+<text x="1199.5" y="816" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">30.640 / 0.490</text>
+<path d="M1200 715 V748" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="988" y="872" width="423" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="1199.5" y="904" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#364fb5" text-anchor="middle">Causal Attention</text>
+<text x="1199.5" y="936" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">366.549 / 5.865</text>
+<path d="M1200 835 V868" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="988" y="992" width="423" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="1199.5" y="1024" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#364fb5" text-anchor="middle">Sigmoid × Attention</text>
+<text x="1199.5" y="1056" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">39.219 / 0.628</text>
+<path d="M1200 955 V988" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="988" y="1112" width="423" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="1199.5" y="1144" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#364fb5" text-anchor="middle">Output Projection</text>
+<text x="1199.5" y="1176" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">229.065 / 3.665</text>
+<path d="M1200 1075 V1108" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1411 673 H1494 V1033 H1415" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1411 793 H1440 V913 H1415" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="1456" y="858" font-family="Arial, Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#364fb5" text-anchor="middle">V</text>
+<text x="1510" y="858" font-family="Arial, Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#364fb5" text-anchor="middle">Z</text>
+<path d="M716 1195 V1245 H800 V1266" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1200 1195 V1245 H800" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" />
+<rect x="60" y="1270" width="1480" height="76" rx="14" fill="#dce7f1" stroke="none" stroke-width="1.6"/>
+<text x="800" y="1318" font-family="Arial, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#122942" text-anchor="middle">残差相加 + RMSNorm（64 次）     ·     43.577 μs / 累计 2.789 ms</text>
+<path d="M800 1346 V1377" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="60" y="1381" width="1480" height="170" rx="20" fill="#ffebda" stroke="none" stroke-width="1.6"/>
+<text x="88" y="1425" font-family="Arial, Microsoft YaHei, sans-serif" font-size="27" font-weight="700" fill="#ac480c" text-anchor="start">SwiGLU FFN    × 64 层</text>
+<text x="1510" y="1425" font-family="Arial, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#ac480c" text-anchor="end">131.723 ms    ·    占总耗时 64.32%</text>
+<rect x="88" y="1445" width="428" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="302.0" y="1477" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#ac480c" text-anchor="middle">GateUp Projection</text>
+<text x="302.0" y="1509" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">1,298.035 / 83.074</text>
+<rect x="585" y="1445" width="430" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="800.0" y="1477" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#ac480c" text-anchor="middle">SiLU × Up</text>
+<text x="800.0" y="1509" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">111.122 / 7.112</text>
+<rect x="1084" y="1445" width="428" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="1298.0" y="1477" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#ac480c" text-anchor="middle">Down Projection</text>
+<text x="1298.0" y="1509" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">649.017 / 41.537</text>
+<path d="M516 1486 H580" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1015 1486 H1080" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M800 1551 V1578" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="60" y="1582" width="1480" height="75" rx="14" fill="#dce7f1" stroke="none" stroke-width="1.6"/>
+<text x="800" y="1628" font-family="Arial, Microsoft YaHei, sans-serif" font-size="24" font-weight="700" fill="#122942" text-anchor="middle">残差相加 + RMSNorm（64 次）     ·     43.577 μs / 累计 2.789 ms</text>
+<path d="M800 1657 V1718 H220 V1727" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="60" y="1704" font-family="Arial, Microsoft YaHei, sans-serif" font-size="25" font-weight="700" fill="#122942" text-anchor="start">03    第 64 层后输出</text>
+<text x="1540" y="1704" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#455e75" text-anchor="end">前 63 次进入下一层，最后一次包含最终 RMSNorm</text>
+<rect x="60" y="1731" width="320" height="83" rx="14" fill="#e1eaf3" stroke="none" stroke-width="1.6"/>
+<text x="220" y="1781" font-family="Arial, Microsoft YaHei, sans-serif" font-size="23" font-weight="700" fill="#122942" text-anchor="middle">仅保留末位向量</text>
+<rect x="445" y="1731" width="405" height="83" rx="12" fill="white" stroke="#c7d5df" stroke-width="1.6"/>
+<text x="647.5" y="1763" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#122942" text-anchor="middle">LM Head   ·   248,320 词</text>
+<text x="647.5" y="1795" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#122942" text-anchor="middle">330.299 / 0.330</text>
+<rect x="915" y="1731" width="305" height="83" rx="14" fill="#e1eaf3" stroke="none" stroke-width="1.6"/>
+<text x="1068" y="1765" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#122942" text-anchor="middle">选词 / 采样</text>
+<text x="1068" y="1795" font-family="Arial, Microsoft YaHei, sans-serif" font-size="19" font-weight="400" fill="#455e75" text-anchor="middle">未计时</text>
+<rect x="1285" y="1731" width="255" height="83" rx="14" fill="#122942" stroke="none" stroke-width="1.6"/>
+<text x="1412" y="1781" font-family="Arial, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="white" text-anchor="middle">输出 1 个 Token</text>
+<path d="M380 1772 h60" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M850 1772 h60" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1220 1772 h60" stroke="#647e94" fill="none" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="800" y="1856" font-family="Arial, Microsoft YaHei, sans-serif" font-size="21" font-weight="400" fill="#455e75" text-anchor="middle">理论 Roofline 估算   ·   分支按串行累计   ·   不含调度、启动和采样   ·   仅 Prefill，无额外 Decode</text>
+</svg>

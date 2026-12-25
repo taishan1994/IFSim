@@ -1,0 +1,74 @@
+[
+  {
+    "id": "A",
+    "prompt": 1024,
+    "output": 8,
+    "arrival_ms": 0
+  },
+  {
+    "id": "B",
+    "prompt": 64,
+    "output": 4,
+    "arrival_ms": 0
+  },
+  {
+    "id": "C",
+    "prompt": 192,
+    "output": 6,
+    "arrival_ms": 0
+  },
+  {
+    "id": "D",
+    "prompt": 96,
+    "output": 4,
+    "arrival_ms": 0
+  },
+  {
+    "id": "E",
+    "prompt": 768,
+    "output": 8,
+    "arrival_ms": 1
+  },
+  {
+    "id": "F",
+    "prompt": 48,
+    "output": 6,
+    "arrival_ms": 1
+  },
+  {
+    "id": "G",
+    "prompt": 128,
+    "output": 4,
+    "arrival_ms": 2
+  },
+  {
+    "id": "H",
+    "prompt": 80,
+    "output": 5,
+    "arrival_ms": 3
+  },
+  {
+    "id": "I",
+    "prompt": 640,
+    "output": 7,
+    "arrival_ms": 4
+  },
+  {
+    "id": "J",
+    "prompt": 96,
+    "output": 6,
+    "arrival_ms": 5
+  },
+  {
+    "id": "K",
+    "prompt": 256,
+    "output": 4,
+    "arrival_ms": 6
+  },
+  {
+    "id": "L",
+    "prompt": 64,
+    "output": 5,
+    "arrival_ms": 7
+  }
+]

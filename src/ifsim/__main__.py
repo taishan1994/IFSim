@@ -1,20 +1,62 @@
 """Run with python -m ifsim."""
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 
+from .sparse import FUSION_MODES, LAYOUTS, SORTS
+from .moe import MoEConfig, PLACEMENTS
+from .attention import BACKENDS
 from .config import DEVICES, WIDTH, Device, Model, Plan
+from .execution import PROFILES, Scenario
+from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
 from .planner import GIB, predict, search
 from .analysis import analyze, max_batch
 from .theory import Topology
+from .systems import ALIASES, SYSTEMS
+from .precision import PRESETS, policy
 
 
 def main():
-    parser = argparse.ArgumentParser(description="IFSim static inference planner")
+    parser = argparse.ArgumentParser(description="IFSim inference planner")
     parser.add_argument("command", choices=["predict", "search", "analyze"])
     parser.add_argument("config", help="HF config.json or directory")
-    parser.add_argument("--device", default="h100", help="a100, h100, h200 or device JSON")
+    parser.add_argument("--device", default="h100", help=", ".join(sorted(DEVICES))+" or device JSON")
+    parser.add_argument("--sliding-window", type=int, help="override visible tokens including current, 0 disables")
+    parser.add_argument("--dsa-sort", choices=SORTS, default="presorted")
+    parser.add_argument("--dsa-transaction-bytes", type=int, default=0)
+    parser.add_argument("--dsa-gather-latency-ns", type=float, default=0)
+    parser.add_argument("--dsa-gather-parallelism", type=int, default=1)
+    parser.add_argument("--dsa-fusion-mode", choices=FUSION_MODES)
+    parser.add_argument("--dsa-fusion-modes", choices=FUSION_MODES, nargs="+")
+    parser.add_argument("--dsa-barrier-ns", type=float, default=0)
+    parser.add_argument("--dsa-layout", choices=LAYOUTS, default="scattered")
+    parser.add_argument("--dsa-sinks", type=int, default=4)
+    parser.add_argument("--dsa-fusion", type=int, help="queries per sparse prefill CTA")
+    parser.add_argument("--dsa-fusion-sizes", nargs="+", type=int, help="search query grouping sizes")
+    parser.add_argument("--attention-backend", choices=BACKENDS, default="ideal")
+    parser.add_argument("--attention-q-tile", type=int, default=64)
+    parser.add_argument("--attention-kv-tile", type=int, default=64)
+    parser.add_argument("--page-entry-bytes", type=int, default=4)
+    parser.add_argument("--attention-saturation-ctas", type=int)
+    parser.add_argument("--kv-splits", type=int, help="decode partitions for split_kv (default 4)")
+    parser.add_argument("--kv-split-sizes", type=int, nargs="+", help="search candidate partition counts")
+    parser.add_argument("--performance-model", choices=["ideal", "hardware_aware", "scenario"], default="ideal")
+    parser.add_argument("--execution-profile", help="execution resource and tile JSON file")
+    parser.add_argument("--kernel-details", action="store_true", help="include resource times and chosen GEMM tiles in JSON")
+    for key in Scenario.__dataclass_fields__:
+        parser.add_argument("--"+key.replace("_", "-"), type=float, help="explicit scenario parameter")
+    parser.add_argument("--system-topology", choices=["node", "rack"])
     parser.add_argument("--dtype", choices=WIDTH, default="bf16")
+    parser.add_argument("--quant", choices=PRESETS, help="scale-aware linear precision preset")
+    parser.add_argument("--quant-mode", choices=["bandwidth", "fused", "separate"])
+    parser.add_argument("--scale-layout", choices=["tensor", "channel", "group", "block"])
+    parser.add_argument("--group-size", type=int)
+    parser.add_argument("--block-size", type=int)
+    parser.add_argument("--scale-bytes", type=int, choices=[1, 2, 4])
+    parser.add_argument("--zero-point", action="store_true", default=None)
+    parser.add_argument("--quant-override", action="append", default=[], metavar="[LAYER.]OP=PRESET")
+    parser.add_argument("--kv-group-size", type=int)
+    parser.add_argument("--conversion-tops", type=float, help="scalar-equivalent conversion throughput")
     parser.add_argument("--kv-dtype", choices=["fp16", "bf16", "int8", "fp8"], default="bf16")
     parser.add_argument("--prompt", type=int, default=512)
     parser.add_argument("--output", type=int, default=128)
@@ -25,8 +67,45 @@ def main():
     parser.add_argument("--gpu-gbs", type=float)
     parser.add_argument("--block", type=int, default=1)
     parser.add_argument("--prefix", type=int, default=0)
+    parser.add_argument("--moe-model", choices=("legacy", "grouped"))
+    parser.add_argument("--moe-hot-fraction", type=float)
+    parser.add_argument("--moe-hot-schedule", nargs="+", type=float, help="hot fractions by EP round")
+    parser.add_argument("--moe-hot-stride", type=int, help="rotate the hot expert IDs each round")
+    parser.add_argument("--estimator", choices=("oracle", "fixed", "online"))
+    parser.add_argument("--initial-output", type=int)
+    parser.add_argument("--quantile", type=float)
+    parser.add_argument("--migration", choices=("off", "balance", "cost_aware"))
+    parser.add_argument("--migration-policies", nargs="+", choices=("off", "balance", "cost_aware"))
+    parser.add_argument("--startup-us", type=float)
+    parser.add_argument("--cooldown", type=int)
+    parser.add_argument("--min-gain-ms", type=float)
+    parser.add_argument("--ep-policy", choices=("round_robin", "least_loaded"))
+    parser.add_argument("--ep-sizes", type=int, nargs="+", help="EP group sizes for search")
+    parser.add_argument("--ep-policies", nargs="+", choices=("round_robin", "least_loaded"))
+    parser.add_argument("--moe-placement", choices=PLACEMENTS)
+    parser.add_argument("--moe-placements", choices=PLACEMENTS, nargs="+")
+    parser.add_argument("--moe-chunks", type=int)
+    parser.add_argument("--moe-chunk-counts", type=int, nargs="+")
+    parser.add_argument("--moe-overlap", type=float)
+    parser.add_argument("--moe-startup-us", type=float)
     parser.add_argument("--routing", choices=["uniform", "maximum"], default="maximum")
     parser.add_argument("--exact-decode", action="store_true")
+    parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
+    parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
+    parser.add_argument("--cached-tokens", type=int, default=0)
+    parser.add_argument("--decode-batch", type=int, default=0)
+    parser.add_argument("--decode-history", type=int, default=0)
+    parser.add_argument("--decode-steps", type=int, help="remaining steps of the ongoing cohort")
+    parser.add_argument("--max-num-batched-tokens", type=int, default=DEFAULT_MAX_NUM_BATCHED_TOKENS,
+                        help="total prefill + decode tokens per replica per step (default: %(default)s)")
+    parser.add_argument("--closed-loop", action="store_true", help="submit a replacement per completed request")
+    parser.add_argument("--chunk-sizes", nargs="+", type=int, help="search candidate model chunks")
+    parser.add_argument("--max-mixed-ms", type=float)
+    parser.add_argument("--chunk-report", action="store_true")
+    parser.add_argument("--logits-to-keep", type=int, default=1, help="prefill rows per request, 0 for all")
+    parser.add_argument("--gather-logits", action="store_true")
+    parser.add_argument("--detailed", action="store_true")
+    parser.add_argument("--unfused-swiglu", action="store_true")
     parser.add_argument("--overlap", type=float, help="analyze only, scenario fraction in [0,1]")
     for name in ("tp", "pp", "dp", "ep", "batch"):
         parser.add_argument("--"+name, type=int)
@@ -36,6 +115,14 @@ def main():
     parser.add_argument("--max-tpot-ms", type=float)
     parser.add_argument("--objective", choices=["throughput", "latency"])
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--requests", help="JSON arrival trace, batch sets per-replica slots")
+    parser.add_argument("--scheduling-policy", choices=["fcfs", "priority"], default="fcfs")
+    parser.add_argument("--preemption", choices=["none", "recompute"], default="recompute")
+    parser.add_argument("--target-ttft-ms", type=float,
+                        help="protect first-token deadlines from arrival; search rejects misses")
+    parser.add_argument("--target-tpot-ms", type=float,
+                        help="adapt continuous chunks to an inter-token deadline; search rejects misses")
+    parser.add_argument("--max-cache-pages", type=int)
     a = parser.parse_args()
     if a.overlap is not None and a.command != "analyze":
         parser.error("--overlap is a scenario for analyze only")
@@ -45,13 +132,92 @@ def main():
         if device is None:
             with open(a.device, encoding="utf-8-sig") as f:
                 device = Device(**json.load(f))
+        profile = None
+        if a.execution_profile:
+            with open(a.execution_profile, encoding="utf-8-sig") as f:
+                profile = json.load(f)
+            if not isinstance(profile, dict):
+                parser.error("execution profile must be a JSON object")
+        elif a.performance_model != "ideal":
+            profile = PROFILES.get(ALIASES.get(a.device, a.device))
+        factors = {k: getattr(a, k) for k in Scenario.__dataclass_fields__ if getattr(a, k) is not None}
+        if a.conversion_tops is not None:
+            device = replace(device, conversion=a.conversion_tops)
         fabric = (a.per_node, a.node_gbs, a.gpu_gbs)
         if any(x is not None for x in fabric) and None in fabric:
             parser.error("provide --per-node, --node-gbs and --gpu-gbs together")
+        opts = dict(mode=a.quant_mode, layout=a.scale_layout, group_size=a.group_size,
+                    block_size=a.block_size, scale_bytes=a.scale_bytes, zero_point=a.zero_point)
+        opts = {k: v for k, v in opts.items() if v is not None}
+        if a.dtype == "nvfp4" and not a.quant:
+            a.quant, a.dtype = "nvfp4", "bf16"
+        if opts and not a.quant:
+            parser.error("quantization flags require --quant")
+        quant = replace(policy(a.quant), **opts) if a.quant else None
+        overrides = {}
+        for value in a.quant_override:
+            key, sep, precision = value.partition("=")
+            if not sep or not key or key in overrides:
+                parser.error("expected unique [LAYER.]OP=PRESET")
+            overrides[key] = policy(precision)
         options = dict(device=device, prompt=a.prompt, output=a.output, dtype=a.dtype,
+                       quant=quant, quant_overrides=overrides, kv_group_size=a.kv_group_size,
                        kv_dtype=a.kv_dtype, reserve=a.reserve, block=a.block, prefix=a.prefix,
-                       exact_decode=a.exact_decode, routing=a.routing,
+                       exact_decode=a.exact_decode, routing=a.routing, chunk=a.chunk,
+                       prefill_chunk_size=a.prefill_chunk_size, cached_tokens=a.cached_tokens,
+                       decode_batch=a.decode_batch, decode_history=a.decode_history, decode_steps=a.decode_steps,
+                       max_num_batched_tokens=a.max_num_batched_tokens, closed_loop=a.closed_loop,
+                       logits_to_keep=a.logits_to_keep, gather_logits=a.gather_logits,
+                       detailed=a.detailed, fused_swiglu=not a.unfused_swiglu,
                        topology=None if None in fabric else Topology(*fabric))
+        moe_opts = {k: getattr(a, "moe_"+k) for k in MoEConfig.__dataclass_fields__
+                    if getattr(a, "moe_"+k) is not None}
+        grouped = bool(a.moe_model == "grouped" or moe_opts or a.moe_placements or a.moe_chunk_counts)
+        if grouped:
+            if (a.moe_model == "legacy" or (a.moe_placements and a.moe_placement)
+                    or (a.moe_chunk_counts and a.moe_chunks is not None)):
+                parser.error("conflicting MoE mode or search options")
+            options["moe"] = MoEConfig(**moe_opts)
+        options.update(dsa_sort=a.dsa_sort, dsa_transaction_bytes=a.dsa_transaction_bytes,
+                       dsa_gather_latency_ns=a.dsa_gather_latency_ns,
+                       dsa_gather_parallelism=a.dsa_gather_parallelism, dsa_barrier_ns=a.dsa_barrier_ns)
+        if a.dsa_fusion_mode:
+            options["dsa_fusion_mode"] = a.dsa_fusion_mode
+        if a.dsa_fusion is not None:
+            options["dsa_fusion"] = a.dsa_fusion
+        options.update(sliding_window=a.sliding_window, dsa_sinks=a.dsa_sinks,
+                       dsa_layout=a.dsa_layout, attention_backend=a.attention_backend, attention_q_tile=a.attention_q_tile,
+                       attention_kv_tile=a.attention_kv_tile, kv_splits=a.kv_splits,
+                       page_entry_bytes=a.page_entry_bytes, attention_saturation_ctas=a.attention_saturation_ctas)
+        options.update(performance_model=a.performance_model, execution_profile=profile,
+                       scenario=factors or None, kernel_details=a.kernel_details)
+        options.update(scheduling_policy=a.scheduling_policy, preemption=a.preemption,
+                       max_cache_pages=a.max_cache_pages, target_tpot_ms=a.target_tpot_ms,
+                       target_ttft_ms=a.target_ttft_ms)
+        serving = {k: getattr(a, k) for k in ("estimator", "initial_output", "quantile",
+                   "migration", "startup_us", "cooldown", "min_gain_ms") if getattr(a, k) is not None}
+        if serving:
+            options["serving"] = serving
+        if a.ep_policy:
+            options["ep_policy"] = a.ep_policy
+        if a.requests:
+            if a.moe_model == "legacy":
+                if (a.ep or 1) > 1 or any(n != 1 for n in a.ep_sizes or []):
+                    parser.error("multi-EP replay requires grouped MoE")
+                if a.command == "search":
+                    a.ep_sizes = [1]
+            with open(a.requests, encoding="utf-8-sig") as f:
+                options["requests"] = json.load(f)
+            if not isinstance(options["requests"], list):
+                parser.error("expected a JSON array of requests")
+        if a.system_topology:
+            system = SYSTEMS.get(ALIASES.get(a.device, a.device))
+            if system is None or options["topology"] is not None:
+                parser.error("system topology needs a built-in device without manual fabric flags")
+            cards = a.cards or (a.tp or 1)*(a.pp or 1)*(a.dp or 1)*(a.ep or 1)
+            if a.system_topology == "node" and system.per_rack and cards > system.per_rack:
+                parser.error("use --system-topology rack for cross-rack plans")
+            options["topology"] = system.topology(rack=a.system_topology == "rack")
         fixed = [a.tp, a.pp, a.dp, a.ep, a.batch]
         if a.command == "search":
             if any(x is not None for x in fixed) or a.cards is None:
@@ -60,32 +226,57 @@ def main():
                 parser.error("--limit must be positive")
             rows = search(model, a.cards, batches=a.batches or [1, 2, 4, 8, 16, 32, 64],
                           max_ttft_ms=a.max_ttft_ms, max_tpot_ms=a.max_tpot_ms,
+                          max_mixed_ms=a.max_mixed_ms, chunk_sizes=a.chunk_sizes, kv_split_sizes=a.kv_split_sizes,
+                          dsa_fusion_sizes=a.dsa_fusion_sizes, dsa_fusion_modes=a.dsa_fusion_modes,
+                          moe_chunk_counts=a.moe_chunk_counts, moe_placements=a.moe_placements, ep_policies=a.ep_policies, ep_sizes=a.ep_sizes, migration_policies=a.migration_policies,
                           objective=a.objective or "throughput", **options)[:a.limit or 5]
         else:
             if any(x is not None for x in (a.cards, a.batches, a.max_ttft_ms,
-                                           a.max_tpot_ms, a.objective, a.limit)):
+                                           a.max_tpot_ms, a.objective, a.limit, a.chunk_sizes, a.kv_split_sizes, a.dsa_fusion_sizes, a.dsa_fusion_modes, a.moe_chunk_counts, a.moe_placements, a.ep_policies, a.ep_sizes, a.migration_policies, a.max_mixed_ms)):
                 parser.error("use search for card budgets, constraints and ranking")
             plan = Plan(*(1 if x is None else x for x in fixed))
             if a.command == "analyze":
                 report = analyze(model, plan, overlap_fraction=a.overlap or 0, **options)
-                report["max_local_batch_capped_65536"] = max_batch(model, plan, **options)
+                if not a.requests:
+                    report["max_local_batch_capped_65536"] = max_batch(model, plan, **options)
                 print(json.dumps(report, indent=2))
                 return 0 if report["prediction"]["fits"] else 1
             rows = [predict(model, plan, **options)]
     except (ValueError, KeyError, OSError, TypeError) as exc:
         parser.error(str(exc))
-    if a.json:
+    if a.requests:
+        print(json.dumps([asdict(r) for r in rows], indent=2))
+    elif a.json or a.kernel_details:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,
                                requests=r.plan.requests, cards=r.plan.cards) for r in rows],
                          indent=2))
     elif not rows:
         print("No feasible plan. Check memory, context, batches and latency limits.")
     else:
-        print("TP PP DP EP Batch Requests PeakGiB TTFT_ms TPOT_ms Output_tok/s Status")
+        show = a.chunk_report or a.prefill_chunk_size or a.chunk_sizes or a.decode_batch or any(len(r.chunk_report) > 1 for r in rows)
+        print("TP PP DP EP Batch Requests PeakGiB TTFT_ms TPOT_ms Output_tok/s Status" +
+              (" Chunk Rounds MixedMean_ms MixedMax_ms" if show else "") +
+              (" KV_Splits" if a.attention_backend == "split_kv" else "") +
+              (" DSA_Fusion" if a.dsa_fusion_sizes or a.dsa_fusion else "") +
+              (" Fusion_Mode" if a.dsa_fusion_modes or a.dsa_fusion_mode else "") +
+              (" MoE_Placement MoE_Chunks" if grouped else ""))
         for r in rows:
             step = "-" if r.tpot_ms is None else f"{r.tpot_ms:.3f}"
             print(*vars(r.plan).values(), r.plan.requests, f"{r.peak.total/GIB:.2f}",
-                  f"{r.ttft_ms:.2f}", step, f"{r.output_tps:.1f}", "OK" if r.fits else "OOM")
+                  f"{r.ttft_ms:.2f}", step, f"{r.output_tps:.1f}", "OK" if r.fits else "OOM",
+                  *([r.prefill_chunk_size or "auto", len(r.chunk_report),
+                     f"{r.mixed_tpot_ms:.4f}" if r.mixed_tpot_ms else "-",
+                     f"{r.mixed_max_ms:.4f}" if r.mixed_max_ms else "-"] if show else []),
+                  *([r.execution["attention"]["splits"] or 4] if a.attention_backend == "split_kv" else []),
+                  *([(r.execution or {}).get("attention", {}).get("dsa_fusion", 1)] if a.dsa_fusion_sizes or a.dsa_fusion else []),
+                  *([(r.execution or {}).get("attention", {}).get("dsa_fusion_mode", "basic")] if a.dsa_fusion_modes or a.dsa_fusion_mode else []),
+                  *([r.execution["moe"]["placement"], r.execution["moe"]["chunks"]] if grouped else []))
+            if a.chunk_report:
+                print("Round Query History DecodeBatch DecodeHistory Rows Logits Linear_ms Attention_ms Delta_ms Total_ms")
+                for c in r.chunk_report:
+                    print(*(c[k] for k in ("index", "query", "history", "decode_batch",
+                                           "decode_history", "tokens", "logits_rows")),
+                          *(f"{c[k]:.5f}" for k in ("linear_ms", "attention_ms", "delta_ms", "ms")))
     return 0 if rows and rows[0].fits else 1
 
 

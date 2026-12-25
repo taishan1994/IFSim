@@ -1,6 +1,6 @@
 # 首 Token、解码和吞吐
 
-一次预测处理一个同步批次。Prefill 使用 batch × prompt 个 Token，输出头只投影每条序列最后一个位置。Decode 每次处理 batch 个 Token。
+默认一次预测处理一个同步批次。Prefill 使用 batch × prompt 个 Token，输出头只投影每条序列最后一个位置。Decode 每次处理 batch 个 Token。启用[分块和混合批次](chunked.md)后，TTFT 按轮累加，已有请求的混跑间隔与前台 TPOT 分开报告。
 
 ## 指标定义
 

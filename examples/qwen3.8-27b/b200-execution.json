@@ -1,0 +1,68 @@
+{
+  "sms": 148,
+  "l2_gbs": 24000,
+  "smem_gbs": 40000,
+  "threads_per_sm": 2048,
+  "threads_per_cta": 1024,
+  "registers_per_sm": 65536,
+  "registers_per_thread": 255,
+  "smem_per_sm": 233472,
+  "smem_per_cta": 232448,
+  "ctas_per_sm": 32,
+  "alignment": [
+    16,
+    8,
+    16
+  ],
+  "tiles": [
+    {
+      "m": 16,
+      "n": 64,
+      "k": 32,
+      "threads": 128,
+      "registers": 96,
+      "stages": 2
+    },
+    {
+      "m": 32,
+      "n": 128,
+      "k": 32,
+      "threads": 128,
+      "registers": 96,
+      "stages": 2
+    },
+    {
+      "m": 64,
+      "n": 128,
+      "k": 64,
+      "threads": 128,
+      "registers": 96,
+      "stages": 2
+    },
+    {
+      "m": 128,
+      "n": 128,
+      "k": 64,
+      "threads": 256,
+      "registers": 96,
+      "stages": 2
+    },
+    {
+      "m": 128,
+      "n": 256,
+      "k": 64,
+      "threads": 256,
+      "registers": 160,
+      "stages": 2
+    },
+    {
+      "m": 256,
+      "n": 128,
+      "k": 64,
+      "threads": 256,
+      "registers": 160,
+      "stages": 2
+    }
+  ],
+  "sfu_gops": null
+}

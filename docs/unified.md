@@ -334,7 +334,7 @@ $$
 M_{\mathrm{KV},g}=2bL_g S_{\mathrm{keep}}h_{\mathrm{kv},g}d w_{\mathrm{kv}}
 $$
 
-以 Qwen3‑8B、TP=2、PP=1、每副本 4 条请求为例。每条输入 512、输出 128，按完整 640 个位置预留。36 层，8 个 KV 头均分后每卡 4 个，头维 128，BF16。
+以 Qwen3‑8B、TP=2、PP=1、每副本 4 条请求为例。每条输入 512、输出 128，按每页 16 行将 639 个已写位置对齐到 640 行。36 层，8 个 KV 头均分后每卡 4 个，头维 128，BF16。
 
 $$
 2\times4\times36\times640\times4\times128\times2=188743680\ \mathrm{Byte}=180\ \mathrm{MiB}

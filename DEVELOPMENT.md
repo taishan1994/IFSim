@@ -1,0 +1,168 @@
+# IFSim 开发日志
+
+每次更新代码、公式、配置、示例、测试或文档时同步维护本文件。按本地日期倒序排列，同日同版本追加条目。版本号以 pyproject.toml 为准。每条说明改动、影响范围和验证结果，尚未发布的改动标注为开发中。
+
+版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
+
+## 2026-12-25 · v1.13.2（开发中）
+
+- **预测调度**。新增 [ServingConfig](src/ifsim/serving.py)，支持固定先验续估和按副本已完成样本计算条件分位数。预测结果用于 EP 分配、滚动预留和迁移选择，逐轮报告预测及首次预测误差。默认保留已知长度对照和固定源端。
+- **运行中 KV 迁移**。同一 DP 副本内每轮最多切换一个 EP 源端，比较负载均衡与成本感知策略。核算有效行、整页容量、量化 scale、TP 分片、PP 阶段、节点内外带宽和两端 HBM。试算联合执行路径，检查容量、进度及截止时间，将复制计入实际回放时钟。
+- **通用 Planner**。predict、analyze、sensitivity、search 与 CLI 支持预测和迁移配置，可联合搜索迁移策略和 EP 布局。
+- **文档与示例**。新增[公式与第 7 轮复算](docs/kv-migration.md)、[两批请求对照脚本](examples/deepseek-v32/kv_migration.py)和 [9 组理论结果](examples/deepseek-v32/kv-migration.csv)。8 张 B200 的 12 请求示例中，在线预测配合成本感知策略迁移 J，整条轨迹从 177.50857 ms 降至 177.42149 ms。另一个例子显示按负载迁移会增加首批完成时间。
+- **验证**。新增 [10 项测试](tests/test_serving.py)，覆盖未来输出隔离、分位数、DP 历史、预留增长、容量拒绝、跨机传输和时限。全量 137 项通过，CLI predict 和 search 已复算。MkDocs 严格构建通过，7 个公式渲染为 MathML。本地安装版本为 1.13.2，git diff --check 通过。
+
+## 2026-12-25 · v1.13.1（开发中）
+
+- **多 EP 持续批处理**。新增[跨卡调度](src/ifsim/ep_schedule.py)，在独立 DP 副本中按 EP 源端维护并发、token 预算、KV 页和抢占状态，按整组共同完成时间核算 TTFT 与逐次输出间隔。多 EP 使用分组 MoE，EP=1 保留单源调度路径。
+- **动态专家负载**。支持每轮不等长 token 向量和零输入源端。按前缀总行数生成路由，支持热度序列与热点编号轮转。空闲源端仍可接收专家任务，逐卡统计专家工作区、转换缓冲与峰值显存。
+- **请求放置与搜索**。支持 round_robin 和 least_loaded。仅重新分配尚未开始的请求，已运行请求的 KV 保持原卡。predict、analyze、sensitivity、search、CLI 和双时限调度接入新路径。支持限制 EP 规模，联合搜索 EP 策略、专家放置与微批数。混合 EP 规模对照统一使用分组计价。
+- **文档与示例**。新增[逐轮公式与调度说明](docs/ep-continuous.md)、[12 请求轨迹](examples/deepseek-v32/ep-arrivals.json)、[复算脚本](examples/deepseek-v32/ep_continuous.py)、[8 组汇总](examples/deepseek-v32/b200-ep-summary.csv)与 [160 轮明细](examples/deepseek-v32/b200-ep-rounds.csv)。固定 B200 TP=2、EP=4、移动热点与交错放置时，轮询和按剩余工作量分配的理论吞吐分别为 175.16 和 278.58 tok/s。该策略使用轨迹中已知的输出长度。
+- **验证**。新增 10 项测试，覆盖不等长路由守恒、零输入卡接收、静态一致性、KV 归属、分页抢占、跨源时限、闭环 DP、跨机拓扑、搜索和异常参数。全量 127 项通过，CLI 复算与 CSV 一致。MkDocs 严格构建、5 个公式渲染和 git diff --check 通过。
+
+## 2026-12-25 · v1.13.0（开发中）
+
+- **专家负载与放置**。新增 [MoEConfig 与整数路由模型](src/ifsim/moe.py)，支持热点比例、连续和交错放置。逐微批输出专家行数、源卡到目的卡的路由矩阵、各卡计算时间和最慢卡。未传 moe 时保留原有覆盖模型。
+- **Grouped GEMM 与权重**。在[硬件执行模型](src/ifsim/execution.py)中按每个活跃专家的实际行数计算 Tile、Wave 与权重重读。区分全量常驻容量、最慢卡与全组逻辑读取、HBM 和 L2 操作数流量。支持量化、单独专家投影覆盖及共享专家独立计价。
+- **EP 通信流水线**。按机内、跨机端点峰值估算 Dispatch 和 Combine，计入路由元数据、排列、逆排列、打包、解包、加权合并与可选启动耗时。按先后依赖计算隐藏和可见通信，预留分发回收缓冲和最忙卡专家工作区。
+- **通用 Planner**。predict、analyze、sensitivity、search 与 CLI 可选择分组模型、搜索放置策略和微批数。支持静态、混合批次及 EP=1 持续调度。多 EP 异步到达仍未建模。
+- **文档与案例**。新增[公式和复算指南](docs/moe-pipeline.md)、[对照脚本](examples/deepseek-v32/moe_pipeline.py)与 [12 组结果](examples/deepseek-v32/b200-moe.csv)。固定 8 张 B200、EP=8、全局 8 请求、每请求 8192/1024。25% 热点、交错放置、4 微批且允许完全重叠时，理论 TTFT 560.48 ms、TPOT 5.771 ms。合成路由和重叠比例均为情景假设。
+- **验证**。新增 10 项测试，覆盖路由守恒和切分不变性、机内跨机端点、非等长分块、权重重读与量化、通信重叠、显存、持续回放、搜索和异常参数。全量 117 项通过，CSV 重跑一致。CLI 固定配置与联合搜索、MkDocs 严格构建、7 个公式渲染及 git diff --check 通过。
+
+## 2026-12-25 · v1.12.0（开发中）
+
+- **DSA 位置排序**。在 Top-K 之后独立计价 index_sort。支持 Bitonic 共享内存排序和四轮 Radix 排序，跳过无需截断及单位置行，分别统计标量操作、分层流量和临时空间。默认 presorted 保留旧结果。
+- **随机访存**。在[稀疏位置计算](src/ifsim/sparse.py)中按连续区间、分区和页边界核算额外事务字节。加入可配置的 Gather 延迟与并行段数，和带宽、计算时间取最大值。默认不增加对齐与延迟成本。
+- **跨查询融合**。在[潜在注意力模型](src/ifsim/latent.py)中新增 streaming 和 materialized。计入归并暂存、掩码检查与同步等待。跨头复用模式独立生成 dsa_union，主核不再重复归并。串行排序、并集和 Split-KV 缓冲按峰值复用。
+- **通用 Planner 与文档**。predict、analyze、sensitivity、持续调度与 CLI 接入新参数。search 支持联合搜索融合方式、行数、Chunk Size 与 KV 分区。新增[公式与使用说明](docs/dsa-costs.md)、[对照脚本](examples/deepseek-v32/dsa_costs.py)和 [10 组 B200 理论结果](examples/deepseek-v32/b200-dsa-costs.csv)。示例中的传输粒度、并行度和延迟均为情景假设。
+- **验证**。新增 9 项测试，覆盖排序触发与补齐、逐页事务枚举、延迟瓶颈、共享列表、同步、工作区峰值、量化回放、搜索与参数检查。全量 107 项通过，CLI 逐步计算与 CSV 一致。MkDocs 严格构建、7 个公式渲染和 git diff --check 通过。
+
+## 2026-12-25 · v1.11.0（开发中）
+
+- **滑动窗口 MLA**。支持从模型配置继承窗口或通过 sliding_window 覆盖。统一历史重建、因果分块、索引器扫描、Decode 分区、分组比例因子和缓存容量。静态批次与持续调度均按窗口限制常驻页数。
+- **DSA 位置分布**。新增[稀疏位置计算](src/ifsim/sparse.py)，提供 recent、sink_recent、striped 和窗口内 compact 四种确定性布局。按实际绝对位置核算分区查页，保留默认 scattered 保守假设。位置分布均为理论情景。
+- **跨查询融合**。同请求同块内按位置并集加载 KV，分别核算有效配对、填充、非空 Softmax 更新、列表合并、掩码和 CTA 共享内存。新增加载行数、节省行数和融合操作计数。默认逐行，Decode 保持独立。
+- **Planner 与文档**。predict、analyze、sensitivity、search 和 CLI 接入新参数，可联合搜索融合行数、分区数和 Chunk Size。新增[推导与复算指南](docs/window-fusion.md)、[示例](examples/deepseek-v32/window_fusion.py)和 [16 组 B200 结果](examples/deepseek-v32/b200-window-fusion.csv)。固定 TP=8、8192/1024、窗口 4096、recent 时，16 行融合的理论 TTFT 为 136.29 ms，TPOT 为 1.6597 ms。
+- **验证**。新增 8 项测试，覆盖窗口边界、稀疏位置枚举、分区跨页、融合掩码与尾块、缓存重建、量化回放、搜索与非法参数。全量 98 项通过。CLI 联合搜索、MkDocs 严格构建、6 个公式渲染和 git diff --check 通过。
+
+## 2026-12-25 · v1.10.0（开发中）
+
+- **MLA 分块模型**。新增 [latent_cost](src/ifsim/latent.py)，分别计算 Prefill 全量重建和 Decode 吸收投影路径的有效配对、填充、在线 Softmax、压缩缓存读取与多级访存。分区归约使用潜在维度，当前 token 计入可见范围。原 ideal 模式保持兼容。
+- **DSA 索引与稀疏读取**。将因果全量打分、ReLU、加权归约、Top-K 比较、位置读取和稀疏主核分开计价。增加 compact 与 scattered 两种位置分布假设，纳入索引键分组比例因子、页表访问和索引临时显存。
+- **通用 Planner**。flash、paged、split_kv 支持 MLA 和 DSA，覆盖 predict、analyze、search、分块、混合批次与持续调度。CLI 增加 --dsa-layout，sensitivity 支持 index_top 和 dsa_layout。暂不支持滑动窗口 MLA。
+- **文档与案例**。新增[详细推导](docs/latent.md)、[对照脚本](examples/deepseek-v32/latent_backends.py)和 [12 组结果](examples/deepseek-v32/b200-latent.csv)。固定 B200 TP=8、FP8 线性层、BF16 KV 和单请求 8192/1024，逐步核算 1023 次 Decode。16 分区时密集 MLA 对照与 DSA 的理论 TPOT 分别为 1.6306 和 1.6694 ms。
+- **验证**。新增 9 项测试，覆盖因果配对、稀疏上限、布局、分组缓存、分区显存、混合批次通信、动态回放、搜索与参数检查。全量 90 项通过。CLI predict、analyze 与 CSV 相符，MkDocs 严格构建及 git diff --check 通过。
+
+## 2026-12-25 · v1.9.0（开发中）
+
+- **Attention 理论模型**。新增 [attention.py](src/ifsim/attention.py)，按因果掩码和滑动窗口计算 FlashAttention 有效位置、填充块、在线 Softmax、分层流量和共享内存容量。PagedAttention 增加逻辑页表与跨页查询，Split-KV 增加 Decode 分区、FP32 临时结果及独立归约。
+- **通用 Planner**。predict、analyze、search、sensitivity 和 CLI 支持选择后端、分块、表项宽度与并行度假设。可联合搜索分区上限和 Chunk Size。静态、混合和持续批次共用计价路径，显存检查纳入页表和峰值工作区。默认保留 ideal，GDN 不变，专用分块暂不覆盖 MLA、DSA。
+- **文档与示例**。新增[公式和复算指南](docs/attention-backends.md)与 [B200 对比脚本](examples/qwen3.8-27b/attention_backends.py)。单请求 8192 输入、1024 输出逐步计算，按 148 个 CTA 饱和时 8 分区 TPOT 为 7.196572 ms。按 1 个 CTA 饱和时，单层首步以 1 分区最快。均为理论情景。
+- **验证**。新增 8 项测试，覆盖分块枚举、页边界、量化比例因子、跨层工作区复用、归约、混合批次、搜索和旧路径。全量 81 项通过。CLI 逐步分析与 CSV 一致，MkDocs 严格构建及 git diff --check 通过。
+
+## 2026-12-25 · v1.8.0（开发中）
+
+- **硬件感知 Roofline**。新增[执行模型](src/ifsim/execution.py)与 ideal、hardware_aware、scenario 三种模式。原理想模式继续作为默认。线性层按 Tile 对齐、寄存器、线程及共享内存筛选候选，计算理论驻留、填充、CTA 和 Wave。占用率仅作诊断。
+- **多级访存与条件估算**。区分 HBM、L2 和共享内存流量，支持显式效率、重复读取复用率及可选特殊函数吞吐。内置 H100 SXM 和 B200 SXM 示例假设，可由 JSON 替换。无需 GPU、模型权重或实测数据。
+- **通用 Planner**。接入 predict、analyze、search、sensitivity、量化路径、混合批次和双约束调度。可输出每次内核的资源时间、瓶颈、选中 Tile、调用次数与 Decode 采样权重。Attention 和递归本体保留原有逻辑工作量，未模拟专用分块内核。
+- **文档与复算**。新增[公式与假设说明](docs/execution.md)、[复算脚本](examples/qwen3.8-27b/roofline.py)、[配置 JSON](examples/qwen3.8-27b/b200-execution.json)、[模式对照](examples/qwen3.8-27b/b200-roofline.csv)和 [Tile 明细](examples/qwen3.8-27b/b200-tiles.csv)。BF16、8192 输入、1024 输出的单请求示例 TTFT 分别为 204.805、261.463、264.566 ms。
+- **验证**。73 项单元测试通过，含[执行模型测试](tests/test_execution.py)。复核逐算子计时、混合轮总和与加权 Decode 时间，验证三个 CLI 入口、JSON 配置、MkDocs 严格构建及 git diff --check。仅本地验证，未发布。
+
+## 2026-12-25 · v1.7.2（开发中）
+
+- **容量一致性**。静态 KV 占用改用实际处理的 P + O − 1 个位置再分页。8192 输入、1 输出、每页 16 行的单请求按 512 页计，消除 Qwen3.8-27B 两条路径间 1 MiB 的差异。更新[显存公式](docs/memory.md)及相关回归断言。
+- **连续请求敏感性**。sensitivity 读取实际请求数、时间线轮数、峰值字节和目标达标率，支持修改轨迹输入输出长度与截止时间，不修改原始轨迹。新增[分页与扫描测试](tests/test_consistency.py)，64 项单元测试通过。
+
+## 2026-12-25 · v1.7.1（开发中）
+
+- **默认预算**。Python、CLI、调度器和批量搜索统一使用 `max_num_batched_tokens=16384`，每副本每轮由 Prefill 和 Decode 共用。保持显式覆盖和 Python 的 None 取消上限语义。更新[分块文档](docs/chunked.md)与[连续调度文档](docs/continuous.md)。
+- **并发复算**。为避免分块后请求异步完成导致补位时间错误，增加可选 `closed_loop=True` 和 `--closed-loop`。更新[并发脚本](examples/qwen3.8-27b/concurrency_8192.py)、[结果表](examples/qwen3.8-27b/b200-concurrency-8192.csv)及[部署案例](docs/search.md)。重放 1 至 10 并发共 550 个请求，9 并发理论输出 976.34 tok/s，10 并发有 1 条首 Token 超限。
+- **验证**。62 项测试通过。CLI 默认与显式覆盖、MkDocs 严格构建及 git diff --check 均通过。仅本地验证，未发布。
+
+## 2026-12-25 · v1.7.0（开发中）
+
+- **单卡并发容量算例**。补充[闭环与突发到达对照](docs/search.md)、[按并发生成请求的脚本](examples/qwen3.8-27b/concurrency_8192.py)和 [CSV](examples/qwen3.8-27b/b200-concurrency-8192.csv)。BF16、8192 输入、1024 输出、首 Token 2 秒与间隔 30 ms 约束下，单卡 B200 闭环理论上限 9 并发。逐档扫描 1 至 10，完整重放 90 请求，92070 个间隔均达标。突发到达的 1 并发对照组有 9 条请求首 Token 超限。
+
+- **双约束动态分块**。在[调度器](src/ifsim/continuous.py)增加首 Token 截止时间排序、后续输入分块独立估时与队尾分块调整。优先保障驻留 Decode，按轮保护最早到期的入选输入。仅设置 TPOT 或不设置目标时保留旧策略。
+- **通用 Planner**。Python 新增 `target_ttft_ms`，CLI 新增 `--target-ttft-ms`。predict、analyze 报告首 Token 余量、受限时段及双达标率。search 逐请求和逐间隔过滤，保留原有平均值约束。
+- **公式与算例**。新增[双约束推导及命令](docs/dual-slo.md)、[三请求轨迹](examples/qwen3.8-27b/deadlines.json)、[复算脚本](examples/qwen3.8-27b/dual_slo.py)及 [CSV](examples/qwen3.8-27b/b200-dual.csv)。B200 理论案例中，19.5 ms / 8 ms 双目标让 C 分为 189 + 67 行，B 的 TTFT 从 19.78774 ms 降到 19.49855 ms，3 个请求全部达标。
+- **验证**。59 项单元测试通过，含 [8 项双约束测试](tests/test_dual.py)。另核对 60 组随机轨迹的时间、Token 与缓存预算、两类超限数。三个 CLI 入口已验证，12 组搜索候选中 5 组满足双约束。MkDocs 严格构建及 git diff --check 通过。仅本地验证，未发布。
+
+## 2026-12-25 · v1.6.0（开发中）
+
+- **动态分块**。在[连续批次调度器](src/ifsim/continuous.py)加入每轮时间预算、整图候选试算、整数二分和保留状态的 Prefill 暂停。启用目标后优先保护驻留 Decode，未指定目标时保留原策略。
+- **TPOT 约束**。Python 与 CLI 通过 `target_tpot_ms` 和 `--target-tpot-ms` 启用。predict、analyze 提供逐轮选块、超限间隔和达标率。search 排除任一间隔超限的方案，仍支持 `max_tpot_ms` 请求平均值过滤。容量与时间达标分开报告。
+- **推导与扫参**。新增[公式及复现步骤](docs/dynamic.md)、[B200 示例](examples/qwen3.8-27b/dynamic_chunks.py)与 [CSV](examples/qwen3.8-27b/b200-dynamic.csv)。8 ms 目标下 D 分为 294 + 219 行，全程 17 个间隔达标，C 的 TTFT 增至 33.35 ms。第 10 轮的临界值经原静态混合批次独立复算。
+- **验证**。51 项单元测试通过，含 [8 项新增测试](tests/test_dynamic.py)。另对 60 组随机请求轨迹核对时间、Token 守恒、页预算与超限次数。三个 CLI 入口、六种搜索候选、MkDocs 严格构建与 git diff --check 通过。仅本地验证，未发布。
+
+## 2026-12-25 · v1.5.0（开发中）
+
+- **第 7 轮逐算子拆解**。新增[计算推导](docs/round7.md)、[复算脚本](examples/qwen3.8-27b/round7.py)和 [26 条明细](examples/qwen3.8-27b/round7.csv)。解释共享投影、独立注意力与 GDN 状态、两行 LM Head。固定本轮输入时，串行 14.50231 ms，合批 7.84726 ms。逐项核对 Planner 耗时，43 项测试与 MkDocs 严格构建通过。
+
+- **连续批处理图解**。新增[四请求时间线与第 7 轮推导](docs/continuous-b200.png)和[绘图脚本](examples/qwen3.8-27b/draw_continuous.py)。用 Planner 输出校验 Gate + Up 投影耗时及整轮算子求和，核对 MkDocs 构建后的图片引用。
+
+- **Continuous Batching**。新增[按请求重放的调度器](src/ifsim/continuous.py)。支持异长输入输出、动态到达、稳定排队、轮末释放、持续补位和 DP 轮询分配。可选择先到先服务或优先级调度。
+- **抢占与显存**。按请求核算 KV 页、GDN 状态和分块工作区。支持优先级或容量触发的释放与重算，也可预留最终页数并禁止抢占。单请求无法推进时报告不可行。
+- **通用 Planner**。predict、analyze 和 search 接受同一份请求轨迹。合并逐行投影、FFN 和通信，按历史长度分别计算注意力与递归。报告逐轮算子耗时、排队时间、重算量、TTFT、TPOT、输出间隔分位数与吞吐。动态模式暂限 EP=1。
+- **文档与示例**。新增[公式与自动生成的时间线](docs/continuous.md)和 [B200 四请求轨迹](examples/qwen3.8-27b/arrivals.json)。理论算例中 C 的 TTFT 从 33.35 ms 降至 13.09 ms，B 重算 258 行，吞吐从 187.25 降至 185.45 tok/s。
+- **验证**。43 项单元测试通过，含 8 项新增测试。另用固定种子随机生成 50 条轨迹检查 Token 守恒、等待与服务时间。三个 CLI 入口、6 个候选方案、MkDocs 严格构建与 git diff --check 均通过。仅本地验证，未发布。
+
+## 2026-12-25 · v1.4.0（开发中）
+
+- **分块 Prefill**。新增 [schedule.py](src/ifsim/schedule.py)。模型级块长、GDN 内部块长、KV 分页和已命中前缀独立设置。逐轮统计尾块、历史 KV、卷积与递归状态、选行和矩阵权重重读。
+- **混合批次**。同轮的前台输入与已有 Decode 请求合批执行共享投影。支持固定历史长度、剩余步数、提前退出及释放预算。已有请求在 Prefill 期间的服务间隔、前台 TPOT 与合计吞吐分开报告。两组内各自等长，未模拟随机到达队列。
+- **通用 Planner**。接入 GQA、GDN、MLA/DSA、MoE、混合精度与跨机拓扑。增加逐轮报告、分块候选搜索和最长混跑间隔约束，最大批量按 Token 预算分段搜索。
+- **文档和算例**。新增[理论推导与示例](docs/chunked.md)、[B200 分块扫描](examples/qwen3.8-27b/b200_chunks.py)和两份 CSV。单请求 8192 输入分为四轮时，BF16 工作区从 993.5 MiB 降到 248.375 MiB。结果为纯理论估算。
+
+- **验证**。35 项测试通过，包含 [10 项调度测试](tests/test_schedule.py)。严格构建文档并执行手册的 3 条命令和 Python 示例。B200 扫描覆盖 14 组方案、254 轮。单请求与 8 条已有请求混跑，最长间隔限制 20 ms 时，给定候选中 512 Token 的前台 TTFT 最短。
+
+## 2026-12-25 · v1.3.0（开发中）
+
+- **量化与反量化**。新增 [precision.py](src/ifsim/precision.py)。按本地矩阵计算打包、缩放、可选整数零点、尾块和转换工作量。支持带宽下界、片上融合和独立转换。
+- **Planner**。接入 NVFP4、FP8、INT8、INT4 和混合精度覆盖。predict、analyze、search、sensitivity 与 CLI 共用算子图。按阶段核算常驻参数、量化数据及最大临时缓冲。保留旧 dtype 简化口径。
+- **KV 与报告**。支持 8 位缓存的分组缩放和读写转换，报告增加辅助操作吞吐与耗时、活跃权重和缩放流量。转换吞吐默认用标量峰值近似，允许用户设置。
+- **文档与示例**。新增[量化手册](docs/precision.md)。B200 五种精度对比直接使用通用 Planner，重新生成 [1023 步结果](examples/qwen3.8-27b/b200-8192-1024-precision.csv)。融合 INT4 和 NVFP4 平均 TPOT 分别为 1.834961 和 1.990939 ms，与旧带宽下界吻合。
+- **验证范围**。新增[精度回归测试](tests/test_precision.py)，覆盖分组尾部、共享权重、混合分片、MoE、缓存精度和两种执行路径。共 25 项测试通过，MkDocs 严格构建通过，并在项目虚拟环境运行了手册中的 6 条 CLI 示例和 Python 示例。数值为理论估算，未做 GPU 实测或模型质量评估。
+
+## 2026-12-25 · v1.2.0（开发中）
+
+- **权重精度对比**。新增 [B200 五种权重精度 TPOT 复算](examples/qwen3.8-27b/b200_precision.py)，逐步核对 BF16 带宽瓶颈并按投影计入缩放字节。CSV 另列保留 BF16 输出头的情形。
+
+- **B200 单请求 TPOT**。补充 [8192 输入、1024 输出的复算脚本](examples/qwen3.8-27b/b200_decode.py) 和逐步、逐算子 CSV。1023 个间隔的平均值与 exact_decode 结果一致，平均 6.774258 ms/Token。
+
+- **推理流程图**。在混合模型页面加入 [B200 逐算子流程图](docs/b200-flow.svg)，按 CSV 标注 22 种算子单次与累计耗时，分别列出两处残差归一化。运行 `python examples/qwen3.8-27b/draw_flow.py` 可重新生成 SVG。
+
+- **硬件库**。对照 AISim 949b38b8 的 15 份系统配置，加入设备短名、节点和机架互联预设。新增 `--system-topology node|rack`。未引入经验校准，缺失标量峰值的假设见[配置说明](docs/config.md)。
+- **B200 单卡分析**。新增[复算脚本](examples/qwen3.8-27b/b200_report.py)和[逐算子 CSV](examples/qwen3.8-27b/b200-8192-1.csv)。8192 输入、1 输出、BF16 单请求的 22 个非零算子合计 204.8054 ms，已按算子与 Planner 核对。
+
+- **算子库**。增加 RMSNorm、L2Norm、Fused Add RMSNorm、Gated RMSNorm、Activation、SiLUAndMul、SigmoidAndMul、Softmax、RoPE、Fused QK Norm RoPE、Causal Conv1D、GDN Gate、Recurrent Delta Rule 和 Chunk Delta Rule。Work 增加特殊函数次数和常驻状态字节数。
+- **计算口径**。扩展逐元素、归约、查表、带前缀的注意力和 TopK。支持比较 SwiGLU 激活融合前后的流量。旧模型默认沿用 1.1 口径。
+- **组合模块**。新增 GDN、Gated GQA、词表并行 Embedding 和 LM Head。支持指定 Prefill 投影行数和可选 Logits AllGather。
+- **模型与并行**。加入 [Qwen3.8-27B 文本配置](examples/qwen3.8-27b/config.json)。按实际层序规划 PP，按 TP 切分头和词表。分别核算固定状态、分页 KV 和分块工作区，接入已有跨机拓扑、报告和搜索。
+- **命令行**。新增 `--chunk`、`--logits-to-keep`、`--gather-logits`、`--detailed` 和 `--unfused-swiglu`。
+- **文档**。新增 14 个算子页面和[混合模型示例](docs/hybrid.md)。算子页在构建时执行 Python 公式生成 H100 估算表。
+- **验证**。新增[回归测试](tests/test_hybrid.py)。BF16 单请求文本主干共 26,895,998,464 个参数，固定状态 147.75 MiB，KV 增量每位置 64 KiB。核对 Qwen3-8B 与 DeepSeek-V3.2 的既有默认示例。
+- **构建检查**。13 项测试全部通过，覆盖系统预设、B200 算子报告、非均匀 PP、跨机 TP、共享前缀、精度切换和非法分片。MkDocs 严格构建通过，检查了 26 个算子页的 H100 结果并运行了混合模型页面的 Python 示例。
+- **范围**。未计视觉编码、MTP 和采样。特殊函数与比较次数单列，分块计算按理想融合边界估算，尚无 GPU 实测。
+
+## 2026-12-24 · v1.1.0
+
+- 增加参数报告、敏感性分析、扩展效率和最大批量估算。
+- 增加跨机拓扑、缓存分页、投机解码与预填充解码分离等场景。
+- 完善统一公式、性能拐点及部署规划文档。
+
+## 2026-12-24 · v1.0.0
+
+- 建立 12 个基础算子、单卡 Roofline 模型和中文算子手册。
+- 接入解码器计算图、显存预算与带约束的并行部署搜索。
+
+## 本地验证
+
+在仓库根目录安装项目和文档依赖后运行以下命令。
+
+```bash
+python -m pip install -e . -r requirements-docs.txt
+python -m unittest discover -s tests -v
+python -m mkdocs build --strict
+python -m ifsim analyze examples/qwen3.8-27b --prompt 8192 --output 128
+```

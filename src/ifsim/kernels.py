@@ -1,5 +1,21 @@
 """Per-rank work models. Widths are bytes per element."""
 from .core import Work, dimensions, positive
+from .hybrid_kernels import (
+    rmsnorm,
+    l2norm,
+    fused_add_rmsnorm,
+    gated_rmsnorm,
+    activation,
+    silu_and_mul,
+    sigmoid_and_mul,
+    softmax,
+    rope,
+    fused_qk_norm_rope,
+    causal_conv1d,
+    gdn_gate,
+    recurrent_gated_delta_rule,
+    chunk_gated_delta_rule,
+)
 
 
 def gemm(m: int, n: int, k: int, width=2) -> Work:
@@ -35,25 +51,35 @@ def memory_op(read: int, write: int = 0) -> Work:
     return Work(hbm_bytes=read + write)
 
 
-def elementwise(elements: int, inputs=1, outputs=1, width=2) -> Work:
+def elementwise(elements: int, inputs=1, outputs=1, width=2, *, ops=0) -> Work:
     """Streaming read/write bound for equally sized tensors."""
     dimensions(elements=elements, inputs=inputs, outputs=outputs)
     positive(width=width)
-    return Work(hbm_bytes=elements*(inputs+outputs)*width)
+    return Work(elements*ops, elements*(inputs+outputs)*width, scalar=bool(ops))
 
 
-def reduction(rows: int, cols: int, width=2) -> Work:
+def reduction(rows: int, cols: int, width=2, *, kind="sum") -> Work:
     """Sum each row, keeping partial sums on chip."""
     dimensions(rows=rows, cols=cols)
     positive(width=width)
-    return Work(rows*(cols-1), rows*(cols+1)*width, scalar=True)
+    if kind not in ("max", "sum", "sum_squares"):
+        raise ValueError("invalid reduction")
+    n = rows*(cols-1)
+    if kind == "max":
+        return Work(0, rows*(cols+1)*width, scalar=True, special=(("compare", n),))
+    return Work(n + (rows*cols if kind == "sum_squares" else 0), rows*(cols+1)*width, scalar=True)
 
 
-def embedding(tokens: int, hidden: int, width=2) -> Work:
+def embedding(tokens: int, hidden: int, width=2, *, unique=None, index_width=0,
+              output_width=0) -> Work:
     """Lookup reads only, following AISim."""
     dimensions(tokens=tokens, hidden=hidden)
     positive(width=width)
-    return Work(hbm_bytes=tokens*hidden*width)
+    rows = tokens if unique is None else unique
+    dimensions(unique=rows)
+    if rows > tokens or min(index_width, output_width) < 0:
+        raise ValueError("invalid embedding traffic")
+    return Work(hbm_bytes=rows*hidden*width + tokens*(index_width+hidden*output_width))
 
 
 def quantization(m: int, k: int, stage="scale_matrix") -> Work:
@@ -66,8 +92,10 @@ def quantization(m: int, k: int, stage="scale_matrix") -> Work:
 
 
 def attention(batch: int, seq: int, heads: int, kv_heads: int, dim: int,
-              phase="prefill", kv_width=2, window=None) -> Work:
-    """Causal attention core, no prefix. Decode seq includes the current token."""
+              phase="prefill", kv_width=2, window=None, *, prefix=0) -> Work:
+    """Prefill seq counts new positions. Decode seq includes the current token."""
+    if type(prefix) is not int or prefix < 0 or (prefix and phase != "prefill"):
+        raise ValueError("prefix requires prefill and nonnegative length")
     dimensions(batch=batch, seq=seq, heads=heads, kv_heads=kv_heads, dim=dim)
     positive(kv_width=kv_width)
     if heads % kv_heads:
@@ -75,9 +103,12 @@ def attention(batch: int, seq: int, heads: int, kv_heads: int, dim: int,
     if window is not None:
         dimensions(window=window)
     if phase == "prefill":
-        span = min(seq, window or seq)
-        pairs = span*(span+1)//2 + (seq-span)*span
-        queries = kv_rows = seq
+        def triangle(n):
+            span = min(n, window or n)
+            return span*(span+1)//2 + (n-span)*span
+        pairs = triangle(prefix+seq)-triangle(prefix)
+        queries = seq
+        kv_rows = seq + (min(prefix, window-1) if window else prefix)
     elif phase == "decode":
         queries = 1
         pairs = min(seq, window or seq)
@@ -89,13 +120,17 @@ def attention(batch: int, seq: int, heads: int, kv_heads: int, dim: int,
     return Work(flops, traffic)
 
 
-def topk(rows: int, cols: int, k: int, width=2, index_width=4) -> Work:
+def topk(rows: int, cols: int, k: int, width=2, index_width=4, *, algorithm="traffic") -> Work:
     """Single input pass and materialized values plus indices, traffic only."""
     dimensions(rows=rows, cols=cols, k=k, index_width=index_width)
     positive(width=width)
     if k > cols:
         raise ValueError("k cannot exceed cols")
-    return Work(hbm_bytes=rows*(cols*width + k*(width+index_width)))
+    if algorithm not in ("traffic", "repeated_max"):
+        raise ValueError("unknown topk algorithm")
+    comparisons = rows*k*(2*cols-k-1)//2
+    return Work(hbm_bytes=rows*(cols*width + k*(width+index_width)),
+                special=(("compare", comparisons),) if algorithm == "repeated_max" else ())
 
 
 def collective(kind: str, size: int, ranks: int) -> Work:

@@ -24,9 +24,13 @@ print(result.us, result.bottleneck)
 
 <!-- estimate -->
 
+## 1.2 可选参数
+
+默认只计权重读取。可选 `unique` 指定去重后的行数 U，`index_width` 和 `output_width` 指定 ID 与输出宽度。此时流量为 UHw + T(index_width + H × output_width)。
+
 ## 适用范围
 
-遵循 AISim 的只读口径。输出写回、重复命中和随机访问效率未计入。
+默认遵循 AISim 的只读口径。可选参数不预测实际缓存命中率或随机访问效率。
 
 ## 源码与依据
 

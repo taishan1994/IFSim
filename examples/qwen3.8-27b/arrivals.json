@@ -1,0 +1,6 @@
+[
+  {"id": "A", "prompt": 1024, "output": 10},
+  {"id": "B", "prompt": 256, "output": 6, "arrival_ms": 2},
+  {"id": "C", "prompt": 64, "output": 2, "arrival_ms": 39, "priority": 2},
+  {"id": "D", "prompt": 513, "output": 3, "arrival_ms": 42}
+]

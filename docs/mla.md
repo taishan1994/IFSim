@@ -1,5 +1,9 @@
 # MLA 潜在注意力
 
+[滑动窗口 MLA 与 DSA 跨查询融合](window-fusion.md)提供稀疏位置示例、计算公式和融合行数搜索方法。
+
+[MLA 与 DSA 分块建模及 B200 对照](latent.md)说明压缩缓存、因果索引、稀疏读取与 Split-KV 归约。下文保留默认 `ideal` 路径的公式。
+
 令 B 为批量，N 为本地头数，r 为 kv_lora_rank，p 为 RoPE 维度，d 为非旋转维度，v 为值维度。每行缓存只保留 r+p 个元素，跨 TP 复制。
 
 ## Prefill
