@@ -19,9 +19,13 @@ class ServingConfig:
     dp_policy: str = "round_robin"
     dp_migration: str = "off"
     copy_overlap: float = 0
+    max_inflight: int = 1
+    contention: str = "none"
 
     def __post_init__(self):
-        dimensions(initial_output=self.initial_output)
+        dimensions(initial_output=self.initial_output, max_inflight=self.max_inflight)
+        if self.contention not in ("none", "hbm", "full"):
+            raise ValueError("contention must be none, hbm or full")
         if self.estimator not in ("oracle", "fixed", "online"):
             raise ValueError("invalid output estimator")
         if self.dp_policy not in ("round_robin", "least_loaded"):

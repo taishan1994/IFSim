@@ -65,6 +65,7 @@ nav:
       - 多 EP 持续批处理与跨卡请求调度: ep-continuous.md
       - 输出长度预测与 KV 跨卡迁移: kv-migration.md
       - 跨 DP 调度与异步复制: dp-migration.md
+      - 并发迁移与资源争用: concurrent-migration.md
   - 复合算子:
       - SwiGLU 与稠密层: swiglu.md
       - MoE 与路由: moe.md

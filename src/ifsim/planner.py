@@ -12,6 +12,7 @@ from .latent import latent_cost
 from .attention import AttentionConfig, attention_cost
 from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from .continuous import simulate
+from .fabric import Fabric
 from .serving import ServingConfig
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from .core import Work, dimensions
@@ -810,6 +811,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 costs[rank] = cost
             critical = max(costs, key=lambda i: costs[i]["ms"])
             result = dict(costs[critical])
+            if serving.contention != "none" and serving.dp_migration != "off":
+                result["rank_traffic"] = [
+                    (w.get("hbm_bytes", 0), w.get("intra_bytes", 0)+w.get("link_bytes", 0),
+                     w.get("inter_bytes", 0)) for w in (costs[i]["work"] for i in range(p.ep))]
             if moe:
                 peak_rank = max(costs, key=lambda i: costs[i]["peak_bytes"])
                 peak = costs[peak_rank]
@@ -840,6 +845,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             width = kv_row_width(m, p)
             entry = attn.page_bytes if attn.paged else 0
             payload = recurrent = tables = 0
+            stage_bytes = []
             peaks = []
             for weights, depth, _, gdn, _ in layout:
                 state = gdn*states.get("linear_attention", 0)
@@ -848,6 +854,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 tables += table
                 recurrent += state
                 payload += valid*stride+state
+                stage_bytes.append((valid*stride+state, pages*table))
                 cache = required*(block*stride+table)+len(resident)*state
                 peaks.append(Memory(weights, cache, 0, reserve*GIB))
             peak = max(peaks, key=lambda x: x.total)
@@ -863,6 +870,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             link_ms = 1000*payload/rate
             hbm_ms = 1000*(2*payload+pages*tables)/base.hbm
             return dict(rows=valid, pages=pages, bytes=payload*p.tp, inter_node=remote,
+                        stage_bytes=stage_bytes, rate_Bps=rate, startup_ms=serving.startup_us/1000,
                         state_bytes=recurrent*p.tp, kv_bytes=(payload-recurrent)*p.tp,
                         destination_pages=required, destination_peak_bytes=peak.total,
                         pinned_pages=ceil(rows(job.planned_context)/block) if preemption == "none" else pages,
@@ -872,7 +880,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         result = simulate(requests, stream_plan, m, evaluate, budget=budget, chunk=stream_chunk,
                           policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
                           block=block, target=target_tpot_ms, ttft=target_ttft_ms, closed_loop=closed_loop,
-                          serving=serving, transfer=transfer,
+                          serving=serving, transfer=transfer, fabric=Fabric(p, base, topology),
                           ep_policy=ep_policy, dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)))
         return replace(result, execution=execution)
     # Decode positions are prompt+1 ... prompt+output-1.
@@ -914,7 +922,8 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            max_ttft_ms=None, max_tpot_ms=None, objective="throughput",
            max_mixed_ms=None, chunk_sizes=None, kv_split_sizes=None, dsa_fusion_sizes=None,
            dsa_fusion_modes=None, moe_chunk_counts=None, moe_placements=None, ep_policies=None, ep_sizes=None, migration_policies=None,
-           dp_sizes=None, dp_policies=None, dp_migration_policies=None, copy_overlaps=None, **kwargs):
+           dp_sizes=None, dp_policies=None, dp_migration_policies=None, copy_overlaps=None,
+           inflight_limits=None, contention_modes=None, **kwargs):
     """Use exactly cards devices. Reject any individual deadline miss for enabled targets."""
     dimensions(cards=cards)
     if objective not in ("throughput", "latency"):
@@ -983,7 +992,8 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         policies = list(dict.fromkeys(ep_policies))
     serving_options = [kwargs.get("serving")]
     for field, choices in (("migration", migration_policies), ("dp_policy", dp_policies),
-                           ("dp_migration", dp_migration_policies), ("copy_overlap", copy_overlaps)):
+                           ("dp_migration", dp_migration_policies), ("copy_overlap", copy_overlaps),
+                           ("max_inflight", inflight_limits), ("contention", contention_modes)):
         if choices is None:
             continue
         if not choices or not replay:
@@ -991,10 +1001,10 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         configs_in = [ServingConfig(**x) if isinstance(x, dict) else x or ServingConfig()
                       for x in serving_options]
         serving_options = [replace(x, **{field: v}) for x in configs_in for v in dict.fromkeys(choices)]
-    if copy_overlaps is not None:
+    if any(x is not None for x in (copy_overlaps, inflight_limits, contention_modes)):
         # No DMA means the overlap setting cannot change the schedule.
         serving_options = list(dict.fromkeys(
-            replace(x, copy_overlap=0) if x.dp_migration == "off" else x for x in serving_options))
+            replace(x, copy_overlap=0, max_inflight=1, contention="none") if x.dp_migration == "off" else x for x in serving_options))
     for tp, pp, ep, size, splits, fusion, mode, cfg, ep_policy, serving in product(
             divisors, divisors, ep_candidates, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options):
         dp, remainder = divmod(cards, tp*pp*ep)

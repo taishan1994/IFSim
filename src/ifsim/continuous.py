@@ -318,7 +318,7 @@ def choose_round(ready, slots, budget, chunk, block, window, max_pages, preempti
 
 def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preemption,
              max_pages, block, target=None, ttft=None, closed_loop=False,
-             ep_policy="least_loaded", dynamic=False, serving=ServingConfig(), transfer=None):
+             ep_policy="least_loaded", dynamic=False, serving=ServingConfig(), transfer=None, fabric=None):
     for name, value in (("target_tpot_ms", target), ("target_ttft_ms", ttft)):
         if value is not None and (type(value) not in (int, float) or not isfinite(value) or value <= 0):
             raise ValueError(f"{name} must be finite and positive")
@@ -396,7 +396,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         chosen = [by_id[x.id] for x in lanes]
         waiting = [j for j in ready if j.request.id not in ids]
         end = now+cost["ms"]
-        yield end, proposal
+        end = (yield end, proposal) or end
         victims = {}
         for pos, j in enumerate(waiting, len(chosen)):
             if plan.ep > 1:
@@ -454,7 +454,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     if distributed:
         from .dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,
-                              run_round, evaluate, max_pages, target, ttft, timeline)
+                              run_round, evaluate, max_pages, target, ttft, timeline, fabric)
     else:
         for replica in range(min(plan.dp, len(jobs))):
             arrivals = iter(jobs[replica::plan.dp])
@@ -491,7 +491,8 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     moves = [row["migration"]["event"] for row in timeline if row.get("migration", {}).get("event")]
     if plan.dp > 1 or dp_report is not None:
         if dp_report is None:
-            dp_report = dict(events=[], rejected={}, count=0, bytes=0, copy_ms=0, hidden_ms=0, exposed_ms=0)
+            dp_report = dict(events=[], rejected={}, count=0, bytes=0, copy_ms=0, hidden_ms=0, exposed_ms=0,
+                             copy_wall_ms=0, peak_inflight=0, link_wait_ms=0, hbm_wait_ms=0, compute_stall_ms=0)
         for field, key in (("active_ms", "ms"), ("tokens", "tokens"), ("rounds", None)):
             values = [0]*plan.dp
             for row in timeline:
