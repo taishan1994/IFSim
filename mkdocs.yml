@@ -66,6 +66,7 @@ nav:
       - 输出长度预测与 KV 跨卡迁移: kv-migration.md
       - 跨 DP 调度与异步复制: dp-migration.md
       - 并发迁移与资源争用: concurrent-migration.md
+      - CUDA Graph、Stream 与 DMA 队列: cuda-streams.md
   - 复合算子:
       - SwiGLU 与稠密层: swiglu.md
       - MoE 与路由: moe.md

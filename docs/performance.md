@@ -31,6 +31,6 @@ for phase in (r.prefill_ms, r.decode_ms):
 
 ## 如何解读
 
-这些值描述理想静态批次。排队、采样、分词、网络请求、连续批处理、算子启动和利用率损失均未计入。若 fits 为 false，时间仅供诊断，不能作为可部署性能。
+默认结果描述理想静态批次，不计入排队、采样、分词、网络请求、算子启动和利用率损失。可用[连续批处理](continuous.md)回放动态负载，用 [CUDA Graph 与 Stream](cuda-streams.md)比较逐内核提交、首次捕获及后续回放对 TTFT 和 TPOT 的影响。若 fits 为 false，时间仅供诊断，不能作为可部署性能。
 
 [计算实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py)

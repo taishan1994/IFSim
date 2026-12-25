@@ -2,6 +2,7 @@ from .moe import MoEConfig, expert_routes
 from .latent import latent_cost
 from .attention import AttentionConfig, AttentionCost, attention_cost
 from .execution import ExecutionProfile, Tile, Scenario, PROFILES, gemm_candidates
+from .cuda import CudaConfig
 from .serving import ServingConfig
 from .continuous import Request, ContinuousResult
 from .systems import SYSTEMS, System
@@ -36,7 +37,7 @@ __all__ = [
     "MoEConfig", "expert_routes",
     "latent_cost", "AttentionConfig", "AttentionCost", "attention_cost",
     "ExecutionProfile", "Tile", "Scenario", "PROFILES", "gemm_candidates",
-    "ServingConfig", "Request", "ContinuousResult",
+    "CudaConfig", "ServingConfig", "Request", "ContinuousResult",
     "PRESETS", "Quantization", "quantize", "dequantize", "quantized_linear",
     "SYSTEMS", "System",
     "gated_gqa", "gdn", "lm_head", "vocab_parallel_embedding",

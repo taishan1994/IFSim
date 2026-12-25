@@ -81,6 +81,21 @@ def main():
     parser.add_argument("--dp-policies", nargs="+", choices=("round_robin", "least_loaded"))
     parser.add_argument("--dp-migration", choices=("off", "balance", "cost_aware"))
     parser.add_argument("--dp-migration-policies", nargs="+", choices=("off", "balance", "cost_aware"))
+    parser.add_argument("--graph-scope", choices=("all", "decode"))
+    parser.add_argument("--cuda-graph", action=argparse.BooleanOptionalAction)
+    parser.add_argument("--cuda-graph-modes", nargs="+", choices=("on", "off"))
+    parser.add_argument("--kernel-trace", action="store_true", default=None)
+    parser.add_argument("--arbitration", choices=("round", "kernel"))
+    parser.add_argument("--arbitrations", nargs="+", choices=("round", "kernel"))
+    parser.add_argument("--priority", choices=("fair", "copy_first", "compute_first"))
+    parser.add_argument("--priorities", nargs="+", choices=("fair", "copy_first", "compute_first"))
+    parser.add_argument("--copy-streams", type=int)
+    parser.add_argument("--dma-engines", type=int)
+    parser.add_argument("--copy-stream-counts", nargs="+", type=int)
+    parser.add_argument("--dma-engine-counts", nargs="+", type=int)
+    parser.add_argument("--launch-us", type=float)
+    parser.add_argument("--capture-us", type=float)
+    parser.add_argument("--replay-us", type=float)
     parser.add_argument("--max-inflight", type=int)
     parser.add_argument("--inflight-limits", nargs="+", type=int)
     parser.add_argument("--contention", choices=("none", "hbm", "full"))
@@ -209,6 +224,10 @@ def main():
                    "migration", "dp_policy", "dp_migration", "copy_overlap", "max_inflight", "contention", "startup_us", "cooldown", "min_gain_ms") if getattr(a, k) is not None}
         if serving:
             options["serving"] = serving
+        cuda = {k: getattr(a, k) for k in ("cuda_graph", "graph_scope", "copy_streams", "dma_engines", "kernel_trace",
+                "launch_us", "capture_us", "replay_us", "arbitration", "priority") if getattr(a, k) is not None}
+        if cuda:
+            options["cuda"] = cuda
         if a.ep_policy:
             options["ep_policy"] = a.ep_policy
         if a.requests:
@@ -241,11 +260,15 @@ def main():
                           dsa_fusion_sizes=a.dsa_fusion_sizes, dsa_fusion_modes=a.dsa_fusion_modes,
                           moe_chunk_counts=a.moe_chunk_counts, moe_placements=a.moe_placements, ep_policies=a.ep_policies, ep_sizes=a.ep_sizes, migration_policies=a.migration_policies,
                           dp_sizes=a.dp_sizes, dp_policies=a.dp_policies, dp_migration_policies=a.dp_migration_policies, copy_overlaps=a.copy_overlaps,
+                          cuda_graph_modes=[v == "on" for v in a.cuda_graph_modes] if a.cuda_graph_modes else None,
+                          copy_stream_counts=a.copy_stream_counts, dma_engine_counts=a.dma_engine_counts,
+                          arbitrations=a.arbitrations, priorities=a.priorities,
                           inflight_limits=a.inflight_limits, contention_modes=a.contention_modes,
                           objective=a.objective or "throughput", **options)[:a.limit or 5]
         else:
             if any(x is not None for x in (a.cards, a.batches, a.max_ttft_ms,
-                                           a.max_tpot_ms, a.objective, a.limit, a.chunk_sizes, a.kv_split_sizes, a.dsa_fusion_sizes, a.dsa_fusion_modes, a.moe_chunk_counts, a.moe_placements, a.ep_policies, a.ep_sizes, a.migration_policies, a.dp_sizes, a.dp_policies, a.dp_migration_policies, a.copy_overlaps, a.inflight_limits, a.contention_modes, a.max_mixed_ms)):
+                                           a.max_tpot_ms, a.objective, a.limit, a.chunk_sizes, a.kv_split_sizes, a.dsa_fusion_sizes, a.dsa_fusion_modes, a.moe_chunk_counts, a.moe_placements, a.ep_policies, a.ep_sizes, a.migration_policies, a.dp_sizes, a.dp_policies, a.dp_migration_policies, a.copy_overlaps, a.inflight_limits, a.contention_modes, a.cuda_graph_modes,
+                                           a.copy_stream_counts, a.dma_engine_counts, a.arbitrations, a.priorities, a.max_mixed_ms)):
                 parser.error("use search for card budgets, constraints and ranking")
             plan = Plan(*(1 if x is None else x for x in fixed))
             if a.command == "analyze":
@@ -259,7 +282,7 @@ def main():
         parser.error(str(exc))
     if a.requests:
         print(json.dumps([asdict(r) for r in rows], indent=2))
-    elif a.json or a.kernel_details:
+    elif a.json or a.kernel_details or a.kernel_trace or a.cuda_graph_modes:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,
                                requests=r.plan.requests, cards=r.plan.cards) for r in rows],
                          indent=2))

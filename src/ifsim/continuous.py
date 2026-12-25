@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from math import ceil, isfinite
 from statistics import fmean
 
+from .cuda import commands, price_round, record
 from .serving import ServingConfig, rebalance
 from .config import Plan
 from .ep_schedule import assign, joint_round
@@ -318,7 +319,7 @@ def choose_round(ready, slots, budget, chunk, block, window, max_pages, preempti
 
 def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preemption,
              max_pages, block, target=None, ttft=None, closed_loop=False,
-             ep_policy="least_loaded", dynamic=False, serving=ServingConfig(), transfer=None, fabric=None):
+             ep_policy="least_loaded", dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None):
     for name, value in (("target_tpot_ms", target), ("target_ttft_ms", ttft)):
         if value is not None and (type(value) not in (int, float) or not isfinite(value) or value <= 0):
             raise ValueError(f"{name} must be finite and positive")
@@ -358,15 +359,21 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
 
     distributed = serving.dp_policy != "round_robin" or serving.dp_migration != "off"
     dp_report = None
+    graph_cache = [set() for _ in range(plan.dp)]
 
     def run_round(replica, pending, history, step, now, caches, evaluate, allow_ep=True):
+        if cuda:
+            raw = evaluate
+            def evaluate(parts, step):
+                result = raw(parts, step)
+                return price_round(cuda, result, parts, graph_cache[replica]) if result else None
         for job in pending:
             job.prediction = serving.forecast(job, history, model.context)
             if not job.initial_prediction:
                 job.initial_prediction = job.prediction
         ready = sorted(pending, key=rank)
         service_start = now
-        if dynamic:
+        if dynamic or cuda:
             caches = [{} for _ in range(plan.ep)]
         if plan.ep == 1:
             def single(ls, pages, held):
@@ -397,6 +404,16 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         waiting = [j for j in ready if j.request.id not in ids]
         end = now+cost["ms"]
         end = (yield end, proposal) or end
+        if cuda:
+            key = cost.pop("_graph_key")
+            if key is not None:
+                graph_cache[replica].add(key)
+            if cuda.kernel_trace and not distributed:
+                tick = now
+                for stage, layer, stream, op in commands(cost, cuda):
+                    record(cost, cuda, stage, layer, stream, op, tick, tick+op.ms, 0)
+                    tick += op.ms
+            cost.pop("_program")
         victims = {}
         for pos, j in enumerate(waiting, len(chosen)):
             if plan.ep > 1:
@@ -454,7 +471,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     if distributed:
         from .dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,
-                              run_round, evaluate, max_pages, target, ttft, timeline, fabric)
+                              run_round, evaluate, max_pages, target, ttft, timeline, fabric, cuda)
     else:
         for replica in range(min(plan.dp, len(jobs))):
             arrivals = iter(jobs[replica::plan.dp])
@@ -489,10 +506,16 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     metrics["forecast"] = dict(estimator=serving.estimator, mae=fmean(map(abs, errors)),
                                bias=fmean(errors), underpredicted=sum(e < 0 for e in errors))
     moves = [row["migration"]["event"] for row in timeline if row.get("migration", {}).get("event")]
+    if cuda:
+        metrics["cuda"] = dict(kernels=sum(row["cuda"]["kernels"] for row in timeline),
+                               captures=sum(row["cuda"]["captured"] for row in timeline),
+                               overhead_ms=sum(row["cuda"]["overhead_ms"] for row in timeline),
+                               replays=sum(row["cuda"]["mode"] == "graph" for row in timeline))
     if plan.dp > 1 or dp_report is not None:
         if dp_report is None:
             dp_report = dict(events=[], rejected={}, count=0, bytes=0, copy_ms=0, hidden_ms=0, exposed_ms=0,
-                             copy_wall_ms=0, peak_inflight=0, link_wait_ms=0, hbm_wait_ms=0, compute_stall_ms=0)
+                             copy_wall_ms=0, peak_inflight=0, link_wait_ms=0, hbm_wait_ms=0, compute_stall_ms=0,
+                             dma_wall_ms=0, peak_dma=0, stream_wait_ms=0, engine_wait_ms=0)
         for field, key in (("active_ms", "ms"), ("tokens", "tokens"), ("rounds", None)):
             values = [0]*plan.dp
             for row in timeline:

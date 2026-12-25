@@ -2,12 +2,13 @@
 from collections import Counter
 from dataclasses import replace
 
-from .fabric import EPS, Flight, RoundTask, advance
+from .cuda import CopyQueues
+from .fabric import EPS, KernelRound, Flight, RoundTask, advance
 from .schedule import Incompatible
 
 
 def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evaluate,
-              max_pages, target, ttft, timeline, fabric):
+              max_pages, target, ttft, timeline, fabric, cuda):
     replicas = range(plan.dp)
     queues = [[] for _ in replicas]
     histories = [[] for _ in replicas]
@@ -16,6 +17,8 @@ def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evalua
     events, assignments = [], []
     rejected = Counter()
     flights = []
+    dma = CopyQueues(cuda)
+    dma_wall = 0.
     peak_inflight = 0
     copy_wall = 0.
     next_job = 0
@@ -102,7 +105,12 @@ def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evalua
                     event.update(source_dp=a, destination_dp=b, source=j.source, destination=k)
                     compute = [fabric.compute(a, src_cost, cfg.contention),
                                fabric.compute(b, dst_cost if queues[b] else None, cfg.contention)]
-                    estimate, delay, serial = fabric.forecast(event, flights, compute, cfg.copy_overlap)
+                    wait, concurrent = dma.forecast(event, flights)
+                    estimate, delay, serial = fabric.forecast(event, concurrent, compute, cfg.copy_overlap)
+                    event["estimated_queue_ms"] = wait
+                    estimate += wait
+                    if cfg.copy_overlap < 1:
+                        serial += wait
                     event.update(estimated_copy_ms=estimate, estimated_source_stall_ms=delay)
                     # Conservative SLO gate. Actual intervals are measured by replay.
                     if any(now+estimate+(d1 if x is j or x.replica == b else s1) >
@@ -133,7 +141,8 @@ def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evalua
     while next_job < len(jobs) or running or flights or any(queues):
         for r, task in list(running.items()):
             if task.remaining <= EPS:
-                task.finish(now)
+                if task.finish(now) is False:
+                    continue
                 steps[r] += 1
                 del running[r]
         for flight in list(flights):
@@ -181,10 +190,12 @@ def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evalua
             queues[job.replica].remove(job)
             if job.waiting_since is None:
                 job.waiting_since = now
+            dma.enqueue(event)
             flights.append(Flight(fabric, event, job, cfg.copy_overlap))
             events.append(event)
             peak_inflight = max(peak_inflight, len(flights))
 
+        ready = dma.issue(flights, now)
         for r in replicas:
             if r in running or not queues[r]:
                 continue
@@ -211,7 +222,10 @@ def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evalua
                 if len(active) == 1:
                     cost.update(copy_request=active[0].event["request"], pinned_rank=next(iter(pinned)))
             mode = cfg.contention if cfg.dp_migration != "off" else "none"
-            running[r] = RoundTask(iterator, cost, cost["ms"], fabric.compute(r, cost, mode))
+            if cuda and cuda.arbitration == "kernel":
+                running[r] = KernelRound(iterator, cost, fabric, r, mode, cuda, now)
+            else:
+                running[r] = RoundTask(iterator, cost, cost["ms"], fabric.compute(r, cost, mode))
 
         arrival = float("inf")
         if next_job < len(jobs) and jobs[next_job].request.arrival_ms > now:
@@ -220,7 +234,12 @@ def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evalua
             if any(queues) or next_job < len(jobs):
                 raise Incompatible("DP replay cannot advance")
             break
-        end = advance(now, flights, running, arrival)
+        end = advance(now, ready, running, arrival, cuda.priority if cuda else "fair")
+        for f in flights:
+            if f.wait:
+                f.event[f.wait] += end-now
+        if ready:
+            dma_wall += end-now
         if flights:
             copy_wall += end-now
         now = end
@@ -228,14 +247,14 @@ def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evalua
     # Wall-clock overlap counts an endpoint round even when its progress slows.
     rows = sorted(timeline, key=lambda row: row["start_ms"])
     for e in events:
-        cursor = e["start_ms"]
+        cursor = e["dma_start_ms"]
         hidden = 0
         for row in rows:
             if row["start_ms"] >= e["end_ms"]:
                 break
             if row["replica"] not in (e["source_dp"], e["destination_dp"]):
                 continue
-            start = max(cursor, row.get("service_start_ms", row["start_ms"]))
+            start = max(cursor, e["dma_start_ms"], row.get("service_start_ms", row["start_ms"]))
             end = min(row["end_ms"], e["end_ms"])
             if end > start:
                 hidden += end-start
@@ -243,6 +262,9 @@ def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evalua
         e["hidden_ms"] = min(hidden, e["ms"])
         e["exposed_ms"] = e["ms"]-e["hidden_ms"]
     return dict(peak_inflight=peak_inflight, copy_wall_ms=copy_wall,
+                peak_dma=dma.peak, dma_wall_ms=dma_wall,
+                stream_wait_ms=sum(e["stream_wait_ms"] for e in events),
+                engine_wait_ms=sum(e["engine_wait_ms"] for e in events),
                 link_wait_ms=sum(e["link_wait_ms"] for e in events),
                 hbm_wait_ms=sum(e["hbm_wait_ms"] for e in events),
                 compute_stall_ms=sum(row.get("contention_ms", 0) for row in rows),

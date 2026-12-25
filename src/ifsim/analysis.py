@@ -4,6 +4,7 @@ from dataclasses import asdict, replace
 
 from .blocks import layer, kv_heads, layer_groups
 from .execution import ExecutionProfile, Scenario, resolve_execution
+from .cuda import CudaConfig
 from .serving import ServingConfig
 from .continuous import ContinuousResult
 from .config import Plan, WIDTH, DEVICES
@@ -106,12 +107,15 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
             report[phase+"_top_ms"] = sorted(times.items(), key=lambda item: -item[1])[:5]
             local = work["local_ms"]
             hidden = work.get("moe_hidden_ms", 0)
-            comm = max(0, sum(times.values())-local)+hidden
+            submit = times.get("cuda_submit", 0)
+            comm = max(0, sum(times.values())-local-submit)+hidden
             if options.get("moe") is not None:
                 report[phase+"_moe"] = {k: v for k, v in work.items() if k.startswith("moe_")}
             report[phase+"_scenario_ms"] = dict(
-                local=local, communication=comm, full_overlap=max(local, comm),
-                serialized=local+comm, partial=overlap([local, comm], overlap_fraction))
+                local=local, communication=comm, full_overlap=submit+max(local, comm),
+                serialized=submit+local+comm, partial=submit+overlap([local, comm], overlap_fraction))
+            if submit:
+                report[phase+"_scenario_ms"]["cuda_submit"] = submit
             if options.get("moe") is not None:
                 report[phase+"_scenario_ms"].update(moe_hidden=hidden, scheduled=sum(times.values()))
     if not m.latent and result.decode_work and result.background_tokens <= sum(
@@ -164,6 +168,11 @@ def sensitivity(model, plan, axis, values, **options):
                 opts["device"] = replace(device, **{axis: value})
             else:
                 opts["execution_profile"] = replace(opts["execution_profile"], **{axis: value})
+        elif axis in CudaConfig.__dataclass_fields__:
+            cfg = opts.get("cuda") or CudaConfig()
+            if isinstance(cfg, dict):
+                cfg = CudaConfig(**cfg)
+            opts["cuda"] = replace(cfg, **{axis: value})
         elif axis in ServingConfig.__dataclass_fields__:
             config = opts.get("serving") or ServingConfig()
             if isinstance(config, dict):

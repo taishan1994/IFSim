@@ -2,14 +2,16 @@
 from collections import Counter
 from dataclasses import dataclass
 
+from .cuda import commands, record
+
 EPS = 1e-12
 
 
-def rates(demands):
+def rates(demands, available=None):
     """Max-min fair fractions of isolated service rates, with unit resource caps."""
     speed = [0.0]*len(demands)
     active = set(range(len(speed)))
-    residual = {}
+    residual = dict(available or {})
     while active:
         slope = Counter()
         for i in active:
@@ -23,6 +25,21 @@ def rates(demands):
         active = {i for i in active if speed[i] < 1-EPS and
                   not any(v and residual[k] < EPS for k, v in demands[i].items())}
     return speed
+
+
+def arbitrate(demands, copies, priority):
+    if priority == "fair" or not copies:
+        return rates(demands)
+    first, second = demands[:copies], demands[copies:]
+    if priority == "compute_first":
+        first, second = second, first
+    speed = rates(first)
+    residual = {}
+    for v, use in zip(speed, first):
+        for key, amount in use.items():
+            residual[key] = max(0, residual.get(key, 1)-v*amount)
+    rest = rates(second, residual)
+    return rest+speed if priority == "compute_first" else speed+rest
 
 
 class Fabric:
@@ -88,6 +105,24 @@ class Fabric:
                 elapsed += active
         return elapsed, source_delay, serial_time
 
+    def kernel(self, r, rank, stage, op, mode):
+        if mode == "none" or stage < 0:
+            return {}
+        gpu = self.group(r, rank, stage)
+        demand = {}
+        if op.hbm:
+            demand[f"hbm/{gpu}"] = min(1, 1000*op.hbm/(self.hw.hbm*op.ms))
+        if mode == "full":
+            for remote, volume in ((False, op.local), (True, op.remote)):
+                if not volume:
+                    continue
+                bw = self.topology.network_rate(self.p) if remote else self.hw.link
+                load = min(1, 1000*volume/(bw*op.ms))
+                for direction in ("tx", "rx"):
+                    for k, value in self.port(gpu, remote, direction).items():
+                        demand[k] = value*load
+        return demand
+
     def compute(self, r, cost, mode):
         if mode == "none" or not cost:
             return {}
@@ -130,6 +165,35 @@ class RoundTask:
         raise RuntimeError("round yielded twice")
 
 
+class KernelRound(RoundTask):
+    """Issue the next dependent command after the current stream event."""
+    def __init__(self, iterator, cost, fabric, replica, mode, cfg, now):
+        super().__init__(iterator, cost, 0, {})
+        self.fabric, self.replica, self.mode, self.cfg = fabric, replica, mode, cfg
+        self.program = commands(cost, cfg)
+        self.current = None
+        self.issue(now)
+
+    def issue(self, now):
+        self.current = next(self.program, None)
+        if self.current is None:
+            return False
+        stage, layer, stream, op = self.current
+        rank = self.cost.get("ep", {}).get("critical_source", 0)
+        self.demand = self.fabric.kernel(self.replica, rank, stage, op, self.mode)
+        self.remaining = op.ms
+        self.started, self.prior_stall = now, self.stall
+        return True
+
+    def finish(self, now):
+        if self.current:
+            record(self.cost, self.cfg, *self.current, self.started, now, self.stall-self.prior_stall)
+            if self.issue(now):
+                return False
+        super().finish(now)
+        return True
+
+
 class Flight:
     def __init__(self, fabric, event, job, overlap):
         self.event, self.job = event, job
@@ -160,11 +224,12 @@ class Flight:
                 self.remaining = self.phases[0][1]
             else:
                 e = self.event
-                e.update(end_ms=now+dt, ms=e["isolated_ms"]+e["link_wait_ms"]+e["hbm_wait_ms"],
+                e.update(end_ms=now+dt, ms=e["isolated_ms"]+e["link_wait_ms"]+e["hbm_wait_ms"]
+                         +e["stream_wait_ms"]+e["engine_wait_ms"],
                          link_gbs=e["bytes"]/(e["link_ms"]+e["link_wait_ms"])/1e6)
 
 
-def advance(now, flights, running, arrival):
+def advance(now, flights, running, arrival, priority="fair"):
     """Advance exactly to the next arrival, phase, unblock or compute completion."""
     copies = [f.phases[0][2] for f in flights]
     used = set().union(*copies)
@@ -172,14 +237,17 @@ def advance(now, flights, running, arrival):
     # Existing Planner already accounts for contention within compute. Add
     # only resources currently requested by DMA, avoiding a second charge.
     demands = copies+[{k: v for k, v in t.demand.items() if k in used} for t in tasks]
-    speed = rates(demands) if flights else [1.]*len(tasks)
+    speed = arbitrate(demands, len(copies), priority) if flights else [1.]*len(tasks)
     dt = arrival-now
     for f, v in zip(flights, speed):
+        if not v:
+            continue
         dt = min(dt, f.remaining/v)
         if f.blocked:
             dt = min(dt, f.blocked/v)
     for t, v in zip(tasks, speed[len(copies):]):
-        dt = min(dt, t.remaining/v)
+        if v:
+            dt = min(dt, t.remaining/v)
     if not 0 < dt < float("inf") or now+dt == now:
         raise ValueError("DP replay cannot advance its clock")
     for f, v in zip(flights, speed):
