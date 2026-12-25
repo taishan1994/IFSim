@@ -1,38 +1,8 @@
 # IFSim 推理性能分析
 
-[跨 DP 调度、KV 迁移与异步复制](dp-migration.md)用两张 B200 上的 Qwen3.8-27B 复算状态传输、重叠时间和吞吐。
-
-[输出长度预测与 KV 跨卡迁移](kv-migration.md)介绍在线分位数、迁移成本和 Planner 策略搜索，并给出 8 张 B200 上的两组理论算例。
-
-[多 EP 持续批处理与跨卡调度](ep-continuous.md)提供动态请求、热点变化、逐轮路由与 B200 调度对照。
-
-[MoE 专家负载、Grouped GEMM 与 EP 流水线](moe-pipeline.md)说明专家权重、分发缓冲、最慢卡耗时及可隐藏通信的计算方法。
-
-[DSA 排序、随机访存与融合开销](dsa-costs.md)对比位置排序、离散 KV 读取和流式或预生成掩码的成本。
-
-[滑动窗口 MLA 与 DSA 跨查询融合](window-fusion.md)提供稀疏位置示例、计算公式和融合行数搜索方法。
-
-[MLA 与 DSA 分块建模及 B200 对照](latent.md)说明压缩缓存、因果索引、稀疏读取与 Split-KV 归约。
-
-[FlashAttention、PagedAttention 与 Split-KV 理论分析](attention-backends.md)涵盖分块、页表、分区归约和 B200 整模型对比。
-
-**1.8 新增** · [硬件感知 Roofline、Tile、Wave 与多级访存](execution.md)
-
-**1.7 新增** · [TTFT 与 TPOT 双约束调度及三请求案例](dual-slo.md)
-
-**1.6 新增** · [动态分块、TPOT 约束与 B200 扫参](dynamic.md)
-
-**1.5 新增** · [Continuous Batching、排队、抢占与逐轮时间线](continuous.md)
-
-**1.4 新增** · [模型级 Chunked Prefill、混合批次与分块搜索](chunked.md)
-
-**1.3 新增** · [量化、反量化与混合精度](precision.md) · NVFP4、逐层覆盖、KV 分组与 B200 对比
-
 用 Python 估算大模型推理中每个算子的计算量、显存流量和通信时间。只需模型形状和硬件规格，无需 GPU 或实测数据库。
 
 [生成理论报告](analysis.md){ .md-button .md-button--primary } [搜索部署方案](search.md){ .md-button }
-
-**1.1 新增** · [多层 Roofline 与性能拐点](resources.md) · [跨机拓扑与扩展效率](distributed.md) · [专家覆盖、KV 分页和生成优化](scenarios.md)
 
 从 [统一公式](unified.md) 了解单个算子、单卡模型、单机多卡和多机多卡如何使用同一套时间模型。
 
@@ -57,7 +27,7 @@ python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --batches 1 
 
 ## 从算子开始
 
-[1.2 混合模型实战](hybrid.md) 包含 GDN、Gated GQA、词表并行和分阶段显存估算。
+[混合模型实战](hybrid.md) 包含 GDN、Gated GQA、词表并行和分阶段显存估算。
 
 同一组 BF16 权重分别处理 1、128 和 512 个 Token。
 

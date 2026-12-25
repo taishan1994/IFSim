@@ -9,7 +9,6 @@ theme:
   icon:
     logo: material/chart-bell-curve-cumulative
   features:
-    - navigation.sections
     - navigation.footer
     - navigation.top
     - content.code.copy
@@ -54,21 +53,22 @@ nav:
       - 模型、硬件与精度: config.md
       - 量化、反量化与混合精度: precision.md
       - 显存预算: memory.md
+      - TP / PP / DP / EP: parallel.md
+      - TTFT、TPOT 与吞吐: performance.md
+      - 方案搜索与实战: search.md
+  - 请求调度:
       - 分块 Prefill 与混合批次: chunked.md
       - Continuous Batching 与抢占: continuous.md
       - 第 7 轮混合批次逐算子拆解: round7.md
       - 动态分块与 TPOT 约束: dynamic.md
       - TTFT 与 TPOT 双约束: dual-slo.md
-      - TP / PP / DP / EP: parallel.md
-      - TTFT、TPOT 与吞吐: performance.md
-      - 方案搜索与实战: search.md
+      - 多 EP 持续批处理与跨卡请求调度: ep-continuous.md
+      - 输出长度预测与 KV 跨卡迁移: kv-migration.md
+      - 跨 DP 调度与异步复制: dp-migration.md
   - 复合算子:
       - SwiGLU 与稠密层: swiglu.md
       - MoE 与路由: moe.md
       - MoE 负载、Grouped GEMM 与 EP 流水线: moe-pipeline.md
-      - 多 EP 持续批处理与跨卡请求调度: ep-continuous.md
-      - 输出长度预测与 KV 跨卡迁移: kv-migration.md
-      - 跨 DP 调度与异步复制: dp-migration.md
       - MLA 潜在注意力: mla.md
       - DSA 稀疏索引: dsa.md
       - MLA 与 DSA 分块建模及 B200 对照: latent.md
@@ -76,29 +76,34 @@ nav:
       - DSA 排序、随机访存与融合开销: dsa-costs.md
       - Qwen 混合模型与词表并行: hybrid.md
   - 算子手册:
-      - 'RMSNorm · 均方根归一化': kernels/rmsnorm.md
-      - 'L2Norm · 向量归一化': kernels/l2norm.md
-      - 'Fused Add RMSNorm · 残差融合': kernels/fused_add_rmsnorm.md
-      - 'Gated RMSNorm · 门控归一化': kernels/gated_rmsnorm.md
-      - 'Activation · 激活函数': kernels/activation.md
-      - 'SiLUAndMul · FFN 门控': kernels/silu_and_mul.md
-      - 'SigmoidAndMul · 输出门控': kernels/sigmoid_and_mul.md
-      - 'Softmax · 稳定归一化': kernels/softmax.md
-      - 'RoPE · 部分旋转': kernels/rope.md
-      - 'Fused QK Norm RoPE · 归一化与旋转': kernels/fused_qk_norm_rope.md
-      - 'Causal Conv1D · 因果逐通道卷积': kernels/causal_conv1d.md
-      - 'GDN Gate · 写入与衰减': kernels/gdn_gate.md
-      - 'Recurrent Delta Rule · 逐步递推': kernels/recurrent_gated_delta_rule.md
-      - 'Chunk Delta Rule · 分块预填充': kernels/chunk_gated_delta_rule.md
-      - 'GEMM · 矩阵乘法': kernels/gemm.md
-      - 'BMM · 批量矩阵乘法': kernels/bmm.md
-      - 'Grouped GEMM · 专家矩阵乘法': kernels/grouped_gemm.md
-      - 'Elementwise · 逐元素操作': kernels/elementwise.md
-      - 'Reduction · 行求和': kernels/reduction.md
-      - 'MemoryOp · 数据搬运': kernels/memory_op.md
-      - 'Embedding · 词向量查表': kernels/embedding.md
-      - 'Quantization · 量化缩放': kernels/quantization.md
-      - 'Attention · 预填充与解码': kernels/attention.md
-      - 'Top‑K · 路由筛选': kernels/topk.md
-      - 'Collective · 集合通信': kernels/collective.md
-      - 'P2P · 点对点传输': kernels/p2p.md
+      - 矩阵与基础运算:
+          - 'GEMM · 矩阵乘法': kernels/gemm.md
+          - 'BMM · 批量矩阵乘法': kernels/bmm.md
+          - 'Grouped GEMM · 专家矩阵乘法': kernels/grouped_gemm.md
+          - 'Elementwise · 逐元素操作': kernels/elementwise.md
+          - 'Reduction · 行求和': kernels/reduction.md
+      - 归一化与激活:
+          - 'RMSNorm · 均方根归一化': kernels/rmsnorm.md
+          - 'L2Norm · 向量归一化': kernels/l2norm.md
+          - 'Fused Add RMSNorm · 残差融合': kernels/fused_add_rmsnorm.md
+          - 'Gated RMSNorm · 门控归一化': kernels/gated_rmsnorm.md
+          - 'Activation · 激活函数': kernels/activation.md
+          - 'SiLUAndMul · FFN 门控': kernels/silu_and_mul.md
+          - 'SigmoidAndMul · 输出门控': kernels/sigmoid_and_mul.md
+      - 注意力与位置编码:
+          - 'Attention · 预填充与解码': kernels/attention.md
+          - 'Softmax · 稳定归一化': kernels/softmax.md
+          - 'RoPE · 部分旋转': kernels/rope.md
+          - 'Fused QK Norm RoPE · 归一化与旋转': kernels/fused_qk_norm_rope.md
+      - 卷积与递归:
+          - 'Causal Conv1D · 因果逐通道卷积': kernels/causal_conv1d.md
+          - 'GDN Gate · 写入与衰减': kernels/gdn_gate.md
+          - 'Recurrent Delta Rule · 逐步递推': kernels/recurrent_gated_delta_rule.md
+          - 'Chunk Delta Rule · 分块预填充': kernels/chunk_gated_delta_rule.md
+      - 访存、量化与通信:
+          - 'MemoryOp · 数据搬运': kernels/memory_op.md
+          - 'Embedding · 词向量查表': kernels/embedding.md
+          - 'Quantization · 量化缩放': kernels/quantization.md
+          - 'Top‑K · 路由筛选': kernels/topk.md
+          - 'Collective · 集合通信': kernels/collective.md
+          - 'P2P · 点对点传输': kernels/p2p.md
