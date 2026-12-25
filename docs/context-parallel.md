@@ -171,8 +171,22 @@ $$
 
 **Qwen3.8-27B 为什么差异更小。** 单卡 cache 包含 576 MiB 全注意力 KV 和 147.75 MiB 固定 GDN 状态。CP=2 只把前者减半。全注意力输出还需 AllGather 还原完整序列，其他层继续重复执行。TP=8 时 GDN 状态缩为约 18.469 MiB，DCP=2 将另外 144 MiB 的 KV 减至 72 MiB。
 
+## 选择 Prefill 算法
+
+```bash
+python -m ifsim search examples/qwen3-8b --device b200 --cards 4 --cp-sizes 4 --batches 1 --prompt 8192 --output 2 --cp-algorithms ring contiguous zigzag ulysses --ring-overlaps 0 0.8 --limit 7
+```
+
+Python 对应固定参数 `cp_algorithm`、`ring_overlap`，搜索参数 `cp_algorithms`、`ring_overlaps`。可从 `execution.context` 区分候选。默认 ring 和零重叠沿用原公式。
+
+- contiguous 按连续区间切分。zigzag 从两端配对，先均分行数，每卡从前端拿较大的一半，从后端拿另一半。每轮历史按位置轮转分配。各卡因果负载为所持查询的可见行数之和，最大值除以均值记作 `cp_pair_imbalance_max`。32 行四卡时连续分片分别为 36、100、164、228 对，Zigzag 均为 132 对。
+- ulysses 先用 AllToAll 将序列分片变为头分片，完成所有位置的本地 Attention 后再反向交换输出。TP 后的 h 和 g 都需整除 P。每卡 BF16 查询缓冲 Q 为 2Bhd × ceil(n/P)，KV 包为 U，两次发送量为 (Q+U)(P−1)/P 与 Q(P−1)/P。PCP 另补齐本地缓存副本。两次交换存在前后依赖，搜索跳过非零 Ring 重叠配置。
+- 环形策略在关键卡上按各步有效位置对占比分摊核时间。每一步隐藏时间为重叠比例乘以当前步计算和下一包传输耗时的较小值，末步为零。比例取 0 到 1，是理论假设。原始、隐藏、暴露时间分别见 `ring_raw_ms`、`ring_hidden_ms`、`ring_exposed_ms`。仅暴露部分进入时延，传输字节不打折。
+
+上例在 0.8 重叠假设下，连续、轮转、Zigzag 的 TTFT 依次为 18.035、16.386、16.385 ms。Ulysses 为 17.442 ms。这里采用关键卡平均算力近似，未模拟逐步跨卡同步偏差。
+
 ## 适用范围
 
 - 支持全局 MHA、GQA 和 Gated GQA。混合 GDN 与 MoE 采用保守路径，保留完整的非注意力计算及状态，按 `cp_output_gather` 计入输出还原。当前没有模拟 GDN 跨块状态传递或 CP 与专家路由融合。
 - MLA、DSA、滑动窗口、嵌套单卡 Split-KV、分片请求的跨 EP 或 DP 迁移暂不组合使用。固定计划给出不兼容原因，搜索跳过该组合。
-- 假设同步环、通信与计算串行、无额外网络启动延迟。未计采样后 Token 广播、链路拥塞或跨流隐藏。实际收益取决于实现、拓扑和负载，不能把表中数值视为实测性能。
+- 默认同步环、通信与计算串行，可显式指定逐步重叠比例、无额外网络启动延迟。未计采样后 Token 广播、链路拥塞或跨流隐藏。实际收益取决于实现、拓扑和负载，不能把表中数值视为实测性能。

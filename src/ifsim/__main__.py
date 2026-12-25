@@ -6,6 +6,7 @@ import json
 from .sparse import FUSION_MODES, LAYOUTS, SORTS
 from .moe import MoEConfig, PLACEMENTS
 from .attention import BACKENDS
+from .context_layout import ALGORITHMS
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from .execution import PROFILES, Scenario
 from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
@@ -151,6 +152,10 @@ def main():
         parser.add_argument("--"+name, type=int)
     for name in ("cp", "pcp", "dcp"):
         parser.add_argument("--"+name+"-sizes", type=int, nargs="+")
+    parser.add_argument("--cp-algorithm", choices=ALGORITHMS)
+    parser.add_argument("--cp-algorithms", choices=ALGORITHMS, nargs="+")
+    parser.add_argument("--ring-overlap", type=float)
+    parser.add_argument("--ring-overlaps", type=float, nargs="+")
     parser.add_argument("--cards", type=int)
     parser.add_argument("--batches", type=int, nargs="+")
     parser.add_argument("--max-ttft-ms", type=float)
@@ -266,6 +271,9 @@ def main():
             if a.system_topology == "node" and system.per_rack and cards > system.per_rack:
                 parser.error("use --system-topology rack for cross-rack plans")
             options["topology"] = system.topology(rack=a.system_topology == "rack")
+        for key in ("cp_algorithm", "ring_overlap"):
+            if getattr(a, key) is not None:
+                options[key] = getattr(a, key)
         fixed = [a.tp, a.pp, a.dp, a.ep, a.batch, a.cp, a.pcp, a.dcp]
         if a.command == "search":
             if any(x is not None for x in fixed) or a.cards is None:
@@ -277,6 +285,7 @@ def main():
                           max_mixed_ms=a.max_mixed_ms, chunk_sizes=a.chunk_sizes, kv_split_sizes=a.kv_split_sizes,
                           dsa_fusion_sizes=a.dsa_fusion_sizes, dsa_fusion_modes=a.dsa_fusion_modes,
                           moe_chunk_counts=a.moe_chunk_counts, moe_placements=a.moe_placements, ep_policies=a.ep_policies, ep_sizes=a.ep_sizes, migration_policies=a.migration_policies,
+                          cp_algorithms=a.cp_algorithms, ring_overlaps=a.ring_overlaps,
                           cp_sizes=a.cp_sizes, pcp_sizes=a.pcp_sizes, dcp_sizes=a.dcp_sizes,
                           dp_sizes=a.dp_sizes, dp_policies=a.dp_policies, dp_migration_policies=a.dp_migration_policies, copy_overlaps=a.copy_overlaps,
                           cuda_graph_modes=[v == "on" for v in a.cuda_graph_modes] if a.cuda_graph_modes else None,
@@ -286,7 +295,7 @@ def main():
                           inflight_limits=a.inflight_limits, contention_modes=a.contention_modes,
                           objective=a.objective or "throughput", **options)[:a.limit or 5]
         else:
-            if any(x is not None for x in (a.cards, a.cp_sizes, a.pcp_sizes, a.dcp_sizes, a.batches, a.max_ttft_ms,
+            if any(x is not None for x in (a.cards, a.cp_algorithms, a.ring_overlaps, a.cp_sizes, a.pcp_sizes, a.dcp_sizes, a.batches, a.max_ttft_ms,
                                            a.max_tpot_ms, a.objective, a.limit, a.chunk_sizes, a.kv_split_sizes, a.dsa_fusion_sizes, a.dsa_fusion_modes, a.moe_chunk_counts, a.moe_placements, a.ep_policies, a.ep_sizes, a.migration_policies, a.dp_sizes, a.dp_policies, a.dp_migration_policies, a.copy_overlaps, a.inflight_limits, a.contention_modes, a.cuda_graph_modes,
                                            a.copy_stream_counts, a.dma_engine_counts, a.arbitrations, a.priorities, a.graph_pools, a.sm_preemption_modes, a.preempt_sm_counts, a.max_mixed_ms)):
                 parser.error("use search for card budgets, constraints and ranking")
@@ -302,7 +311,7 @@ def main():
         parser.error(str(exc))
     if a.requests:
         print(json.dumps([asdict(r) for r in rows], indent=2))
-    elif a.json or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
+    elif a.json or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,
                                requests=r.plan.requests, cards=r.plan.cards) for r in rows],
                          indent=2))

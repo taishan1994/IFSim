@@ -132,7 +132,13 @@ class Topology:
             span = plan.tp*plan.prefill_ranks*plan.ep
             cross = min(count, (plan.pp*span-1)//g)
             return volume*(count-cross), volume*cross
-        if name in ("dispatch", "combine"):
+        if name in ("ulysses_qkv", "ulysses_out", "pcp_cache_gather"):
+            copies = name == "pcp_cache_gather"
+            ranks = plan.pcp if copies else plan.prefill_ranks
+            stride = plan.tp*(plan.cp if copies else 1)
+            local = min(ranks, max(1, g//stride))
+            remote = (ranks-local)/(ranks-1)
+        elif name in ("dispatch", "combine"):
             ranks = plan.ep
             local = min(ranks, max(1, g//(plan.tp*plan.prefill_ranks)))
             remote = (ranks-local)/(ranks-1)

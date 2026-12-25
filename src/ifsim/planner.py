@@ -12,6 +12,7 @@ from .latent import latent_cost
 from .attention import AttentionConfig, attention_cost
 from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from .continuous import simulate
+from .context_layout import ALGORITHMS, hidden_ms
 from .context import context_ops, split_dense, validate_context
 from .cuda import CudaConfig, Program, ordered, signature, submission
 from .fabric import Fabric
@@ -233,6 +234,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             requests=None, serving=None, cuda=None, ep_policy="least_loaded", scheduling_policy="fcfs", preemption="recompute", max_cache_pages=None,
             target_tpot_ms=None, target_ttft_ms=None, performance_model="ideal",
             execution_profile=None, scenario=None, kernel_details=False,
+            cp_algorithm="ring", ring_overlap=0.,
             attention_backend="ideal", attention_q_tile=64, attention_kv_tile=64,
             kv_splits=None, page_entry_bytes=4, attention_saturation_ctas=None,
             dsa_layout="scattered", dsa_fusion=1, dsa_sinks=4, sliding_window=None,
@@ -295,6 +297,13 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("EP request scheduling and dynamic hotspots require requests")
     cp = plan.context_parallel
     validate_context(model, plan, attn, serving)
+    if cp_algorithm not in ALGORITHMS or not 0 <= ring_overlap <= 1:
+        raise ValueError("invalid cp_algorithm or ring_overlap outside [0, 1]")
+    if plan.prefill_ranks == 1 and (cp_algorithm != "ring" or ring_overlap):
+        raise Incompatible("alternate layouts and overlap require CP or PCP")
+    if cp_algorithm == "ulysses":
+        if ring_overlap or (model.heads//plan.tp) % plan.prefill_ranks or kv_heads(model, plan) % plan.prefill_ranks:
+            raise Incompatible("Ulysses requires divisible local Q and KV heads and no ring overlap")
     if kernel_details and not (profile or tiled or moe or cp):
         raise ValueError("kernel_details requires hardware_aware, scenario, grouped MoE or tiled attention")
     execution = (dict(mode=performance_model, profile=asdict(profile), scenario=asdict(factors))
@@ -316,7 +325,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         execution["context"] = dict(cp=plan.cp, pcp=plan.pcp, dcp=plan.dcp,
                                     prefill_ranks=plan.prefill_ranks, kv_ranks=plan.kv_ranks,
                                     shard_dense=split_dense(model, plan), page_span=block*plan.kv_ranks,
-                                    prefill="ring" if plan.prefill_ranks > 1 else "local",
+                                    prefill=cp_algorithm if plan.prefill_ranks > 1 else "local", ring_overlap=ring_overlap,
                                     decode="all_gather_merge" if plan.kv_ranks > 1 else "local")
     if tiled:
         factors = factors or Scenario()
@@ -427,7 +436,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         phase_sm = sm if sm and sm.preempt_phase in ("all", "decode" if decoding else "prefill") else quiet
         policy_sm = phase_sm if sm and sm.preempt_layer is None else quiet
 
-        def add(op, count=1, hardware=None, input_bytes=None, operand_bytes=2, custom=None, info=None):
+        def add(op, count=1, hardware=None, input_bytes=None, operand_bytes=2, custom=None, info=None, exposed=1.):
             hw = hardware or (tensor if op.matrix else base)
             wop = op.work
             work["flops"] += wop.flops*count
@@ -515,15 +524,15 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 work["intra_bytes"] += local
                 work["inter_bytes"] += remote
                 if program and count:
-                    duration = 1000*(local/hw.link+remote/topology.network_rate(p))/count
+                    duration = exposed*1000*(local/hw.link+remote/topology.network_rate(p))/count
                     program.add(op.name, duration, traffic, local/count, remote/count, op.shape)
-                times[op.name+".intra"] += 1000*local/hw.link
-                times[op.name+".inter"] += 1000*remote/topology.network_rate(p)
+                times[op.name+".intra"] += exposed*1000*local/hw.link
+                times[op.name+".inter"] += exposed*1000*remote/topology.network_rate(p)
             else:
                 work["link_bytes"] += count*wop.link_bytes
                 if program and count:
-                    program.add(op.name, us/1000, traffic, wop.link_bytes, shape=op.shape, cta=grid)
-                times[op.name] += count*us/1000
+                    program.add(op.name, exposed*us/1000, traffic, wop.link_bytes, shape=op.shape, cta=grid)
+                times[op.name] += exposed*count*us/1000
 
         def run_attention(op, count):
             if op.span:
@@ -534,9 +543,22 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 b, n, decoding, offset = p.batch, seq, decode, history
             if cp and (not decoding or p.kv_ranks > 1):
                 operations = cost_context(m, p, b, 1 if decoding else n, n-1 if decoding else offset,
-                                          decoding, kv, kv_group_size, attn, block, base, profile, factors)
+                                          decoding, kv, kv_group_size, attn, block, base, profile, factors, cp_algorithm)
                 for name, kernel, stats, estimate in operations:
+                    exposed = 1.
+                    if name == "cp_ring_kv":
+                        _, _, detail, cost = next(x for x in operations if x[0] == "attention")
+                        rate = (topology.network_rate(p) if topology and p.tp*p.prefill_ranks > topology.per_node
+                                else base.link)
+                        raw = 1000*kernel.link_bytes/rate
+                        hidden = hidden_ms(detail["layout"]["step_pairs"], cost["us"]/1000, raw, ring_overlap)
+                        exposed = (raw-hidden)/raw
+                        work["ring_raw_ms"] += count*raw
+                        work["ring_hidden_ms"] += count*hidden
+                        work["ring_exposed_ms"] += count*(raw-hidden)
                     if stats:
+                        if "layout" in stats:
+                            work["cp_pair_imbalance_max"] = max(work["cp_pair_imbalance_max"], stats["layout"]["imbalance"])
                         for field in ("pairs", "padded_pairs", "kv_tiles", "scalar_ops",
                                       "online_updates", "page_lookups", "page_bytes", "kv_load_bytes", "ring_steps"):
                             work["attention_"+field] += count*stats[field]
@@ -545,7 +567,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                                                 stats["workspace_bytes"])
                     if kernel.link_bytes:
                         work[name+"_bytes"] += count*kernel.link_bytes
-                    add(replace(op, name=name, work=kernel), count, custom=estimate, info=stats)
+                    add(replace(op, name=name, work=kernel), count, custom=estimate, info=stats, exposed=exposed)
                 return
             if m.latent:
                 kernels = cost_latent(m, b, 1 if decoding else n, n-1 if decoding else offset,
@@ -838,7 +860,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             submit_static(program, times, ("prefill", segment.query, segment.decode_batch, segment.logits_rows), segment, work)
         pre.update(times)
         for name, value in work.items():
-            if name.endswith(".state_bytes") or name in ("checkpoint_bytes", "attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
+            if name.endswith(".state_bytes") or name in ("cp_pair_imbalance_max", "checkpoint_bytes", "attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
                 pre_work[name] = max(pre_work[name], value)
             else:
                 pre_work[name] += value
@@ -1047,7 +1069,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     dict(step=step, weight=length/len(steps)/(output-1), kernels=selected))
             for totals, values in ((dec, times), (dec_work, work)):
                 for name, value in values.items():
-                    if name in ("checkpoint_bytes", "attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
+                    if name in ("cp_pair_imbalance_max", "checkpoint_bytes", "attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
                         totals[name] = max(totals[name], value)
                     else:
                         totals[name] += value*length/len(steps)/(output-1)
@@ -1109,7 +1131,7 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            dp_sizes=None, dp_policies=None, dp_migration_policies=None, copy_overlaps=None,
            inflight_limits=None, contention_modes=None, cuda_graph_modes=None, copy_stream_counts=None,
            dma_engine_counts=None, arbitrations=None, priorities=None,
-           cp_sizes=None, pcp_sizes=None, dcp_sizes=None,
+           cp_algorithms=None, ring_overlaps=None, cp_sizes=None, pcp_sizes=None, dcp_sizes=None,
            graph_pools=None, sm_preemption_modes=None, preempt_sm_counts=None, **kwargs):
     """Use exactly cards devices. Reject any individual deadline miss for enabled targets."""
     dimensions(cards=cards)
@@ -1218,7 +1240,11 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         for value in choices:
             dimensions(degree=value)
         axes.append(sorted(set(choices)))
-    for tp, pp, ep, cp, pcp, dcp, size, splits, fusion, mode, cfg, ep_policy, serving, cuda in product(
+    for field, choices, default_value in (("cp_algorithm", cp_algorithms, "ring"), ("ring_overlap", ring_overlaps, 0.)):
+        if choices is not None and (not choices or field in kwargs):
+            raise ValueError("provide either fixed or nonempty sweep for "+field)
+        axes.append(list(dict.fromkeys(choices or [kwargs.get(field, default_value)])))
+    for tp, pp, ep, cp, pcp, dcp, algorithm, overlap, size, splits, fusion, mode, cfg, ep_policy, serving, cuda in product(
             divisors, divisors, ep_candidates, *axes, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options, cuda_options):
         dp, remainder = divmod(cards, tp*pp*ep*cp*pcp)
         if dp_sizes is not None and dp not in dp_sizes:
@@ -1227,7 +1253,7 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
             continue
         for b in batches:
             try:
-                r = predict(model, Plan(tp, pp, dp, ep, b, cp, pcp, dcp), **dict(kwargs, prefill_chunk_size=size,
+                r = predict(model, Plan(tp, pp, dp, ep, b, cp, pcp, dcp), **dict(kwargs, cp_algorithm=algorithm, ring_overlap=overlap, prefill_chunk_size=size,
                                                                      kv_splits=splits, dsa_fusion=fusion,
                                                                      dsa_fusion_mode=mode, moe=cfg, serving=serving, cuda=cuda, ep_policy=ep_policy))
             except Incompatible:

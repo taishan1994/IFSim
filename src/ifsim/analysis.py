@@ -106,7 +106,7 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
         if times:
             report[phase+"_top_ms"] = sorted(times.items(), key=lambda item: -item[1])[:5]
             local = work["local_ms"]
-            hidden = work.get("moe_hidden_ms", 0)
+            hidden = work.get("moe_hidden_ms", 0)+work.get("ring_hidden_ms", 0)
             submit = times.get("cuda_submit", 0)
             comm = max(0, sum(times.values())-local-submit)+hidden
             if options.get("moe") is not None:
@@ -114,6 +114,8 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
             report[phase+"_scenario_ms"] = dict(
                 local=local, communication=comm, full_overlap=submit+max(local, comm),
                 serialized=submit+local+comm, partial=submit+overlap([local, comm], overlap_fraction))
+            if work.get("ring_raw_ms"):
+                report[phase+"_scenario_ms"].update(ring_hidden=work["ring_hidden_ms"], scheduled=sum(times.values()))
             if submit:
                 report[phase+"_scenario_ms"]["cuda_submit"] = submit
             if options.get("moe") is not None:
@@ -178,7 +180,7 @@ def sensitivity(model, plan, axis, values, **options):
             if isinstance(config, dict):
                 config = ServingConfig(**config)
             opts["serving"] = replace(config, **{axis: value})
-        elif axis in ("ep_policy", "dsa_sort", "dsa_fusion_mode", "dsa_barrier_ns", "dsa_transaction_bytes",
+        elif axis in ("cp_algorithm", "ring_overlap", "ep_policy", "dsa_sort", "dsa_fusion_mode", "dsa_barrier_ns", "dsa_transaction_bytes",
                       "dsa_gather_latency_ns", "dsa_gather_parallelism", "sliding_window", "dsa_layout", "dsa_fusion", "dsa_sinks",
                       "attention_backend", "attention_q_tile", "attention_kv_tile", "kv_splits",
                       "page_entry_bytes", "attention_saturation_ctas", "performance_model", "prompt", "output", "dtype", "kv_dtype", "routing", "block",
