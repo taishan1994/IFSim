@@ -71,7 +71,7 @@ u_t=\frac{2MKN}{F_{pad}},\quad
 T_{tensor}=\frac{F_{pad}}{P\eta_{tensor}u_w}
 $$
 
-式中已含 Tile 补齐和 Wave 空槽，不能再次乘除 Tile 填充率、Wave 填充率或占用率。该模型未模拟寄存器分配粒度、Warp 发射、跨 SM 集群、Split-K 或持久化内核。驻留较多的内核可能因最后一波留空而被高估。
+式中已含 Tile 补齐和 Wave 空槽，不能再次乘除 Tile 填充率、Wave 填充率或占用率。可选的[CTA 驻留调度](sm-residency.md)计入寄存器分配粒度。未模拟 Warp 发射、跨 SM 集群、Split-K 或持久化内核。驻留较多的内核可能因最后一波留空而被高估。
 
 对多副权重的 grouped GEMM，取 G = ceil(active)，假设总行数 M 在各组间均分，CTA 数改为 G × ceil(M/(Gx)) × ceil(N/y)。权重流量沿用路由模型的 active 期望值。启用[分组 MoE](moe-pipeline.md)后按每个专家的实际整数行数分别向上取整，再合并计算 Wave。
 

@@ -6,6 +6,7 @@ from math import ceil, isfinite
 from .config import DEVICES
 from .core import Work, dimensions
 from .schedule import Incompatible
+from .residency import capacity, schedule_grid
 from .theory import tiling
 
 
@@ -144,7 +145,7 @@ def _cost(work, hw, profile, scenario, flops, hbm, l2, smem, *, scalar_ops=0, pa
 
 
 def gemm_candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
-                    active=1, input_bytes=None, operand_bytes=2, group_rows=None):
+                    active=1, input_bytes=None, operand_bytes=2, group_rows=None, cuda=None, name="gemm"):
     """Enumerate feasible designs. M counts total rows across active weight groups."""
     dimensions(m=m, k=k, n=n)
     if (not isfinite(active) or active <= 0 or not isfinite(operand_bytes)
@@ -168,6 +169,11 @@ def gemm_candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
         if not feasible:
             continue
         resident, shared = feasible
+        if cuda and cuda.schedule_sms:
+            geometry = capacity(profile, tile.threads, tile.registers, shared, cuda)
+            if not geometry:
+                continue
+            resident, shared = geometry["resident"], geometry["shared_per_cta"]
         # Balanced equal groups, last group padded. One CTA per output tile.
         x, y, z = tile.m, tile.n, tile.k
         tm, tn, tk = ceil(m/(groups*x)), ceil(n/y), ceil(k/z)
@@ -188,6 +194,10 @@ def gemm_candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
         # Stage converted operands at MMA precision. Scales bypass the tile buffers.
         smem = 2*operand_bytes*(m*k*tn+k*n*active*tm)
         cost = _cost(work, hw, profile, scenario, padded/grid["wave_fill"], hbm, l2, smem)
+        if cuda and cuda.schedule_sms:
+            detail = schedule_grid(name, grid["blocks"], cost["us"], geometry, profile, cuda, hw.hbm)
+            cost["cta"] = detail
+            cost["us"] += detail["delay_us"]
         results.append(dict(tile=asdict(tile), resident=resident, shared_per_cta=shared,
                             occupancy=resident*tile.threads/profile.threads_per_sm,
                             padded_flops=padded, **grid, **cost))
@@ -195,14 +205,14 @@ def gemm_candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
 
 
 @lru_cache(maxsize=2048)
-def kernel_cost(work, hw, profile, scenario, shape=(), input_bytes=None, operand_bytes=2):
+def kernel_cost(work, hw, profile, scenario, shape=(), input_bytes=None, operand_bytes=2, cuda=None, name="gemm"):
     if not shape:
         return _cost(work, hw, profile, scenario, work.flops, work.hbm_bytes,
                      work.hbm_bytes, 0)
     m, k, n, _, active, *groups = shape
     candidates = gemm_candidates(m, k, n, hw, profile, scenario=scenario, work=work,
                                  active=active, input_bytes=input_bytes, operand_bytes=operand_bytes,
-                                 group_rows=groups[0] if groups else None)
+                                 group_rows=groups[0] if groups else None, cuda=cuda, name=name)
     if not candidates:
         raise Incompatible("no feasible GEMM tile for the execution profile")
     return min(candidates, key=lambda r: (r["us"], r["padded_flops"], r["l2_bytes"]))

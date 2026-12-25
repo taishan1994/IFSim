@@ -67,6 +67,7 @@ nav:
       - 跨 DP 调度与异步复制: dp-migration.md
       - 并发迁移与资源争用: concurrent-migration.md
       - CUDA Graph、Stream 与 DMA 队列: cuda-streams.md
+      - CTA 驻留、SM 抢占与 Graph 显存池: sm-residency.md
   - 复合算子:
       - SwiGLU 与稠密层: swiglu.md
       - MoE 与路由: moe.md

@@ -14,6 +14,8 @@ from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_e
 from .continuous import simulate
 from .cuda import CudaConfig, Program, ordered, signature, submission
 from .fabric import Fabric
+from .graph_pool import GraphPool
+from .residency import attention_grid
 from .serving import ServingConfig
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from .core import Work, dimensions
@@ -32,6 +34,8 @@ class Memory:
     cache: float
     activation: float
     reserve: float
+    graph_pool: float = 0
+    checkpoint: float = 0
 
     @property
     def total(self):
@@ -119,7 +123,7 @@ def kv_row_width(m, p):
 def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch_extra,
            block, prefix, rounds, gdn_count=0, state=0, logits=1, gather=False, last=True, chunk=64, background_length=0,
            lanes=None, reserved_pages=None, paused=0,
-           attention_config=None, attention_workspace=0, moe_workspace=0):
+           attention_config=None, attention_workspace=0, moe_workspace=0, decoding=False):
     # The last sampled token is never fed back through the model.
     rows = seq+max(output-1, 0)
     row = kv_row_width(m, p)
@@ -171,7 +175,7 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
     scratch = 2*t*(2*h+max(qkv, ffn))
     if routed and moe_workspace:
         scratch = max(scratch, 2*t*(2*h+m.experts)+moe_workspace)
-    if m.latent and (lanes or len(rounds) > 1 or rounds[0].history):
+    if not decoding and m.latent and (lanes or len(rounds) > 1 or rounds[0].history):
         def expanded_rows(q, history):
             return q+(min(history, m.window-1) if m.window else history)
         expanded = (sum(expanded_rows(x.query, x.history) for x in lanes if not x.decode) if lanes
@@ -201,7 +205,7 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
         scratch = max(scratch, index_bytes+2*t*(2*h+m.index_heads*m.index_dim))
     if gdn_count:
         # Two FP32 chunk matrices plus transformed K and V for all padded chunks.
-        padded = p.batch*ceil(max(r.query for r in rounds)/chunk)*chunk
+        padded = 0 if decoding else p.batch*ceil(max(r.query for r in rounds)/chunk)*chunk
         if lanes:
             padded = sum(ceil(x.query/chunk)*chunk for x in lanes if not x.decode)
         scratch = max(scratch, 4*padded*(m.value_heads//p.tp)*(2*chunk+m.key_dim+m.value_dim)
@@ -243,7 +247,17 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         if type(sliding_window) is not int or sliding_window < 0:
             raise ValueError("sliding_window must be a nonnegative integer")
         model = replace(model, window=sliding_window)
+    if isinstance(cuda, dict):
+        cuda = CudaConfig(**cuda)
+    if cuda is not None and not isinstance(cuda, CudaConfig):
+        raise ValueError("expected a CudaConfig or dict")
+    sm = cuda if cuda and cuda.schedule_sms else None
+    pooled = cuda and cuda.cuda_graph and cuda.graph_pool != "off"
+    if sm and performance_model == "ideal":
+        performance_model = "hardware_aware"
     profile, factors = resolve_execution(device, performance_model, execution_profile, scenario)
+    if sm and sm.sm_preemption != "off" and sm.preempt_sms > profile.sms:
+        raise Incompatible("preempt_sms exceeds available SMs")
     attn = AttentionConfig(attention_backend, attention_q_tile, attention_kv_tile,
                            kv_splits, page_entry_bytes, attention_saturation_ctas, dsa_layout,
                            dsa_fusion, dsa_sinks, dsa_sort, dsa_transaction_bytes,
@@ -255,10 +269,6 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("dsa_sinks requires sink_recent")
     if not tiled and attention_saturation_ctas is not None:
         raise ValueError("attention_saturation_ctas requires a tiled attention backend")
-    if isinstance(cuda, dict):
-        cuda = CudaConfig(**cuda)
-    if cuda is not None and not isinstance(cuda, CudaConfig):
-        raise ValueError("expected a CudaConfig or dict")
     if cuda and (cuda.copy_streams or cuda.dma_engines) and requests is None:
         raise ValueError("copy streams and DMA queues require requests")
     if isinstance(serving, dict):
@@ -364,15 +374,20 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     kinds = m.layer_types or counts
     # Only split a repeated layer group when a specific layer is overridden.
     indices = {key.partition(".")[0] for key in overrides if "." in key}
+    quiet = replace(sm, sm_preemption="off", cta_schedule=True) if sm else None
+    if sm and sm.preempt_layer is not None:
+        if sm.preempt_layer >= m.layers:
+            raise ValueError("preempt_layer exceeds the model depth")
+        indices.add(str(sm.preempt_layer))
     keys = [(kind, str(i) if str(i) in indices else "") for i, kind in enumerate(kinds)]
     groups = Counter(keys)
     states, storage = {}, {}
     head_key = ("head", "")
 
     @lru_cache(maxsize=128)
-    def price_experts(tokens, gate, down, step):
+    def price_experts(tokens, gate, down, step, policy_sm):
         return grouped_cost(m, p, tokens, moe, device, dtype, dict(gate_up=gate, down=down),
-                            profile, factors, topology, detailed, fused_swiglu, step)
+                            profile, factors, topology, detailed, fused_swiglu, step, policy_sm)
 
     cost_latent = lru_cache(maxsize=512)(latent_cost)
     cost_attention = lru_cache(maxsize=512)(attention_cost)
@@ -386,6 +401,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         t = (p.batch if decode else p.batch*seq)+background
         matrix_names = set()
         selected = []
+        decoding = all(x.decode for x in lanes) if lanes else decode
+        phase_sm = sm if sm and sm.preempt_phase in ("all", "decode" if decoding else "prefill") else quiet
+        policy_sm = phase_sm if sm and sm.preempt_layer is None else quiet
 
         def add(op, count=1, hardware=None, input_bytes=None, operand_bytes=2, custom=None, info=None):
             hw = hardware or (tensor if op.matrix else base)
@@ -394,14 +412,26 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             cost = wop.on(hw)
             us = cost.us
             traffic = wop.hbm_bytes
+            grid = None
             compute_us, memory_us = cost.compute_s*1e6, cost.memory_s*1e6
             if (profile or tiled or moe) and not wop.link_bytes and (
                     wop.flops or wop.hbm_bytes or wop.auxiliary_ops or wop.special):
                 estimate = custom or kernel_cost(wop, hw, profile, factors,
                                                   op.shape if profile and op.matrix else (),
-                                                  input_bytes, operand_bytes)
+                                                  input_bytes, operand_bytes, policy_sm, op.name)
+                if sm and info and info.get("ctas"):
+                    estimate = attention_grid(op.name, estimate, info, profile, policy_sm, hw.hbm)
+                grid = estimate.get("cta")
+                if grid:
+                    work["cta_blocks"] += count*grid["blocks"]
+                    work["cta_waves"] += count*grid["waves"]
+                    work["sm_preemptions"] += count*grid["preemptions"]
+                    work["sm_delay_ms"] += count*grid["delay_us"]/1000
+                    work["checkpoint_traffic"] += count*grid.get("checkpoint_traffic", 0)
+                    work["modeled_hbm_bytes"] += count*grid.get("checkpoint_traffic", 0)
+                    work["checkpoint_bytes"] = max(work["checkpoint_bytes"], grid["checkpoint_bytes"])
                 us = estimate["us"]
-                traffic = estimate["hbm_bytes"]
+                traffic = estimate["hbm_bytes"]+(grid.get("checkpoint_traffic", 0) if grid else 0)
                 resources = estimate["resource_us"]
                 compute_us = max(resources[k] for k in ("tensor", "scalar", "sfu"))
                 memory_us = max(resources.get(k, 0) for k in ("l2", "smem", "hbm", "gather"))
@@ -470,7 +500,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             else:
                 work["link_bytes"] += count*wop.link_bytes
                 if program and count:
-                    program.add(op.name, us/1000, traffic, wop.link_bytes, shape=op.shape)
+                    program.add(op.name, us/1000, traffic, wop.link_bytes, shape=op.shape, cta=grid)
                 times[op.name] += count*us/1000
 
         def run_attention(op, count):
@@ -537,7 +567,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 policies[name] = q
             stages, weights, scratch, workspace = price_experts(
                 sources or t, policies["gate_up"], policies["down"],
-                step if moe.hot_schedule or moe.hot_stride else 0)
+                step if moe.hot_schedule or moe.hot_stride else 0, policy_sm)
             if sources is not None:
                 workspace = stages[0][0]["rank_workspace"][source]
                 scratch = max(stage["rank_scratch"][source] for stage, _ in stages)
@@ -710,6 +740,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         if detailed:
             add(Op("input_norm", rmsnorm(t, m.hidden)))
         for key, count in groups.items():
+            policy_sm = phase_sm if sm and (sm.preempt_layer is None or key[1] == str(sm.preempt_layer)) else quiet
             if program:
                 program.key = key
             if lanes:
@@ -728,6 +759,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 work["state_read_bytes"] += count*sum(
                     op.work.state_bytes for op in ops if op.background or history)
             run(key, ops, count)
+        policy_sm = phase_sm if sm and sm.preempt_layer is None else quiet
         if program:
             program.key = "pipeline"
         add(Op("pipeline", p2p(2*t*m.hidden)), p.pp-1)
@@ -740,16 +772,21 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         return times, work, selected
 
     seen_graphs = set()
+    static_pools = []
 
-    def submit_static(program, times, batch, weight=1):
+    def submit_static(program, times, batch, segment, work, weight=1):
         path = program.expand(keys, p.pp)
         key = signature(path, batch) if cuda.cuda_graph else None
         info = submission(cuda, len(path), key not in seen_graphs, batch[0] == "decode", weight)
         seen_graphs.add(key)
+        if pooled:
+            static_pools.append((key if info["mode"] == "graph" else None, segment, batch[0] == "decode",
+                                 work["attention_workspace_bytes"], work["moe_workspace_bytes"], work["checkpoint_bytes"]))
         times["cuda_submit"] += info["overhead_ms"]
         if cuda.kernel_trace:
             info["program"] = [dict(stage=k, layer=i, op=op.name, isolated_ms=op.ms,
-                                    stream="comm" if op.local or op.remote else "compute")
+                                    stream="comm" if op.local or op.remote else "compute",
+                                    **({"cta": op.cta} if op.cta else {}))
                                for k, i, op in path]
         execution["submissions"].append(dict(**info, batch=batch, weight=weight))
 
@@ -759,10 +796,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         program = Program() if cuda and requests is None else None
         times, work, selected = phase(segment.query, False, segment, program=program)
         if program:
-            submit_static(program, times, ("prefill", segment.query, segment.decode_batch, segment.logits_rows))
+            submit_static(program, times, ("prefill", segment.query, segment.decode_batch, segment.logits_rows), segment, work)
         pre.update(times)
         for name, value in work.items():
-            if name.endswith(".state_bytes") or name in ("attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
+            if name.endswith(".state_bytes") or name in ("checkpoint_bytes", "attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
                 pre_work[name] = max(pre_work[name], value)
             else:
                 pre_work[name] += value
@@ -818,7 +855,15 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                              states.get("linear_attention", 0), logits, gather_logits, last, chunk,
                              decode_history+active_steps, attention_config=attn,
                              attention_workspace=pre_work["attention_workspace_bytes"], moe_workspace=moe_workspace))
+    def checkpoint_at(index, size):
+        if not size or sm.preempt_layer is None:
+            return size
+        start = sum(x[1] for x in layout[:index])
+        return size if start <= sm.preempt_layer < start+layout[index][1] else 0
+
     if requests is not None:
+        pools = ([GraphPool(cuda, p.pp, p.ep, device.gib*GIB) for _ in range(p.dp)] if pooled else None)
+
         def evaluate_rank(rank, lanes, pages, paused, sources, step, stages):
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
@@ -839,12 +884,15 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                             lanes=lanes, reserved_pages=pages, paused=paused, attention_config=attn,
                             attention_workspace=work["attention_workspace_bytes"], moe_workspace=work["moe_workspace_bytes"])
                      for weights, depth, routed, gdn_count, last in layout]
+            if work["checkpoint_bytes"]:
+                local = [replace(x, checkpoint=checkpoint_at(i, work["checkpoint_bytes"])) for i, x in enumerate(local)]
             peak = max(local, key=lambda x: x.total)
             if peak.total > device.gib*GIB:
                 return None
             return dict(ms=sum(times.values()), tokens=t, logits_rows=segment.logits_rows,
                         peak_bytes=peak.total, peak_stage=vars(peak), ops_ms=dict(times),
                         **({"_program": program.expand(keys, p.pp)} if program else {}),
+                        **({"_stage_memory": local} if pooled else {}),
                         **({"kernels": selected} if selected else {}),
                         work={k: v for k, v in work.items() if "." not in k})
 
@@ -862,9 +910,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 costs[rank] = cost
             critical = max(costs, key=lambda i: costs[i]["ms"])
             result = dict(costs[critical])
+            if pooled:
+                result["_stage_memory"] = [x for i in range(p.ep) for x in costs[i]["_stage_memory"]]
             if serving.contention != "none" and serving.dp_migration != "off":
                 result["rank_traffic"] = [
-                    (w.get("hbm_bytes", 0), w.get("intra_bytes", 0)+w.get("link_bytes", 0),
+                    (w.get("hbm_bytes", 0)+w.get("checkpoint_traffic", 0), w.get("intra_bytes", 0)+w.get("link_bytes", 0),
                      w.get("inter_bytes", 0)) for w in (costs[i]["work"] for i in range(p.ep))]
             if moe:
                 peak_rank = max(costs, key=lambda i: costs[i]["peak_bytes"])
@@ -898,6 +948,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             payload = recurrent = tables = 0
             stage_bytes = []
             peaks = []
+            replica = job.replica if replica is None else replica
             for weights, depth, _, gdn, _ in layout:
                 state = gdn*states.get("linear_attention", 0)
                 stride = (depth-gdn)*width*kv
@@ -907,13 +958,13 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 payload += valid*stride+state
                 stage_bytes.append((valid*stride+state, pages*table))
                 cache = required*(block*stride+table)+len(resident)*state
-                peaks.append(Memory(weights, cache, 0, reserve*GIB))
+                pool = pools[replica].reserved[dst*p.pp+len(peaks)] if pooled else 0
+                peaks.append(Memory(weights, cache, 0, reserve*GIB, graph_pool=pool))
             peak = max(peaks, key=lambda x: x.total)
             if peak.total > device.gib*GIB:
                 return None
             # TP is contiguous, followed by EP, PP, then DP. Aligned groups
             # give the same local/remote classification for every PP stage.
-            replica = job.replica if replica is None else replica
             src_gpu = (job.replica*p.pp*p.ep+job.source)*p.tp
             dst_gpu = (replica*p.pp*p.ep+dst)*p.tp
             remote = bool(topology and src_gpu//topology.per_node != dst_gpu//topology.per_node)
@@ -931,7 +982,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         result = simulate(requests, stream_plan, m, evaluate, budget=budget, chunk=stream_chunk,
                           policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
                           block=block, target=target_tpot_ms, ttft=target_ttft_ms, closed_loop=closed_loop,
-                          serving=serving, transfer=transfer, fabric=Fabric(p, base, topology), cuda=cuda,
+                          serving=serving, transfer=transfer, fabric=Fabric(p, base, topology), cuda=cuda, pools=pools,
                           ep_policy=ep_policy, dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)))
         return replace(result, execution=execution)
     # Decode positions are prompt+1 ... prompt+output-1.
@@ -949,13 +1000,15 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             program = Program() if cuda else None
             times, work, selected = phase(prompt+step, True, segment, program=program)
             if program:
-                submit_static(program, times, ("decode", bg), length/len(steps))
+                submit_static(program, times, ("decode", bg),
+                              Round(prompt+step-1, 1, bg, decode_history+len(rounds)+step-1, p.batch+bg),
+                              work, length/len(steps))
             if selected:
                 execution.setdefault("decode_samples", []).append(
                     dict(step=step, weight=length/len(steps)/(output-1), kernels=selected))
             for totals, values in ((dec, times), (dec_work, work)):
                 for name, value in values.items():
-                    if name in ("attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
+                    if name in ("checkpoint_bytes", "attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
                         totals[name] = max(totals[name], value)
                     else:
                         totals[name] += value*length/len(steps)/(output-1)
@@ -966,6 +1019,33 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             replays=round(sum(x["weight"] for x in submissions if x["mode"] == "graph")),
             kernels=round(sum(x["kernels"]*x["weight"] for x in submissions)),
             overhead_ms=sum(x["overhead_ms"]*x["weight"] for x in submissions))
+    if sm:
+        execution["sm_totals"] = {k: pre_work[k]+(output-1)*dec_work[k]
+                                  for k in ("cta_blocks", "cta_waves", "sm_preemptions", "sm_delay_ms", "checkpoint_traffic")}
+        execution["sm_totals"]["checkpoint_bytes"] = max(pre_work["checkpoint_bytes"], dec_work["checkpoint_bytes"])
+    if pooled:
+        pool = GraphPool(cuda, p.pp)
+        peaks = [replace(x, activation=0) for x in stages]
+        for info, (key, seg, decode, att_bytes, expert_bytes, checkpoint) in zip(execution["submissions"], static_pools):
+            local = []
+            for i, (weights, depth, routed, gdn_count, last) in enumerate(layout):
+                # Retain the static planner's full-length KV bound. Only
+                # temporary workspace is owned by a captured graph.
+                mem = memory(m, p, prompt, output, weights, kv, reserve, depth, routed,
+                             metadata[i]["scratch"], block, prefix, [seg], gdn_count,
+                             states.get("linear_attention", 0), logits, gather_logits, last, chunk,
+                             decode_history+active_steps, attention_config=attn,
+                             attention_workspace=att_bytes, moe_workspace=expert_bytes, decoding=decode)
+                local.append(replace(stages[i], activation=mem.activation, checkpoint=checkpoint_at(i, checkpoint)))
+            priced, pending = pool.preview(key, local)
+            pool.commit(pending)
+            info["pool_bytes"] = max(pool.reserved)
+            peaks = [max(a, b, key=lambda x: x.total) for a, b in zip(peaks, priced)]
+        stages = peaks
+        execution["cuda_totals"]["pool_bytes_by_stage"] = pool.reserved
+    elif sm:
+        checkpoint = max(pre_work["checkpoint_bytes"], dec_work["checkpoint_bytes"])
+        stages = [replace(x, checkpoint=checkpoint_at(i, checkpoint)) for i, x in enumerate(stages)]
     ttft, step = sum(pre.values()), sum(dec.values())
     tps = 1000*p.requests*output/(ttft+(output-1)*step)
     mixed = [r["ms"] for r in reports if r["decode_batch"]]
@@ -985,7 +1065,8 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            dsa_fusion_modes=None, moe_chunk_counts=None, moe_placements=None, ep_policies=None, ep_sizes=None, migration_policies=None,
            dp_sizes=None, dp_policies=None, dp_migration_policies=None, copy_overlaps=None,
            inflight_limits=None, contention_modes=None, cuda_graph_modes=None, copy_stream_counts=None,
-           dma_engine_counts=None, arbitrations=None, priorities=None, **kwargs):
+           dma_engine_counts=None, arbitrations=None, priorities=None,
+           graph_pools=None, sm_preemption_modes=None, preempt_sm_counts=None, **kwargs):
     """Use exactly cards devices. Reject any individual deadline miss for enabled targets."""
     dimensions(cards=cards)
     if objective not in ("throughput", "latency"):
@@ -1070,13 +1151,20 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
     cuda_options = [kwargs.get("cuda")]
     for field, choices in (("cuda_graph", cuda_graph_modes), ("copy_streams", copy_stream_counts),
                            ("dma_engines", dma_engine_counts), ("arbitration", arbitrations),
-                           ("priority", priorities)):
+                           ("priority", priorities), ("graph_pool", graph_pools),
+                           ("sm_preemption", sm_preemption_modes), ("preempt_sms", preempt_sm_counts)):
         if choices is None:
             continue
-        if not choices or (not replay and field != "cuda_graph"):
+        if not choices or (not replay and field not in ("cuda_graph", "graph_pool", "sm_preemption", "preempt_sms")):
             raise ValueError(f"invalid {field} sweep")
         base_options = [CudaConfig(**x) if isinstance(x, dict) else x or CudaConfig() for x in cuda_options]
         cuda_options = [replace(x, **{field: v}) for x in base_options for v in dict.fromkeys(choices)]
+    if sm_preemption_modes is not None:
+        cuda_options = [replace(x, cta_schedule=True) for x in cuda_options]
+    if graph_pools is not None:
+        if cuda_graph_modes is None and not kwargs.get("cuda"):
+            cuda_options = [replace(x, cuda_graph=True) for x in cuda_options]
+        cuda_options = list(dict.fromkeys(x if x.cuda_graph else replace(x, graph_pool="off") for x in cuda_options))
     for tp, pp, ep, size, splits, fusion, mode, cfg, ep_policy, serving, cuda in product(
             divisors, divisors, ep_candidates, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options, cuda_options):
         dp, remainder = divmod(cards, tp*pp*ep)

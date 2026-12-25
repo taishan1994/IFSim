@@ -5,9 +5,11 @@
 对每个 PP 阶段独立估算一张卡所需的字节数。任意阶段超过容量，搜索即排除该方案。
 
 ```text
-total = weights + cache + activation + reserve
+total = weights + cache + activation + reserve + graph_pool + checkpoint
 peak = max(total over PP stages)
 ```
+
+开启[图显存池和 SM 抢占](sm-residency.md)后，图内临时区转入 graph_pool，未捕获轮次仍计 activation。checkpoint 只计当前暂停的 CTA 保存状态。两项默认均为零。
 
 ## 常驻权重
 

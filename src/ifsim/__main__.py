@@ -81,6 +81,20 @@ def main():
     parser.add_argument("--dp-policies", nargs="+", choices=("round_robin", "least_loaded"))
     parser.add_argument("--dp-migration", choices=("off", "balance", "cost_aware"))
     parser.add_argument("--dp-migration-policies", nargs="+", choices=("off", "balance", "cost_aware"))
+    parser.add_argument("--cta-schedule", action="store_true", default=None)
+    parser.add_argument("--sm-preemption", choices=("off", "drain", "suspend"))
+    parser.add_argument("--sm-preemption-modes", nargs="+", choices=("off", "drain", "suspend"))
+    parser.add_argument("--preempt-op")
+    parser.add_argument("--preempt-layer", type=int)
+    parser.add_argument("--preempt-phase", choices=("all", "prefill", "decode"))
+    parser.add_argument("--preempt-sm-counts", type=int, nargs="+")
+    parser.add_argument("--graph-pool", choices=("off", "private", "shared"))
+    parser.add_argument("--graph-pools", nargs="+", choices=("off", "private", "shared"))
+    for flag in ("register-unit", "shared-unit", "attention-threads", "attention-registers",
+                 "preempt-sms", "pool-alignment", "graph-extra-bytes"):
+        parser.add_argument("--"+flag, type=int)
+    for flag in ("preempt-at-us", "preempt-duration-us", "switch-us"):
+        parser.add_argument("--"+flag, type=float)
     parser.add_argument("--graph-scope", choices=("all", "decode"))
     parser.add_argument("--cuda-graph", action=argparse.BooleanOptionalAction)
     parser.add_argument("--cuda-graph-modes", nargs="+", choices=("on", "off"))
@@ -225,7 +239,9 @@ def main():
         if serving:
             options["serving"] = serving
         cuda = {k: getattr(a, k) for k in ("cuda_graph", "graph_scope", "copy_streams", "dma_engines", "kernel_trace",
-                "launch_us", "capture_us", "replay_us", "arbitration", "priority") if getattr(a, k) is not None}
+                "cta_schedule", "sm_preemption", "preempt_op", "preempt_layer", "preempt_phase", "preempt_sms", "preempt_at_us", "preempt_duration_us",
+                "switch_us", "register_unit", "shared_unit", "attention_threads", "attention_registers",
+                "graph_pool", "pool_alignment", "graph_extra_bytes", "launch_us", "capture_us", "replay_us", "arbitration", "priority") if getattr(a, k) is not None}
         if cuda:
             options["cuda"] = cuda
         if a.ep_policy:
@@ -261,14 +277,15 @@ def main():
                           moe_chunk_counts=a.moe_chunk_counts, moe_placements=a.moe_placements, ep_policies=a.ep_policies, ep_sizes=a.ep_sizes, migration_policies=a.migration_policies,
                           dp_sizes=a.dp_sizes, dp_policies=a.dp_policies, dp_migration_policies=a.dp_migration_policies, copy_overlaps=a.copy_overlaps,
                           cuda_graph_modes=[v == "on" for v in a.cuda_graph_modes] if a.cuda_graph_modes else None,
-                          copy_stream_counts=a.copy_stream_counts, dma_engine_counts=a.dma_engine_counts,
+                          graph_pools=a.graph_pools, sm_preemption_modes=a.sm_preemption_modes,
+                          preempt_sm_counts=a.preempt_sm_counts, copy_stream_counts=a.copy_stream_counts, dma_engine_counts=a.dma_engine_counts,
                           arbitrations=a.arbitrations, priorities=a.priorities,
                           inflight_limits=a.inflight_limits, contention_modes=a.contention_modes,
                           objective=a.objective or "throughput", **options)[:a.limit or 5]
         else:
             if any(x is not None for x in (a.cards, a.batches, a.max_ttft_ms,
                                            a.max_tpot_ms, a.objective, a.limit, a.chunk_sizes, a.kv_split_sizes, a.dsa_fusion_sizes, a.dsa_fusion_modes, a.moe_chunk_counts, a.moe_placements, a.ep_policies, a.ep_sizes, a.migration_policies, a.dp_sizes, a.dp_policies, a.dp_migration_policies, a.copy_overlaps, a.inflight_limits, a.contention_modes, a.cuda_graph_modes,
-                                           a.copy_stream_counts, a.dma_engine_counts, a.arbitrations, a.priorities, a.max_mixed_ms)):
+                                           a.copy_stream_counts, a.dma_engine_counts, a.arbitrations, a.priorities, a.graph_pools, a.sm_preemption_modes, a.preempt_sm_counts, a.max_mixed_ms)):
                 parser.error("use search for card budgets, constraints and ranking")
             plan = Plan(*(1 if x is None else x for x in fixed))
             if a.command == "analyze":
@@ -282,7 +299,7 @@ def main():
         parser.error(str(exc))
     if a.requests:
         print(json.dumps([asdict(r) for r in rows], indent=2))
-    elif a.json or a.kernel_details or a.kernel_trace or a.cuda_graph_modes:
+    elif a.json or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,
                                requests=r.plan.requests, cards=r.plan.cards) for r in rows],
                          indent=2))

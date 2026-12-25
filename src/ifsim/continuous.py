@@ -319,7 +319,7 @@ def choose_round(ready, slots, budget, chunk, block, window, max_pages, preempti
 
 def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preemption,
              max_pages, block, target=None, ttft=None, closed_loop=False,
-             ep_policy="least_loaded", dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None):
+             ep_policy="least_loaded", dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
     for name, value in (("target_tpot_ms", target), ("target_ttft_ms", ttft)):
         if value is not None and (type(value) not in (int, float) or not isfinite(value) or value <= 0):
             raise ValueError(f"{name} must be finite and positive")
@@ -366,7 +366,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
             raw = evaluate
             def evaluate(parts, step):
                 result = raw(parts, step)
-                return price_round(cuda, result, parts, graph_cache[replica]) if result else None
+                if not result:
+                    return None
+                price_round(cuda, result, parts, graph_cache[replica])
+                return pools[replica].price(result) if pools else result
         for job in pending:
             job.prediction = serving.forecast(job, history, model.context)
             if not job.initial_prediction:
@@ -405,6 +408,8 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         end = now+cost["ms"]
         end = (yield end, proposal) or end
         if cuda:
+            if pools:
+                pools[replica].commit(cost.pop("_pool_pending"))
             key = cost.pop("_graph_key")
             if key is not None:
                 graph_cache[replica].add(key)
@@ -511,6 +516,12 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                                captures=sum(row["cuda"]["captured"] for row in timeline),
                                overhead_ms=sum(row["cuda"]["overhead_ms"] for row in timeline),
                                replays=sum(row["cuda"]["mode"] == "graph" for row in timeline))
+    if pools:
+        metrics["cuda"]["pool_bytes_by_replica"] = [pool.reserved for pool in pools]
+    if cuda and cuda.schedule_sms:
+        metrics["sm"] = {k: sum(row["work"].get(k, 0) for row in timeline)
+                         for k in ("cta_blocks", "cta_waves", "sm_preemptions", "sm_delay_ms", "checkpoint_traffic")}
+        metrics["sm"]["checkpoint_bytes"] = max(row["work"].get("checkpoint_bytes", 0) for row in timeline)
     if plan.dp > 1 or dp_report is not None:
         if dp_report is None:
             dp_report = dict(events=[], rejected={}, count=0, bytes=0, copy_ms=0, hidden_ms=0, exposed_ms=0,

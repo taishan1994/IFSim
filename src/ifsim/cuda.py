@@ -19,6 +19,26 @@ class CudaConfig:
     capture_us: float = 0
     replay_us: float = 0
     kernel_trace: bool = False
+    cta_schedule: bool = False
+    register_unit: int = 256
+    shared_unit: int = 256
+    attention_threads: int = 128
+    attention_registers: int = 96
+    sm_preemption: str = "off"
+    preempt_op: str = "gate_up"
+    preempt_layer: int | None = None
+    preempt_phase: str = "all"
+    preempt_sms: int = 1
+    preempt_at_us: float = 0
+    preempt_duration_us: float = 0
+    switch_us: float = 0
+    graph_pool: str = "off"
+    pool_alignment: int = 256
+    graph_extra_bytes: int = 0
+
+    @property
+    def schedule_sms(self):
+        return self.cta_schedule or self.sm_preemption != "off"
 
     def __post_init__(self):
         if self.arbitration not in ("round", "kernel"):
@@ -30,12 +50,30 @@ class CudaConfig:
         for name in ("copy_streams", "dma_engines"):
             if getattr(self, name) is not None:
                 dimensions(**{name: getattr(self, name)})
-        for name in ("cuda_graph", "kernel_trace"):
+        for name in ("cuda_graph", "kernel_trace", "cta_schedule"):
             if type(getattr(self, name)) is not bool:
                 raise ValueError(f"{name} must be a boolean")
-        for value in (self.launch_us, self.capture_us, self.replay_us):
+        if self.graph_pool not in ("off", "private", "shared"):
+            raise ValueError("invalid graph pool")
+        if type(self.graph_extra_bytes) is not int or self.graph_extra_bytes < 0:
+            raise ValueError("graph_extra_bytes must be a nonnegative integer")
+        if self.sm_preemption not in ("off", "drain", "suspend"):
+            raise ValueError("invalid SM preemption model")
+        if self.preempt_phase not in ("all", "prefill", "decode"):
+            raise ValueError("preempt_phase must be all, prefill or decode")
+        if self.preempt_layer is not None and (type(self.preempt_layer) is not int or self.preempt_layer < 0):
+            raise ValueError("preempt_layer must be a nonnegative integer")
+        if not isinstance(self.preempt_op, str) or not self.preempt_op.strip():
+            raise ValueError("expected a nonempty preempt_op")
+        for name in ("register_unit", "shared_unit", "attention_threads", "attention_registers",
+                     "preempt_sms", "pool_alignment"):
+            dimensions(**{name: getattr(self, name)})
+        for value in (self.launch_us, self.capture_us, self.replay_us, self.preempt_at_us,
+                      self.preempt_duration_us, self.switch_us):
             if type(value) not in (int, float) or not isfinite(value) or value < 0:
                 raise ValueError("CUDA overheads must be finite and nonnegative")
+        if self.sm_preemption != "off" and not self.preempt_duration_us:
+            raise ValueError("set a positive preempt_duration_us for SM preemption")
         if self.kernel_trace and self.arbitration != "kernel":
             raise ValueError("kernel_trace requires kernel arbitration")
 
@@ -47,6 +85,7 @@ class Kernel(NamedTuple):
     local: float
     remote: float
     shape: tuple
+    cta: dict | None = None
 
 
 class Program:
@@ -55,9 +94,9 @@ class Program:
         self.blocks = defaultdict(list)
         self.key = "input"
 
-    def add(self, name, ms, hbm=0, local=0, remote=0, shape=()):
+    def add(self, name, ms, hbm=0, local=0, remote=0, shape=(), cta=None):
         if ms > 0:
-            self.blocks[self.key].append(Kernel(name, ms, hbm, local, remote, shape))
+            self.blocks[self.key].append(Kernel(name, ms, hbm, local, remote, shape, cta))
 
     def expand(self, keys, pp):
         sequence = [(0, -1, op) for op in self.blocks["input"]]
@@ -127,7 +166,8 @@ def commands(cost, cfg):
 def record(cost, cfg, stage, layer, stream, op, start, end, stall):
     if cfg.kernel_trace:
         cost.setdefault("stream_trace", []).append(dict(stage=stage, layer=layer, stream=stream,
-            op=op.name, start_ms=start, end_ms=end, isolated_ms=op.ms, stall_ms=stall))
+            op=op.name, start_ms=start, end_ms=end, isolated_ms=op.ms, stall_ms=stall,
+            **({"cta": op.cta} if op.cta else {})))
     if stall:
         waits = cost["cuda"].setdefault("stall_by_op_ms", {})
         waits[op.name] = waits.get(op.name, 0)+stall
