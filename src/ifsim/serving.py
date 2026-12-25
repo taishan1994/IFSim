@@ -16,12 +16,19 @@ class ServingConfig:
     startup_us: float = 0
     cooldown: int = 2
     min_gain_ms: float = 0
+    dp_policy: str = "round_robin"
+    dp_migration: str = "off"
+    copy_overlap: float = 0
 
     def __post_init__(self):
         dimensions(initial_output=self.initial_output)
         if self.estimator not in ("oracle", "fixed", "online"):
             raise ValueError("invalid output estimator")
-        if self.migration not in ("off", "balance", "cost_aware"):
+        if self.dp_policy not in ("round_robin", "least_loaded"):
+            raise ValueError("invalid DP request policy")
+        if type(self.copy_overlap) not in (int, float) or not 0 <= self.copy_overlap <= 1:
+            raise ValueError("copy_overlap must be in [0, 1]")
+        if any(x not in ("off", "balance", "cost_aware") for x in (self.migration, self.dp_migration)):
             raise ValueError("invalid migration policy")
         if type(self.cooldown) is not int or self.cooldown < 0:
             raise ValueError("cooldown must be a nonnegative integer")

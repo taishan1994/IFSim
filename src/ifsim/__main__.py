@@ -76,6 +76,13 @@ def main():
     parser.add_argument("--quantile", type=float)
     parser.add_argument("--migration", choices=("off", "balance", "cost_aware"))
     parser.add_argument("--migration-policies", nargs="+", choices=("off", "balance", "cost_aware"))
+    parser.add_argument("--dp-sizes", nargs="+", type=int)
+    parser.add_argument("--dp-policy", choices=("round_robin", "least_loaded"))
+    parser.add_argument("--dp-policies", nargs="+", choices=("round_robin", "least_loaded"))
+    parser.add_argument("--dp-migration", choices=("off", "balance", "cost_aware"))
+    parser.add_argument("--dp-migration-policies", nargs="+", choices=("off", "balance", "cost_aware"))
+    parser.add_argument("--copy-overlap", type=float)
+    parser.add_argument("--copy-overlaps", nargs="+", type=float)
     parser.add_argument("--startup-us", type=float)
     parser.add_argument("--cooldown", type=int)
     parser.add_argument("--min-gain-ms", type=float)
@@ -195,7 +202,7 @@ def main():
                        max_cache_pages=a.max_cache_pages, target_tpot_ms=a.target_tpot_ms,
                        target_ttft_ms=a.target_ttft_ms)
         serving = {k: getattr(a, k) for k in ("estimator", "initial_output", "quantile",
-                   "migration", "startup_us", "cooldown", "min_gain_ms") if getattr(a, k) is not None}
+                   "migration", "dp_policy", "dp_migration", "copy_overlap", "startup_us", "cooldown", "min_gain_ms") if getattr(a, k) is not None}
         if serving:
             options["serving"] = serving
         if a.ep_policy:
@@ -229,10 +236,11 @@ def main():
                           max_mixed_ms=a.max_mixed_ms, chunk_sizes=a.chunk_sizes, kv_split_sizes=a.kv_split_sizes,
                           dsa_fusion_sizes=a.dsa_fusion_sizes, dsa_fusion_modes=a.dsa_fusion_modes,
                           moe_chunk_counts=a.moe_chunk_counts, moe_placements=a.moe_placements, ep_policies=a.ep_policies, ep_sizes=a.ep_sizes, migration_policies=a.migration_policies,
+                          dp_sizes=a.dp_sizes, dp_policies=a.dp_policies, dp_migration_policies=a.dp_migration_policies, copy_overlaps=a.copy_overlaps,
                           objective=a.objective or "throughput", **options)[:a.limit or 5]
         else:
             if any(x is not None for x in (a.cards, a.batches, a.max_ttft_ms,
-                                           a.max_tpot_ms, a.objective, a.limit, a.chunk_sizes, a.kv_split_sizes, a.dsa_fusion_sizes, a.dsa_fusion_modes, a.moe_chunk_counts, a.moe_placements, a.ep_policies, a.ep_sizes, a.migration_policies, a.max_mixed_ms)):
+                                           a.max_tpot_ms, a.objective, a.limit, a.chunk_sizes, a.kv_split_sizes, a.dsa_fusion_sizes, a.dsa_fusion_modes, a.moe_chunk_counts, a.moe_placements, a.ep_policies, a.ep_sizes, a.migration_policies, a.dp_sizes, a.dp_policies, a.dp_migration_policies, a.copy_overlaps, a.max_mixed_ms)):
                 parser.error("use search for card budgets, constraints and ranking")
             plan = Plan(*(1 if x is None else x for x in fixed))
             if a.command == "analyze":

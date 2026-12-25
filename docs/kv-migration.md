@@ -91,7 +91,7 @@ $$
 T_{copy}=\frac{startup_{us}}{1000}+1000\sum_k\left(\frac{V_k}{BW_{link}}+\frac{2V_k+N e}{BW_{HBM}}\right)
 $$
 
-带宽单位 B/s，时间单位 ms。e 为本地重建的每页表项字节数，未启用分页后端时为零。对应 TP 分片同时复制，PP 阶段串行。配置 Topology 后，跨节点使用 Planner 的 network_rate，节点内使用设备链路。模型将启动、链路和两端 HBM 访问串行相加，未模拟异步重叠、链路竞争和跨 DP 迁移。
+带宽单位 B/s，时间单位 ms。e 为本地重建的每页表项字节数，未启用分页后端时为零。对应 TP 分片同时复制，PP 阶段串行。配置 Topology 后，跨节点使用 Planner 的 network_rate，节点内使用设备链路。模型将启动、链路和两端 HBM 访问串行相加，副本内 EP 迁移同步执行。另见[跨 DP 迁移和异步重叠](dp-migration.md)。
 
 ## 4. 何时值得迁移
 

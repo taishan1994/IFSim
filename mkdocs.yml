@@ -68,6 +68,7 @@ nav:
       - MoE 负载、Grouped GEMM 与 EP 流水线: moe-pipeline.md
       - 多 EP 持续批处理与跨卡请求调度: ep-continuous.md
       - 输出长度预测与 KV 跨卡迁移: kv-migration.md
+      - 跨 DP 调度与异步复制: dp-migration.md
       - MLA 潜在注意力: mla.md
       - DSA 稀疏索引: dsa.md
       - MLA 与 DSA 分块建模及 B200 对照: latent.md

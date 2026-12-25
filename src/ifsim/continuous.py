@@ -60,6 +60,8 @@ class Job:
     prediction: int = 0
     initial_prediction: int = 0
     initial_rank: int | None = None
+    initial_replica: int | None = None
+    last_dp_move: int | None = None
     migrations: int = 0
     last_move: int | None = None
 
@@ -77,7 +79,7 @@ class Job:
     def report(self):
         r = self.request
         return dict(**vars(r), replica=self.replica, ep_rank=self.source, start_ms=self.first_start,
-                    initial_prediction=self.initial_prediction, initial_rank=self.initial_rank,
+                    initial_prediction=self.initial_prediction, initial_rank=self.initial_rank, initial_replica=self.initial_replica,
                     migrations=self.migrations, queue_ms=self.first_start-r.arrival_ms, wait_ms=self.wait,
                     token_ms=self.times, completion_ms=self.times[-1],
                     latency_ms=self.times[-1]-r.arrival_ms, ttft_ms=self.times[0]-r.arrival_ms,
@@ -354,113 +356,128 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                 j.request.arrival_ms+ttft if first else 0, -priority,
                 j.request.prompt-j.context if first else 0, j.request.arrival_ms)
 
-    for replica in range(min(plan.dp, len(jobs))):
-        arrivals = iter(jobs[replica::plan.dp])
-        upcoming = next(arrivals, None)
-        pending = []
-        history = []
-        step = 0
-        caches = [{} for _ in range(plan.ep)]
-        now = 0
-        while pending or upcoming:
-            if not pending:
-                now = max(now, upcoming.request.arrival_ms)
-            while (upcoming and upcoming.request.arrival_ms <= now
-                   and (not closed_loop or len(pending) < plan.batch*plan.ep)):
-                if closed_loop:
-                    upcoming.request = replace(upcoming.request, arrival_ms=now)
-                pending.append(upcoming)
-                upcoming = next(arrivals, None)
-            for job in pending:
-                job.prediction = serving.forecast(job, history, model.context)
-                if not job.initial_prediction:
-                    job.initial_prediction = job.prediction
-            ready = sorted(pending, key=rank)
-            service_start = now
-            if dynamic:
-                caches = [{} for _ in range(plan.ep)]
-            if plan.ep == 1:
-                def single(ls, pages, held):
-                    return evaluate([(ls, pages, held)], step)
-                proposal, paused, details = choose_round(
-                    ready, slots, budget, chunk, block, model.window, max_pages, preemption,
-                    single, now, target, ttft, caches[0])
-            else:
-                queues = assign(ready, plan.ep, slots, ep_policy)
-                def launch(groups, when):
-                    return joint_round(groups, slots, budget, chunk, block, model.window,
-                                       max_pages, preemption, evaluate, when, target, ttft, caches, step)
-                result = launch(queues, now)
-                if serving.migration != "off":
-                    result, queues, decision = rebalance(
-                        ready, queues, result, launch, transfer, serving, slots, step, now, target, ttft)
-                    result[2]["migration"] = decision
-                    if decision["event"]:
-                        service_start += decision["event"]["ms"]
-                proposal, paused, details = result
-            if serving.estimator != "oracle" or serving.migration != "off":
-                details.update(predicted_outputs={j.request.id: j.prediction for j in ready},
-                               history_count=len(history), service_start_ms=service_start)
-            lanes, cost = proposal.lanes, proposal.cost
-            by_id = {j.request.id: j for j in ready}
-            ids = {x.id for x in lanes}
-            chosen = [by_id[x.id] for x in lanes]
-            waiting = [j for j in ready if j.request.id not in ids]
-            victims = {}
-            for pos, j in enumerate(waiting, len(chosen)):
-                if plan.ep > 1:
-                    pos = queues[j.source].index(j)
-                if j.request.id in paused:
-                    if j.waiting_since is None:
-                        j.waiting_since = now
-                elif j.context:
-                    victims[j.request.id] = ("capacity" if pos < slots else
-                                              "deadline" if ttft is not None else "priority")
-                    j.preemptions += 1
-                    j.context = 0
-                    if j.waiting_since is None:
-                        j.waiting_since = now
-            end = now+cost["ms"]
-            finished = []
-            if target is not None:
-                details["missed_intervals_ms"] = {}
-            if ttft is not None:
-                details["missed_ttft_ms"] = {}
-                details["ttft_miss_phase"] = {}
-            for j, lane in zip(chosen, lanes):
-                if j.first_start is None:
-                    j.initial_rank = j.source
-                    j.first_start = service_start
-                    j.wait += service_start-j.request.arrival_ms
-                elif j.waiting_since is not None:
-                    j.wait += service_start-j.waiting_since
-                    j.waiting_since = None
-                j.context += lane.query
-                j.high = max(j.high, j.context)
-                j.replay += lane.replay
-                if lane.emit:
-                    if target is not None and j.times and end-j.times[-1] > target+1e-9:
-                        details["missed_intervals_ms"][j.request.id] = end-j.times[-1]
-                    if ttft is not None and not j.times and end-j.request.arrival_ms > ttft+1e-9:
-                        details["missed_ttft_ms"][j.request.id] = end-j.request.arrival_ms
-                        deadline = j.request.arrival_ms+ttft
-                        phase = ("queue" if j.first_start >= deadline else
-                                 "prior_rounds" if now >= deadline else "final_chunk")
-                        details["ttft_miss_phase"][j.request.id] = phase
-                    j.times.append(end)
-                    if len(j.times) == j.request.output:
-                        finished.append(j.request.id)
-                        if serving.estimator == "online":
-                            insort(history, len(j.times))
-            timeline.append(dict(replica=replica, start_ms=now, end_ms=end, **cost,
-                                 pages=proposal.pages, reserved_pages=proposal.reserved,
-                                 preempted=victims, **details,
-                                 waiting=[j.request.id for j in waiting], finished=finished,
-                                 lanes=[dict(vars(x), ep_rank=j.source) if plan.ep > 1 else vars(x)
-                                        for j, x in zip(chosen, lanes)]))
-            step += 1
-            pending = [j for j in pending if j.request.id not in finished]
-            now = end
+    distributed = serving.dp_policy != "round_robin" or serving.dp_migration != "off"
+    dp_report = None
+
+    def run_round(replica, pending, history, step, now, caches, evaluate, allow_ep=True):
+        for job in pending:
+            job.prediction = serving.forecast(job, history, model.context)
+            if not job.initial_prediction:
+                job.initial_prediction = job.prediction
+        ready = sorted(pending, key=rank)
+        service_start = now
+        if dynamic:
+            caches = [{} for _ in range(plan.ep)]
+        if plan.ep == 1:
+            def single(ls, pages, held):
+                return evaluate([(ls, pages, held)], step)
+            proposal, paused, details = choose_round(
+                ready, slots, budget, chunk, block, model.window, max_pages, preemption,
+                single, now, target, ttft, caches[0])
+        else:
+            queues = assign(ready, plan.ep, slots, ep_policy)
+            def launch(groups, when):
+                return joint_round(groups, slots, budget, chunk, block, model.window,
+                                   max_pages, preemption, evaluate, when, target, ttft, caches, step)
+            result = launch(queues, now)
+            if serving.migration != "off" and allow_ep:
+                result, queues, decision = rebalance(
+                    ready, queues, result, launch, transfer, serving, slots, step, now, target, ttft)
+                result[2]["migration"] = decision
+                if decision["event"]:
+                    service_start += decision["event"]["ms"]
+            proposal, paused, details = result
+        if serving.estimator != "oracle" or serving.migration != "off" or distributed:
+            details.update(predicted_outputs={j.request.id: j.prediction for j in ready},
+                           history_count=len(history), service_start_ms=service_start)
+        lanes, cost = proposal.lanes, proposal.cost
+        by_id = {j.request.id: j for j in ready}
+        ids = {x.id for x in lanes}
+        chosen = [by_id[x.id] for x in lanes]
+        waiting = [j for j in ready if j.request.id not in ids]
+        end = now+cost["ms"]
+        yield end, proposal
+        victims = {}
+        for pos, j in enumerate(waiting, len(chosen)):
+            if plan.ep > 1:
+                pos = queues[j.source].index(j)
+            if j.request.id in paused:
+                if j.waiting_since is None:
+                    j.waiting_since = now
+            elif j.context:
+                victims[j.request.id] = ("capacity" if pos < slots else
+                                          "deadline" if ttft is not None else "priority")
+                j.preemptions += 1
+                j.context = 0
+                if j.waiting_since is None:
+                    j.waiting_since = now
+        finished = []
+        if target is not None:
+            details["missed_intervals_ms"] = {}
+        if ttft is not None:
+            details["missed_ttft_ms"] = {}
+            details["ttft_miss_phase"] = {}
+        for j, lane in zip(chosen, lanes):
+            if j.first_start is None:
+                j.initial_replica = replica
+                j.initial_rank = j.source
+                j.first_start = service_start
+                j.wait += service_start-j.request.arrival_ms
+            elif j.waiting_since is not None:
+                j.wait += service_start-j.waiting_since
+                j.waiting_since = None
+            j.context += lane.query
+            j.high = max(j.high, j.context)
+            j.replay += lane.replay
+            if lane.emit:
+                if target is not None and j.times and end-j.times[-1] > target+1e-9:
+                    details["missed_intervals_ms"][j.request.id] = end-j.times[-1]
+                if ttft is not None and not j.times and end-j.request.arrival_ms > ttft+1e-9:
+                    details["missed_ttft_ms"][j.request.id] = end-j.request.arrival_ms
+                    deadline = j.request.arrival_ms+ttft
+                    phase = ("queue" if j.first_start >= deadline else
+                             "prior_rounds" if now >= deadline else "final_chunk")
+                    details["ttft_miss_phase"][j.request.id] = phase
+                j.times.append(end)
+                if len(j.times) == j.request.output:
+                    finished.append(j.request.id)
+                    if serving.estimator == "online":
+                        insort(history, len(j.times))
+        timeline.append(dict(replica=replica, start_ms=now, end_ms=end, **cost,
+                             pages=proposal.pages, reserved_pages=proposal.reserved,
+                             preempted=victims, **details,
+                             waiting=[j.request.id for j in waiting], finished=finished,
+                             lanes=[dict(vars(x), ep_rank=j.source) if plan.ep > 1 else vars(x)
+                                    for j, x in zip(chosen, lanes)]))
+        pending[:] = [j for j in pending if j.request.id not in finished]
+
+    if distributed:
+        from .dp_schedule import replay_dp
+        dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,
+                              run_round, evaluate, max_pages, target, ttft, timeline)
+    else:
+        for replica in range(min(plan.dp, len(jobs))):
+            arrivals = iter(jobs[replica::plan.dp])
+            upcoming = next(arrivals, None)
+            pending = []
+            history = []
+            step = 0
+            caches = [{} for _ in range(plan.ep)]
+            now = 0
+            while pending or upcoming:
+                if not pending:
+                    now = max(now, upcoming.request.arrival_ms)
+                while (upcoming and upcoming.request.arrival_ms <= now
+                       and (not closed_loop or len(pending) < plan.batch*plan.ep)):
+                    if closed_loop:
+                        upcoming.request = replace(upcoming.request, arrival_ms=now)
+                    pending.append(upcoming)
+                    upcoming = next(arrivals, None)
+                launch = run_round(replica, pending, history, step, now, caches, evaluate)
+                end, _ = next(launch)
+                next(launch, None)
+                step += 1
+                now = end
     timeline.sort(key=lambda row: row["start_ms"])
     reports = [j.report() for j in jobs]
     metrics = {k: distribution(r[k] for r in reports)
@@ -472,6 +489,16 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     metrics["forecast"] = dict(estimator=serving.estimator, mae=fmean(map(abs, errors)),
                                bias=fmean(errors), underpredicted=sum(e < 0 for e in errors))
     moves = [row["migration"]["event"] for row in timeline if row.get("migration", {}).get("event")]
+    if plan.dp > 1 or dp_report is not None:
+        if dp_report is None:
+            dp_report = dict(events=[], rejected={}, count=0, bytes=0, copy_ms=0, hidden_ms=0, exposed_ms=0)
+        for field, key in (("active_ms", "ms"), ("tokens", "tokens"), ("rounds", None)):
+            values = [0]*plan.dp
+            for row in timeline:
+                values[row["replica"]] += row[key] if key else 1
+            dp_report[field] = values
+        metrics["dp"] = dp_report
+        moves.extend(dp_report["events"])
     metrics["migration"] = dict(count=len(moves), bytes=sum(e["bytes"] for e in moves),
                                 ms=sum(e["ms"] for e in moves))
     if "ep" in timeline[0]:
@@ -509,6 +536,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                          attainment=1-len(failures)/len(trace))
     return ContinuousResult(plan, True, chunk, elapsed, 1000*sum(r.output for r in trace)/elapsed,
                             metrics["ttft_ms"]["mean"], (metrics["tpot_ms"] or {}).get("mean"),
-                            max(mixed, default=None), max(r["peak_bytes"] for r in timeline),
+                            max(mixed, default=None), max(max(r["peak_bytes"] for r in timeline),
+                                                       max((e["destination_peak_bytes"] for e in moves), default=0)),
                             sum(j.preemptions for j in jobs), sum(j.replay for j in jobs),
                             metrics, reports, timeline, slo, first_slo, joint)

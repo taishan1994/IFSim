@@ -259,6 +259,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("serving requires requests and a ServingConfig")
     if serving and serving.migration != "off" and plan.ep < 2:
         raise Incompatible("KV migration requires multiple EP ranks")
+    if serving and serving.dp_migration != "off" and plan.dp < 2:
+        raise Incompatible("DP migration requires multiple replicas")
     if requests is not None and plan.ep > 1 and moe is None:
         moe = MoEConfig()
     if isinstance(moe, dict):
@@ -823,7 +825,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                       hot_fraction=fraction, hot_offset=offset, stages=stages))
             return result
 
-        def transfer(job, dst, queue):
+        def transfer(job, dst, queue, replica=None):
             # Direct page-to-page DMA. Source pages stay live until the barrier.
             def rows(n):
                 return min(n, m.window or n)
@@ -837,23 +839,33 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 return None
             width = kv_row_width(m, p)
             entry = attn.page_bytes if attn.paged else 0
-            payload = 0
+            payload = recurrent = tables = 0
             peaks = []
             for weights, depth, _, gdn, _ in layout:
-                if gdn:
-                    raise Incompatible("KV migration does not transfer recurrent state")
-                stride = depth*width*kv
-                payload += valid*stride
-                peaks.append(Memory(weights, required*(block*stride+entry), 0, reserve*GIB))
+                state = gdn*states.get("linear_attention", 0)
+                stride = (depth-gdn)*width*kv
+                table = entry if depth > gdn else 0
+                tables += table
+                recurrent += state
+                payload += valid*stride+state
+                cache = required*(block*stride+table)+len(resident)*state
+                peaks.append(Memory(weights, cache, 0, reserve*GIB))
             peak = max(peaks, key=lambda x: x.total)
             if peak.total > device.gib*GIB:
                 return None
-            remote = bool(topology and job.source*p.tp//topology.per_node != dst*p.tp//topology.per_node)
+            # TP is contiguous, followed by EP, PP, then DP. Aligned groups
+            # give the same local/remote classification for every PP stage.
+            replica = job.replica if replica is None else replica
+            src_gpu = (job.replica*p.pp*p.ep+job.source)*p.tp
+            dst_gpu = (replica*p.pp*p.ep+dst)*p.tp
+            remote = bool(topology and src_gpu//topology.per_node != dst_gpu//topology.per_node)
             rate = topology.network_rate(p) if remote else base.link
             link_ms = 1000*payload/rate
-            hbm_ms = 1000*(2*payload+pages*entry*p.pp)/base.hbm
+            hbm_ms = 1000*(2*payload+pages*tables)/base.hbm
             return dict(rows=valid, pages=pages, bytes=payload*p.tp, inter_node=remote,
+                        state_bytes=recurrent*p.tp, kv_bytes=(payload-recurrent)*p.tp,
                         destination_pages=required, destination_peak_bytes=peak.total,
+                        pinned_pages=ceil(rows(job.planned_context)/block) if preemption == "none" else pages,
                         destination_stage=vars(peak), link_ms=link_ms, hbm_ms=hbm_ms,
                         ms=serving.startup_us/1000+link_ms+hbm_ms)
 
@@ -901,7 +913,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
 def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            max_ttft_ms=None, max_tpot_ms=None, objective="throughput",
            max_mixed_ms=None, chunk_sizes=None, kv_split_sizes=None, dsa_fusion_sizes=None,
-           dsa_fusion_modes=None, moe_chunk_counts=None, moe_placements=None, ep_policies=None, ep_sizes=None, migration_policies=None, **kwargs):
+           dsa_fusion_modes=None, moe_chunk_counts=None, moe_placements=None, ep_policies=None, ep_sizes=None, migration_policies=None,
+           dp_sizes=None, dp_policies=None, dp_migration_policies=None, copy_overlaps=None, **kwargs):
     """Use exactly cards devices. Reject any individual deadline miss for enabled targets."""
     dimensions(cards=cards)
     if objective not in ("throughput", "latency"):
@@ -938,6 +951,8 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
                 or any(mode not in FUSION_MODES for mode in dsa_fusion_modes)):
             raise ValueError("supply valid dsa_fusion_modes or a fixed dsa_fusion_mode")
         modes = list(dict.fromkeys(dsa_fusion_modes))
+    if dp_sizes is not None and (not dp_sizes or any(type(n) is not int or n not in divisors for n in dp_sizes)):
+        raise ValueError("dp_sizes must contain positive divisors of cards")
     ep_candidates = divisors
     if ep_sizes is not None:
         if not ep_sizes or any(type(n) is not int or n not in divisors for n in ep_sizes):
@@ -967,16 +982,24 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
             raise ValueError("ep_policies requires requests and no fixed ep_policy")
         policies = list(dict.fromkeys(ep_policies))
     serving_options = [kwargs.get("serving")]
-    if migration_policies is not None:
-        if not migration_policies or kwargs.get("requests") is None:
-            raise ValueError("migration_policies requires requests and nonempty candidates")
-        base_config = serving_options[0] or ServingConfig()
-        if isinstance(base_config, dict):
-            base_config = ServingConfig(**base_config)
-        serving_options = [replace(base_config, migration=x) for x in dict.fromkeys(migration_policies)]
+    for field, choices in (("migration", migration_policies), ("dp_policy", dp_policies),
+                           ("dp_migration", dp_migration_policies), ("copy_overlap", copy_overlaps)):
+        if choices is None:
+            continue
+        if not choices or not replay:
+            raise ValueError(f"{field} sweep requires requests and nonempty candidates")
+        configs_in = [ServingConfig(**x) if isinstance(x, dict) else x or ServingConfig()
+                      for x in serving_options]
+        serving_options = [replace(x, **{field: v}) for x in configs_in for v in dict.fromkeys(choices)]
+    if copy_overlaps is not None:
+        # No DMA means the overlap setting cannot change the schedule.
+        serving_options = list(dict.fromkeys(
+            replace(x, copy_overlap=0) if x.dp_migration == "off" else x for x in serving_options))
     for tp, pp, ep, size, splits, fusion, mode, cfg, ep_policy, serving in product(
             divisors, divisors, ep_candidates, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options):
         dp, remainder = divmod(cards, tp*pp*ep)
+        if dp_sizes is not None and dp not in dp_sizes:
+            continue
         if remainder or (ep > 1 and not model.experts) or (ep == 1 and ep_policy != policies[0]):
             continue
         for b in batches:
