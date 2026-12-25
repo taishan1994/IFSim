@@ -1043,6 +1043,29 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sm-residency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    CTA 驻留、SM 抢占与 Graph 显存池
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2421,7 +2444,7 @@
 <p>假定边界 Tile 也执行完整 MMA，各波耗时相同且满波可使用全卡峰值。执行量与张量时间为</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>F</mi><mrow><mi>p</mi><mi>a</mi><mi>d</mi></mrow></msub><mo>&#x0003D;</mo><mn>2</mn><mi>B</mi><mi>x</mi><mi>y</mi><mi>&#x02308;</mi><mi>K</mi><mo>&#x0002F;</mo><mi>z</mi><mi>&#x02309;</mi><mi>z</mi><mo>&#x0002C;</mo><mspace width="1em" /><msub><mi>u</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><mn>2</mn><mi>M</mi><mi>K</mi><mi>N</mi></mrow><mrow><msub><mi>F</mi><mrow><mi>p</mi><mi>a</mi><mi>d</mi></mrow></msub></mrow></mfrac><mo>&#x0002C;</mo><mspace width="1em" /><msub><mi>T</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>o</mi><mi>r</mi></mrow></msub><mo>&#x0003D;</mo><mfrac><mrow><msub><mi>F</mi><mrow><mi>p</mi><mi>a</mi><mi>d</mi></mrow></msub></mrow><mrow><mi>P</mi><msub><mi>&#x003B7;</mi><mrow><mi>t</mi><mi>e</mi><mi>n</mi><mi>s</mi><mi>o</mi><mi>r</mi></mrow></msub><msub><mi>u</mi><mi>w</mi></msub></mrow></mfrac></mrow></math></div>
 
-<p>式中已含 Tile 补齐和 Wave 空槽，不能再次乘除 Tile 填充率、Wave 填充率或占用率。该模型未模拟寄存器分配粒度、Warp 发射、跨 SM 集群、Split-K 或持久化内核。驻留较多的内核可能因最后一波留空而被高估。</p>
+<p>式中已含 Tile 补齐和 Wave 空槽，不能再次乘除 Tile 填充率、Wave 填充率或占用率。可选的<a href="../sm-residency/">CTA 驻留调度</a>计入寄存器分配粒度。未模拟 Warp 发射、跨 SM 集群、Split-K 或持久化内核。驻留较多的内核可能因最后一波留空而被高估。</p>
 <p>对多副权重的 grouped GEMM，取 G = ceil(active)，假设总行数 M 在各组间均分，CTA 数改为 G × ceil(M/(Gx)) × ceil(N/y)。权重流量沿用路由模型的 active 期望值。启用<a href="../moe-pipeline/">分组 MoE</a>后按每个专家的实际整数行数分别向上取整，再合并计算 Wave。</p>
 <h2 id="2-hbml2">2. 分开计算 HBM、L2 和共享内存<a class="headerlink" href="#2-hbml2" title="Permanent link">&para;</a></h2>
 <p>A、B、C 在本节分别表示原算子输入、权重和输出的字节数。普通 BF16 对应 2MK、2KN、2MN。每个 M Tile 重读权重，每个 N Tile 重读输入。设 m 和 n 为单组 M 与 N 方向的 Tile 数。</p>

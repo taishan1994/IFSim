@@ -14,7 +14,7 @@
         <link rel="prev" href="../concurrent-migration/">
       
       
-        <link rel="next" href="../swiglu/">
+        <link rel="next" href="../sm-residency/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -1059,6 +1059,29 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sm-residency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    CTA 驻留、SM 抢占与 Graph 显存池
+    
+  </span>
+  
+
+      </a>
     </li>
   
 
@@ -2604,7 +2627,7 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
 </tbody>
 </table>
 <h3 id="_3">适用范围<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h3>
-<p>逻辑内核来自 IFSim 的算子拆解。实际框架可能融合或拆分内核。当前模型沿单条模型关键路径推进，EP 使用 Planner 选定的关键源端，未动态重选每个非关键源端的路径。流优先级是资源分配假设，不等同于 CUDA 驱动的抢占保证。逻辑 DMA 引擎按端点组整笔占用，未模拟驱动命令缓冲、CTA 驻留调度或多条独立计算分支同时占用 SM。Graph 假设图缓存不淘汰，未计入图私有显存池、地址重绑定与动态填充。精确回放长轨迹时，建议只对需要检查的短案例开启逐内核明细。</p>
+<p>逻辑内核来自 IFSim 的算子拆解。实际框架可能融合或拆分内核。当前模型沿单条模型关键路径推进，EP 使用 Planner 选定的关键源端，未动态重选每个非关键源端的路径。流优先级是资源分配假设，不等同于 CUDA 驱动的抢占保证。逻辑 DMA 引擎按端点组整笔占用，<a href="../sm-residency/">CTA 驻留、SM 抢占与图私有显存池</a>可独立开启。图缓存假设不淘汰，未模拟驱动命令缓冲、多条独立计算分支同时占用 SM、地址重绑定与动态填充。精确回放长轨迹时，建议只对需要检查的短案例开启逐内核明细。</p>
 
 
 
@@ -2657,13 +2680,13 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
         
         
           
-          <a href="../swiglu/" class="md-footer__link md-footer__link--next" aria-label="下一页: SwiGLU 与稠密层">
+          <a href="../sm-residency/" class="md-footer__link md-footer__link--next" aria-label="下一页: CTA 驻留、SM 抢占与 Graph 显存池">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                SwiGLU 与稠密层
+                CTA 驻留、SM 抢占与 Graph 显存池
               </div>
             </div>
             <div class="md-footer__button md-icon">

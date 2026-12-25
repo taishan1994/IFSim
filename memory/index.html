@@ -1034,6 +1034,29 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sm-residency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    CTA 驻留、SM 抢占与 Graph 显存池
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2259,9 +2282,10 @@
 <h1 id="_1">显存预算<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
 <p><a href="../moe-pipeline/">MoE 专家负载、Grouped GEMM 与 EP 流水线</a>说明专家权重、分发缓冲、最慢卡耗时及可隐藏通信的计算方法。</p>
 <p>对每个 PP 阶段独立估算一张卡所需的字节数。任意阶段超过容量，搜索即排除该方案。</p>
-<div class="highlight"><pre><span></span><code>total = weights + cache + activation + reserve
+<div class="highlight"><pre><span></span><code>total = weights + cache + activation + reserve + graph_pool + checkpoint
 peak = max(total over PP stages)
 </code></pre></div>
+<p>开启<a href="../sm-residency/">图显存池和 SM 抢占</a>后，图内临时区转入 graph_pool，未捕获轮次仍计 activation。checkpoint 只计当前暂停的 CTA 保存状态。两项默认均为零。</p>
 <h2 id="_2">常驻权重<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <p>逐个线性层累计本地输入维度 × 输出维度 × 权重字节数。专家层按全部本地专家计，包括这一批没有命中的专家。输入词表放在首段，输出头放在末段。共享词表仅在 PP=1 时可直接复用。另计每层两组归一化和末段最终归一化的权重。</p>
 <h2 id="_3">混合模型状态<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
