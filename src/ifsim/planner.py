@@ -12,6 +12,7 @@ from .latent import latent_cost
 from .attention import AttentionConfig, attention_cost
 from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from .continuous import simulate
+from .context_kv import sharded_ops
 from .context_layout import ALGORITHMS, hidden_ms
 from .context import context_ops, split_dense, validate_context
 from .cuda import CudaConfig, Program, ordered, signature, submission
@@ -95,7 +96,7 @@ def cache_conversion(op, m, p, seq, decode, group, history=0):
         if decode:
             seq = min(seq, m.window)
     if op.name == "cache_store" or (op.name == "attention" and not decode):
-        writes = vectors*(1 if decode else seq)
+        writes = vectors*(1 if decode else ceil(seq/p.cp))
         if op.name == "attention":
             reads = vectors*(min(history, m.window-1) if m.window else history)
     elif op.name == "latent_read":
@@ -297,6 +298,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("EP request scheduling and dynamic hotspots require requests")
     cp = plan.context_parallel
     validate_context(model, plan, attn, serving)
+    position_shards = cp and bool(model.latent or model.window)
+    if position_shards and (cp_algorithm != "ring" or ring_overlap):
+        raise Incompatible("replicated Q with position shards has no prefill ring")
     if cp_algorithm not in ALGORITHMS or not 0 <= ring_overlap <= 1:
         raise ValueError("invalid cp_algorithm or ring_overlap outside [0, 1]")
     if plan.prefill_ranks == 1 and (cp_algorithm != "ring" or ring_overlap):
@@ -325,7 +329,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         execution["context"] = dict(cp=plan.cp, pcp=plan.pcp, dcp=plan.dcp,
                                     prefill_ranks=plan.prefill_ranks, kv_ranks=plan.kv_ranks,
                                     shard_dense=split_dense(model, plan), page_span=block*plan.kv_ranks,
-                                    prefill=cp_algorithm if plan.prefill_ranks > 1 else "local", ring_overlap=ring_overlap,
+                                    prefill="kv_shard" if position_shards else cp_algorithm if plan.prefill_ranks > 1 else "local", ring_overlap=ring_overlap,
                                     decode="all_gather_merge" if plan.kv_ranks > 1 else "local")
     if tiled:
         factors = factors or Scenario()
@@ -417,6 +421,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
 
     cost_latent = lru_cache(maxsize=512)(latent_cost)
     cost_attention = lru_cache(maxsize=512)(attention_cost)
+    cost_shards = lru_cache(maxsize=512)(sharded_ops)
     cost_context = lru_cache(maxsize=512)(context_ops)
     degree = p.prefill_ranks if split_dense(m, p) else 1
 
@@ -542,8 +547,12 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             else:
                 b, n, decoding, offset = p.batch, seq, decode, history
             if cp and (not decoding or p.kv_ranks > 1):
-                operations = cost_context(m, p, b, 1 if decoding else n, n-1 if decoding else offset,
-                                          decoding, kv, kv_group_size, attn, block, base, profile, factors, cp_algorithm)
+                inputs = (m, p, b, 1 if decoding else n, n-1 if decoding else offset, decoding)
+                if position_shards:
+                    table = cost_shards(*inputs, attn, block, WIDTH[kv_dtype], kv_group_size, base, profile, factors)
+                    operations = table.get(op.name, ())
+                else:
+                    operations = cost_context(*inputs, kv, kv_group_size, attn, block, base, profile, factors, cp_algorithm)
                 for name, kernel, stats, estimate in operations:
                     exposed = 1.
                     if name == "cp_ring_kv":
@@ -560,11 +569,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                         if "layout" in stats:
                             work["cp_pair_imbalance_max"] = max(work["cp_pair_imbalance_max"], stats["layout"]["imbalance"])
                         for field in ("pairs", "padded_pairs", "kv_tiles", "scalar_ops",
-                                      "online_updates", "page_lookups", "page_bytes", "kv_load_bytes", "ring_steps"):
-                            work["attention_"+field] += count*stats[field]
-                        work["kv_scale_bytes"] += count*stats["kv_scale_bytes"]
+                                      "online_updates", "page_lookups", "page_bytes", "kv_load_bytes", "ring_steps", "index_candidates", "index_selected"):
+                            work["attention_"+field] += count*stats.get(field, 0)
+                        work["kv_scale_bytes"] += count*stats.get("kv_scale_bytes", 0)
                         work["attention_workspace_bytes"] = max(work["attention_workspace_bytes"],
-                                                                stats["workspace_bytes"])
+                                                                stats.get("workspace_bytes", 0))
                     if kernel.link_bytes:
                         work[name+"_bytes"] += count*kernel.link_bytes
                     add(replace(op, name=name, work=kernel), count, custom=estimate, info=stats, exposed=exposed)
@@ -728,6 +737,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                                2*t*((m.top+1)*m.hidden+m.top), scalar=True))
                 context_kernel = cp and (p.kv_ranks > 1 or not (
                     op.span[2] if op.span else decode or op.background))
+                if position_shards and op.name == "latent_read":
+                    run_attention(op, count)
+                    continue
                 if (tiled or context_kernel) and op.name in ("attention", "mla_decode", "mla_prefill", "index_score", "index_topk"):
                     run_attention(op, count)
                     continue

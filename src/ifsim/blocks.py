@@ -91,7 +91,7 @@ def mla(m, p, seq, decode, width, kv, history=0):
     if m.index_top:
         yield from dsa(m, b, q, length, width, kv)
     limit = min(length, m.index_top or length)
-    yield Op("cache_store", Work(hbm_bytes=t*(r+m.rope+m.index_dim)*kv))
+    yield Op("cache_store", Work(hbm_bytes=b*((q+p.cp-1)//p.cp)*(r+m.rope+m.index_dim)*kv))
     if decode:
         yield linear("absorb_q", t*heads, m.nope, r, width, heads, heads)
         flops = 2*b*heads*limit*(2*r+m.rope)
@@ -102,7 +102,7 @@ def mla(m, p, seq, decode, width, kv, history=0):
         # Reconstruct historical latent rows as well as the new chunk.
         if history:
             yield Op("latent_read", Work(hbm_bytes=b*history*(r+m.rope)*kv))
-        yield linear("kv_up", b*length, r, heads*(m.nope+m.value), width)
+        yield linear("kv_up", b*((length+p.cp-1)//p.cp), r, heads*(m.nope+m.value), width)
 
         def pairs_until(n):
             span = min(n, limit)

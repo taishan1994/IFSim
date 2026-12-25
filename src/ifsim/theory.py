@@ -148,7 +148,7 @@ class Topology:
                 ranks, stride = plan.prefill_ranks, plan.tp
             elif name in ("dcp_query_gather", "dcp_history_gather", "dcp_partial_gather"):
                 ranks = plan.dcp
-            elif name == "cp_partial_gather":
+            elif name in ("cp_partial_gather", "cp_topk_gather"):
                 ranks, stride = plan.cp, plan.tp
             local = min(max(1, g//stride), ranks)
             remote = (ranks-local)/(local*(ranks-1))

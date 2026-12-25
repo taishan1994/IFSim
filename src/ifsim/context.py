@@ -15,8 +15,13 @@ def validate_context(m, p, config, serving):
     copies = max(1, p.tp//m.kv_heads)
     if p.tp % p.dcp or copies % p.dcp:
         raise Incompatible("DCP must divide TP and its replication factor per KV head")
-    if m.latent or m.window or m.layers == m.gdn_layers:
-        raise Incompatible("context parallelism requires global MHA/GQA layers without MLA or windows")
+    if m.layers == m.gdn_layers:
+        raise Incompatible("context parallelism requires attention layers")
+    if m.latent or m.window:
+        if p.pcp > 1 or p.dcp > 1:
+            raise Incompatible("window and latent attention use independent CP groups")
+        if config.dsa_fusion != 1 or config.dsa_sort != "presorted" or config.gather_enabled:
+            raise Incompatible("sharded top-k requires presorted IDs without fusion or gather overrides")
     if config.backend == "split_kv":
         raise Incompatible("nested local Split-KV and context parallelism are not modeled")
     if serving and (serving.migration != "off" or serving.dp_migration != "off"):
@@ -25,7 +30,7 @@ def validate_context(m, p, config, serving):
 
 def split_dense(m, p):
     # No fabricated state exchange for recurrent layers or CP expert routing.
-    return p.prefill_ranks > 1 and not (m.gdn_layers or m.experts)
+    return p.prefill_ranks > 1 and not (m.gdn_layers or m.experts or m.latent or m.window)
 
 
 def stripe(query, history, ranks):
