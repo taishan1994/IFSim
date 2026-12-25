@@ -643,7 +643,52 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#prefill_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      选择 Prefill 算法
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mladsa" class="md-nav__link">
+    <span class="md-ellipsis">
+      MLA、DSA 和滑动窗口
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      混合模型的状态交接
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      多维搜索与卡位排布
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      连续批处理与按轮选型
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
     <span class="md-ellipsis">
       适用范围
     </span>
@@ -2443,7 +2488,52 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#prefill_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      选择 Prefill 算法
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mladsa" class="md-nav__link">
+    <span class="md-ellipsis">
+      MLA、DSA 和滑动窗口
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      混合模型的状态交接
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      多维搜索与卡位排布
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      连续批处理与按轮选型
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
     <span class="md-ellipsis">
       适用范围
     </span>
@@ -2701,11 +2791,99 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
 </table>
 <p><strong>手算 Qwen3-8B 的 CP=2。</strong> 每行 2 × 8 × 128 × 2 = 4096 字节。每层环发送 4096 行，共 16 MiB。36 层累计 576 MiB。每卡实际分配 288 页 × 16 行 × 4096 字节 × 36 层 = 648 MiB。Decode 还要读取完整的本地权重，所以 TPOT 的降幅比 KV 容量小。</p>
 <p><strong>Qwen3.8-27B 为什么差异更小。</strong> 单卡 cache 包含 576 MiB 全注意力 KV 和 147.75 MiB 固定 GDN 状态。CP=2 只把前者减半。全注意力输出还需 AllGather 还原完整序列，其他层继续重复执行。TP=8 时 GDN 状态缩为约 18.469 MiB，DCP=2 将另外 144 MiB 的 KV 减至 72 MiB。</p>
-<h2 id="_2">适用范围<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<h2 id="prefill_1">选择 Prefill 算法<a class="headerlink" href="#prefill_1" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--cards<span class="w"> </span><span class="m">4</span><span class="w"> </span>--cp-sizes<span class="w"> </span><span class="m">4</span><span class="w"> </span>--batches<span class="w"> </span><span class="m">1</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--output<span class="w"> </span><span class="m">2</span><span class="w"> </span>--cp-algorithms<span class="w"> </span>ring<span class="w"> </span>contiguous<span class="w"> </span>zigzag<span class="w"> </span>ulysses<span class="w"> </span>--ring-overlaps<span class="w"> </span><span class="m">0</span><span class="w"> </span><span class="m">0</span>.8<span class="w"> </span>--limit<span class="w"> </span><span class="m">7</span>
+</code></pre></div>
+<p>Python 对应固定参数 <code>cp_algorithm</code>、<code>ring_overlap</code>，搜索参数 <code>cp_algorithms</code>、<code>ring_overlaps</code>。可从 <code>execution.context</code> 区分候选。默认 ring 和零重叠沿用原公式。</p>
 <ul>
-<li>支持全局 MHA、GQA 和 Gated GQA。混合 GDN 与 MoE 采用保守路径，保留完整的非注意力计算及状态，按 <code>cp_output_gather</code> 计入输出还原。当前没有模拟 GDN 跨块状态传递或 CP 与专家路由融合。</li>
-<li>MLA、DSA、滑动窗口、嵌套单卡 Split-KV、分片请求的跨 EP 或 DP 迁移暂不组合使用。固定计划给出不兼容原因，搜索跳过该组合。</li>
-<li>假设同步环、通信与计算串行、无额外网络启动延迟。未计采样后 Token 广播、链路拥塞或跨流隐藏。实际收益取决于实现、拓扑和负载，不能把表中数值视为实测性能。</li>
+<li>contiguous 按连续区间切分。zigzag 从两端配对，先均分行数，每卡从前端拿较大的一半，从后端拿另一半。每轮历史按位置轮转分配。各卡因果负载为所持查询的可见行数之和，最大值除以均值记作 <code>cp_pair_imbalance_max</code>。32 行四卡时连续分片分别为 36、100、164、228 对，Zigzag 均为 132 对。</li>
+<li>ulysses 先用 AllToAll 将序列分片变为头分片，完成所有位置的本地 Attention 后再反向交换输出。TP 后的 h 和 g 都需整除 P。每卡 BF16 查询缓冲 Q 为 2Bhd × ceil(n/P)，KV 包为 U，两次发送量为 (Q+U)(P−1)/P 与 Q(P−1)/P。PCP 另补齐本地缓存副本。两次交换存在前后依赖，搜索跳过非零 Ring 重叠配置。</li>
+<li>环形策略在关键卡上按各步有效位置对占比分摊核时间。每一步隐藏时间为重叠比例乘以当前步计算和下一包传输耗时的较小值，末步为零。比例取 0 到 1，是理论假设。原始、隐藏、暴露时间分别见 <code>ring_raw_ms</code>、<code>ring_hidden_ms</code>、<code>ring_exposed_ms</code>。仅暴露部分进入时延，传输字节不打折。</li>
+</ul>
+<p>上例在 0.8 重叠假设下，连续、轮转、Zigzag 的 TTFT 依次为 18.035、16.386、16.385 ms。Ulysses 为 17.442 ms。这里采用关键卡平均算力近似，未模拟逐步跨卡同步偏差。</p>
+<h2 id="mladsa">MLA、DSA 和滑动窗口<a class="headerlink" href="#mladsa" title="Permanent link">&para;</a></h2>
+<p>对这些模型使用独立 CP 组。保持默认算法参数，报告显示 <code>prefill=kv_shard</code>。查询在各卡复制，位置 i 归 i mod CP 所有。每行可见区间为 [max(0,i+1−W), i]。每个所有者按实际可见行数累计工作，取最大的卡计价，窗口外不驻留。此路径不使用 Prefill 环、PCP 或 DCP。</p>
+<ul>
+<li>MLA 的 Prefill 重建行数为每请求 ceil((min(a,W−1)+n)/CP)，每对位置的 FLOP 为 2 × 本地头数 × (nope + rope + value)。Decode 改为 2 × 本地头数 × (2 × latent + rope)，合并向量宽度从 value 变为 latent，合并后再展开 V。</li>
+<li>DSA 先给本地可见索引打分。若某行可见 L 个位置，每卡最多提交 c=min(TopK,ceil(L/CP)) 个候选，每个 FP32 分数和 ID 合计 8 字节。每卡发送 8c(CP−1) 字节，再从 CP × c 项中选全局 Top-K。具体布局按位置归属统计，scattered 用均衡近似。暂限预排序、无跨查询融合和额外随机访问惩罚。</li>
+<li>例如 L=8，CP=2，Top-K=3，每卡打分 4 项，最多交换 24 字节，合并成全局 3 项。recent 布局下最忙卡只需处理其中 2 项。报告里的 <code>cp_topk_gather</code>、<code>cp_topk_merge</code> 与注意力归约分别计时。分块后端按 Tile 内可见位置并集的上界估算。</li>
+</ul>
+<h2 id="_2">混合模型的状态交接<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3.8-27b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--cards<span class="w"> </span><span class="m">2</span><span class="w"> </span>--cp-sizes<span class="w"> </span><span class="m">2</span><span class="w"> </span>--cp-algorithms<span class="w"> </span>ring<span class="w"> </span>handoff<span class="w"> </span>--batches<span class="w"> </span><span class="m">1</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--output<span class="w"> </span><span class="m">1024</span>
+</code></pre></div>
+<p><code>handoff</code> 按时间连续分片。投影、FFN 和 Gated GQA 的 Gate 在本地分片执行，Attention 用连续分片的环。GDN 的卷积和递推沿时间顺序串行，逐段计算实际长度对应的卷积和向上对齐到 GDN Chunk 的 Delta 成本。后续段必须读取前段状态。</p>
+<p>每层每请求需交接的字节 S 等于 FP32 矩阵 4 × 值头数 × 键维 × 值维，加上 BF16 卷积状态 2 × 通道数 × 卷积槽数，头数均为 TP 后的本地值。若有 J=min(n,P) 个非空段，关键路径传递 (J−1)S 字节。末段用树形广播同步最终状态，另计 ceil(log₂P)S 字节。下一轮各成员都有初态，Decode 不再串行交接。</p>
+<p>上例中 48 层累计交接和广播各 147.75 MiB。默认复制路径的理论 TTFT 为 203.066 ms，交接路径为 106.623 ms，主要来自投影与 FFN 切分。状态容量和 Decode 耗时保持一致。</p>
+<h2 id="_3">多维搜索与卡位排布<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--cards<span class="w"> </span><span class="m">8</span><span class="w"> </span>--batches<span class="w"> </span><span class="m">1</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--output<span class="w"> </span><span class="m">2</span><span class="w"> </span>--tp-sizes<span class="w"> </span><span class="m">2</span><span class="w"> </span>--pp-sizes<span class="w"> </span><span class="m">1</span><span class="w"> </span>--cp-sizes<span class="w"> </span><span class="m">4</span><span class="w"> </span>--per-node<span class="w"> </span><span class="m">4</span><span class="w"> </span>--node-gbs<span class="w"> </span><span class="m">100</span><span class="w"> </span>--gpu-gbs<span class="w"> </span><span class="m">50</span><span class="w"> </span>--rank-orders<span class="w"> </span>tp_first<span class="w"> </span>cp_first
+</code></pre></div>
+<p>Python 用 <code>tp_sizes</code>、<code>pp_sizes</code> 和 <code>rank_orders</code> 配合其余并行维度的候选。固定预测可传 <code>Topology(4,100,50,"cp_first")</code>。TP 优先时，TP 相邻成员的物理卡编号相差 1，CP 相差 TP。CP 优先时，TP 相差 P，CP 相差 1。EP 相邻成员始终相差 TP × P。DCP 沿 TP 维在同一 KV 副本组内交换。</p>
+<p>例中 TP 优先时，环跨节点，整模型 TTFT 约 27.81 ms。CP 优先时，环留在节点内，但 TP 的两次层内归约都要跨节点，TTFT 约 57.82 ms。两者的算子工作和卡数相同。查看 <code>execution.context</code> 的步距和各算子的 .inter 项可以复核差异。</p>
+<h2 id="_4">连续批处理与按轮选型<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
+<p>运行 <a href="https://github.com/taishan1994/IFSim/blob/main/examples/context_scheduling.py">examples/context_scheduling.py</a> 可复算算法、稀疏、混合、拓扑和动态五组示例。动态部分如下。</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="kn">import</span> <span class="n">DEVICES</span><span class="p">,</span> <span class="n">Model</span><span class="p">,</span> <span class="n">Plan</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">predict</span>
+
+<span class="n">r</span> <span class="o">=</span> <span class="n">predict</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">from_hf</span><span class="p">(</span><span class="s2">"examples/qwen3-8b"</span><span class="p">),</span> <span class="n">Plan</span><span class="p">(</span><span class="n">batch</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
+            <span class="n">device</span><span class="o">=</span><span class="n">DEVICES</span><span class="p">[</span><span class="s2">"b200"</span><span class="p">],</span> <span class="n">requests</span><span class="o">=</span><span class="p">[</span><span class="n">Request</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span><span class="mi">16</span><span class="p">,</span><span class="mi">4</span><span class="p">),</span> <span class="n">Request</span><span class="p">(</span><span class="s2">"b"</span><span class="p">,</span><span class="mi">160</span><span class="p">,</span><span class="mi">2</span><span class="p">)],</span>
+            <span class="n">cp_algorithm</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="n">cp_chunk_sizes</span><span class="o">=</span><span class="p">[</span><span class="mi">32</span><span class="p">,</span><span class="mi">64</span><span class="p">],</span>
+            <span class="n">cuda</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">cuda_graph</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">graph_pool</span><span class="o">=</span><span class="s2">"private"</span><span class="p">),</span>
+            <span class="n">target_ttft_ms</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span> <span class="n">target_tpot_ms</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">r</span><span class="o">.</span><span class="n">timeline</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">x</span><span class="p">[</span><span class="s2">"cp_layout"</span><span class="p">],</span> <span class="n">x</span><span class="p">[</span><span class="s2">"cp_candidates_ms"</span><span class="p">],</span> <span class="n">x</span><span class="p">[</span><span class="s2">"cp_chunk"</span><span class="p">])</span>
+</code></pre></div>
+<p>CLI 对应 <code>--cp-algorithm auto --cp-chunk-sizes 32 64</code>，配合 <code>--requests</code> 的请求数组。固定物理组和 KV 所有权，避免逐轮迁移。auto 适用于 P 大于 1 的全局 MHA、GQA 和混合 GDN。MLA、DSA 和滑窗可以保留原来的 CP 算法，仅扫描 Chunk 上限。</p>
+<ol>
+<li>对每个上限，先由现有 <a href="../dual-slo/">TTFT 与 TPOT 调度器</a>试算可行批次。每次试算按实际的查询、历史和 Decode 数，比较轮转、连续和 Zigzag。头数可整除且未启用环重叠时加入 Ulysses。混合 GDN 还会加入 handoff。</li>
+<li>分别试算模型时间、图提交和显存池。排除放不下的方案，在当前批次上先取总时间最短的算法，同分时取显存更小者。纯 Decode 只计一次。各算法拥有独立图签名，仅实际执行的图提交池增长。</li>
+<li>各上限之间优先避免 TPOT 超时和 TTFT 风险，再比较参与请求数、每毫秒处理的 Token 数及轮次耗时。固定 <code>prefill_chunk_size</code> 仍是硬上限。候选上限和实际处理量分别记录，已完成的请求按实际 Token 时间验收 SLO。</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>轮次</th>
+<th style="text-align: right;">总 Token</th>
+<th style="text-align: right;">选择的每请求上限</th>
+<th>布局</th>
+<th style="text-align: right;">理论耗时 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td style="text-align: right;">80</td>
+<td style="text-align: right;">64</td>
+<td>ring</td>
+<td style="text-align: right;">2.0245</td>
+</tr>
+<tr>
+<td>2</td>
+<td style="text-align: right;">65</td>
+<td style="text-align: right;">64</td>
+<td>ring</td>
+<td style="text-align: right;">2.0215</td>
+</tr>
+<tr>
+<td>3</td>
+<td style="text-align: right;">33</td>
+<td style="text-align: right;">32</td>
+<td>ulysses</td>
+<td style="text-align: right;">2.0017</td>
+</tr>
+<tr>
+<td>4</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">32</td>
+<td>decode</td>
+<td style="text-align: right;">1.9719</td>
+</tr>
+</tbody>
+</table>
+<p>末轮无 Prefill，记录的上限不影响执行。显式候选数越多，离线搜索时间越长。策略只比较当前可见请求和候选集合，不保证整条未来轨迹最优。</p>
+<h2 id="_5">适用范围<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h2>
+<ul>
+<li>支持全局 MHA、GQA 和 Gated GQA。混合 GDN 与 MoE 默认采用保守路径，保留完整的非注意力计算及状态，按 <code>cp_output_gather</code> 计入输出还原。混合模型还可显式选择 handoff。未模拟 CP 与专家路由融合。</li>
+<li>嵌套单卡 Split-KV、分片请求的跨 EP 或 DP 迁移暂不组合使用。固定计划给出不兼容原因，搜索跳过该组合。</li>
+<li>默认同步环、通信与计算串行，可显式指定逐步重叠比例、无额外网络启动延迟。未计采样后 Token 广播、链路拥塞或跨流隐藏。实际收益取决于实现、拓扑和负载，不能把表中数值视为实测性能。</li>
 </ul>
 
 
