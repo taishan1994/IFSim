@@ -22,7 +22,7 @@
     
     
       
-        <title>TP / PP / DP / EP - IFSim</title>
+        <title>TP / PP / DP / EP / CP - IFSim</title>
       
     
     
@@ -70,7 +70,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#tpppdp-ep" class="md-skip">
+        <a href="#tpppdpep" class="md-skip">
           跳转至
         </a>
       
@@ -106,7 +106,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              TP / PP / DP / EP
+              TP / PP / DP / EP / CP
             
           </span>
         </div>
@@ -471,6 +471,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../context-parallel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    上下文并行与 Ring Attention
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -624,7 +647,7 @@
   
   
   <span class="md-ellipsis">
-    TP / PP / DP / EP
+    TP / PP / DP / EP / CP
     
   </span>
   
@@ -637,7 +660,7 @@
   
   
   <span class="md-ellipsis">
-    TP / PP / DP / EP
+    TP / PP / DP / EP / CP
     
   </span>
   
@@ -2207,9 +2230,9 @@
   
 
 
-<h1 id="tpppdp-ep">TP、PP、DP 和 EP<a class="headerlink" href="#tpppdp-ep" title="Permanent link">&para;</a></h1>
-<p>IFSim 采用四个独立维度。先确定每个注意力副本的批量，再计算全局并发。</p>
-<div class="highlight"><pre><span></span><code>总卡数 = TP × PP × DP × EP
+<h1 id="tpppdpep">TP、PP、DP、EP 与上下文并行<a class="headerlink" href="#tpppdpep" title="Permanent link">&para;</a></h1>
+<p><a href="../context-parallel/">上下文并行</a>让多卡合作处理同一请求。先确定每个注意力副本的批量，再计算全局并发。</p>
+<div class="highlight"><pre><span></span><code>总卡数 = TP × PP × DP × EP × CP × PCP
 全局请求数 = batch × DP × EP
 </code></pre></div>
 <table>
@@ -2240,6 +2263,21 @@
 <td>EP</td>
 <td>路由专家</td>
 <td>同一 EP 组的不同卡处理独立注意力批次，交换路由 Token</td>
+</tr>
+<tr>
+<td>CP</td>
+<td>Prefill 序列和 Decode KV</td>
+<td>环形交换 KV，分布式合并 Softmax</td>
+</tr>
+<tr>
+<td>PCP</td>
+<td>额外的 Prefill 分片</td>
+<td>复制常驻 KV，Decode 不增加分片</td>
+</tr>
+<tr>
+<td>DCP</td>
+<td>TP 内的 KV 副本</td>
+<td>沿上下文分片，不额外占卡</td>
 </tr>
 </tbody>
 </table>

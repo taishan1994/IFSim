@@ -471,6 +471,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../context-parallel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    上下文并行与 Ring Attention
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -702,7 +725,7 @@
   
   
   <span class="md-ellipsis">
-    TP / PP / DP / EP
+    TP / PP / DP / EP / CP
     
   </span>
   
@@ -2293,6 +2316,7 @@ peak = max(total over PP stages)
 <h2 id="dsa">DSA 临时空间<a class="headerlink" href="#dsa" title="Permanent link">&para;</a></h2>
 <p><a href="../dsa-costs/">DSA 成本模型</a>中，Radix 排序的额外 ID 缓冲、跨头共享的位置与掩码缓冲及 Split-KV 归约结果在不同阶段使用。串行执行时按峰值复用，计入 activation。Bitonic 的共享内存单独校验，不占用这部分 HBM 工作区。</p>
 <h2 id="kv-cache">KV Cache<a class="headerlink" href="#kv-cache" title="Permanent link">&para;</a></h2>
+<p><a href="../context-parallel/">上下文分片</a>时，每卡每页仍为 block 行。下文逻辑页跨度改为 block × CP × DCP，完整共享页也按此跨度判断。PCP 保留副本。GDN 状态单独计费，Ring 缓冲与分布式归约工作区进入 activation。</p>
 <p><a href="../window-fusion/">滑动窗口 MLA 与 DSA</a>按窗口限制常驻行数，索引器与主核共用页表。每个 Prefill 块仍需展开块内所有新行和至多 W−1 行历史。跨查询融合只在 CTA 内暂存掩码和位置，不改变常驻 KV 容量。</p>
 <p>令 B 为每个注意力副本的批量，L 为本阶段层数，S 为实际写入的最大位置数（输入长度 + 输出长度 − 1，最后生成的 Token 不再送回模型），w 为 KV 元素字节数。</p>
 <table>
@@ -2384,13 +2408,13 @@ peak = max(total over PP stages)
         
         
           
-          <a href="../parallel/" class="md-footer__link md-footer__link--next" aria-label="下一页: TP / PP / DP / EP">
+          <a href="../parallel/" class="md-footer__link md-footer__link--next" aria-label="下一页: TP / PP / DP / EP / CP">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                TP / PP / DP / EP
+                TP / PP / DP / EP / CP
               </div>
             </div>
             <div class="md-footer__button md-icon">

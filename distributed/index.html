@@ -14,7 +14,7 @@
         <link rel="prev" href="../attention-backends/">
       
       
-        <link rel="next" href="../scenarios/">
+        <link rel="next" href="../context-parallel/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -551,6 +551,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../context-parallel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    上下文并行与 Ring Attention
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -693,7 +716,7 @@
   
   
   <span class="md-ellipsis">
-    TP / PP / DP / EP
+    TP / PP / DP / EP / CP
     
   </span>
   
@@ -2267,7 +2290,7 @@
 python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </span>search<span class="w"> </span>examples/deepseek-v32<span class="w"> </span>--cards<span class="w"> </span><span class="m">8</span><span class="w"> </span>--dtype<span class="w"> </span>int4<span class="w"> </span>--routing<span class="w"> </span>uniform<span class="w"> </span>--per-node<span class="w"> </span><span class="m">4</span><span class="w"> </span>--node-gbs<span class="w"> </span><span class="m">100</span><span class="w"> </span>--gpu-gbs<span class="w"> </span><span class="m">50</span><span class="w"> </span>--batches<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="m">4</span>
 </code></pre></div>
 <p>三个拓扑参数需一起提供，依次为每节点卡数、每台机器总单向出口 GB/s、单卡网络上限 GB/s。机内速率沿用 Device.link。若不指定拓扑则沿用单链路模型。</p>
-<p>固定连续 rank 排布，TP 维变化最快，然后是 EP、PP、DP。跨节点时要求组与节点边界对齐。跨越部分节点的非均匀组无法表示，搜索会跳过。例中 TP=8 覆盖两台机器，每卡可用 12.5 GB/s。若改为 TP=4、DP=2，两个 TP 组各在一台机器内，无跨机归约。</p>
+<p>固定连续 rank 排布，TP 维变化最快，然后是 CP、PCP、EP、PP、DP，DCP 在 TP 内分组。跨节点时要求组与节点边界对齐。跨越部分节点的非均匀组无法表示，搜索会跳过。例中 TP=8 覆盖两台机器，每卡可用 12.5 GB/s。若改为 TP=4、DP=2，两个 TP 组各在一台机器内，无跨机归约。</p>
 <table>
 <thead>
 <tr>
@@ -2279,6 +2302,14 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
 <tr>
 <td>TP AllReduce</td>
 <td>按<a href="../unified/#multi-node">三阶段分层算法</a>拆分。组大小 p、每节点参与 g 卡时，远端流量占已计总量的 (p−g)/(g(p−1))</td>
+</tr>
+<tr>
+<td><a href="../context-parallel/">Ring Attention</a></td>
+<td>同步轮次按最慢一条边计价。环跨节点时，每轮采用跨节点速率</td>
+</tr>
+<tr>
+<td>CP / DCP AllGather</td>
+<td>按各自组大小及节点内成员数分层，先 DCP 后 CP</td>
 </tr>
 <tr>
 <td>EP AllToAll</td>
@@ -2294,7 +2325,7 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
 </tr>
 </tbody>
 </table>
-<p>单卡通信组没有流量。网络上限按 min(单卡上限, 节点出口 / min(每节点卡数, TP×EP)) 计算。假设同阶段对应的 rank 同时传输，不模拟交换机拥塞。分层通信的时间串行相加。JSON 中查看 <code>prefill_ms</code>、<code>decode_ms</code> 的 .intra 与 .inter，以及对应 work 的 intra_bytes、inter_bytes。</p>
+<p>单卡通信组没有流量。网络上限按 min(单卡上限, 节点出口 / min(每节点卡数, TP×CP×PCP×EP)) 计算。假设同阶段对应的 rank 同时传输，不模拟交换机拥塞。分层通信的时间串行相加。JSON 中查看 <code>prefill_ms</code>、<code>decode_ms</code> 的 .intra 与 .inter，以及对应 work 的 intra_bytes、inter_bytes。</p>
 <h2 id="_3">复算一个集合通信<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Plan</span><span class="p">,</span> <span class="n">Topology</span><span class="p">,</span> <span class="n">collective</span>
 
@@ -2371,13 +2402,13 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
         
         
           
-          <a href="../scenarios/" class="md-footer__link md-footer__link--next" aria-label="下一页: 专家、KV、PD 与投机解码">
+          <a href="../context-parallel/" class="md-footer__link md-footer__link--next" aria-label="下一页: 上下文并行与 Ring Attention">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                专家、KV、PD 与投机解码
+                上下文并行与 Ring Attention
               </div>
             </div>
             <div class="md-footer__button md-icon">
