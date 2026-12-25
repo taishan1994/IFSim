@@ -9,7 +9,7 @@ python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --routing un
 
 三个拓扑参数需一起提供，依次为每节点卡数、每台机器总单向出口 GB/s、单卡网络上限 GB/s。机内速率沿用 Device.link。若不指定拓扑则沿用单链路模型。
 
-固定连续 rank 排布，TP 维变化最快，然后是 CP、PCP、EP、PP、DP，DCP 在 TP 内分组。跨节点时要求组与节点边界对齐。跨越部分节点的非均匀组无法表示，搜索会跳过。例中 TP=8 覆盖两台机器，每卡可用 12.5 GB/s。若改为 TP=4、DP=2，两个 TP 组各在一台机器内，无跨机归约。
+默认连续 rank 排布，TP 维变化最快，然后是 CP、PCP、EP、PP、DP，DCP 在 TP 内分组。也可选择 [CP 优先排布](context-parallel.md)。跨节点时要求组与节点边界对齐。跨越部分节点的非均匀组无法表示，搜索会跳过。例中 TP=8 覆盖两台机器，每卡可用 12.5 GB/s。若改为 TP=4、DP=2，两个 TP 组各在一台机器内，无跨机归约。
 
 | 类别 | 流量分配 |
 | --- | --- |

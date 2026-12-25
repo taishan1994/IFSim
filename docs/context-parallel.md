@@ -205,6 +205,16 @@ python -m ifsim search examples/qwen3.8-27b --device b200 --cards 2 --cp-sizes 2
 
 上例中 48 层累计交接和广播各 147.75 MiB。默认复制路径的理论 TTFT 为 203.066 ms，交接路径为 106.623 ms，主要来自投影与 FFN 切分。状态容量和 Decode 耗时保持一致。
 
+## 多维搜索与卡位排布
+
+```bash
+python -m ifsim search examples/qwen3-8b --device b200 --cards 8 --batches 1 --prompt 8192 --output 2 --tp-sizes 2 --pp-sizes 1 --cp-sizes 4 --per-node 4 --node-gbs 100 --gpu-gbs 50 --rank-orders tp_first cp_first
+```
+
+Python 用 `tp_sizes`、`pp_sizes` 和 `rank_orders` 配合其余并行维度的候选。固定预测可传 `Topology(4,100,50,"cp_first")`。TP 优先时，TP 相邻成员的物理卡编号相差 1，CP 相差 TP。CP 优先时，TP 相差 P，CP 相差 1。EP 相邻成员始终相差 TP × P。DCP 沿 TP 维在同一 KV 副本组内交换。
+
+例中 TP 优先时，环跨节点，整模型 TTFT 约 27.81 ms。CP 优先时，环留在节点内，但 TP 的两次层内归约都要跨节点，TTFT 约 57.82 ms。两者的算子工作和卡数相同。查看 `execution.context` 的步距和各算子的 .inter 项可以复核差异。
+
 ## 适用范围
 
 - 支持全局 MHA、GQA 和 Gated GQA。混合 GDN 与 MoE 默认采用保守路径，保留完整的非注意力计算及状态，按 `cp_output_gather` 计入输出还原。混合模型还可显式选择 handoff。未模拟 CP 与专家路由融合。

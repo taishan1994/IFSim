@@ -398,7 +398,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     overlap_steps = max(0, active_steps-len(rounds))
     if topology:
         group = p.tp*p.prefill_ranks
-        for span in (p.dcp, p.tp, p.tp*p.cp, group, group*p.ep, group*p.ep*p.pp):
+        tp_stride, cp_stride = topology.strides(p)
+        if cp:
+            execution["context"].update(rank_order=topology.rank_order, tp_stride=tp_stride,
+                                        cp_stride=cp_stride, per_node=topology.per_node)
+        for span in (tp_stride*p.dcp, tp_stride*p.tp, cp_stride*p.cp, group, group*p.ep, group*p.ep*p.pp):
             g = topology.per_node
             if (span > g and span % g) or (span < g and p.cards > g and g % span):
                 raise Incompatible("topology requires aligned TP/EP/PP groups")
@@ -561,7 +565,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     exposed = 1.
                     if name == "cp_ring_kv":
                         _, _, detail, cost = next(x for x in operations if x[0] == "attention")
-                        rate = (topology.network_rate(p) if topology and p.tp*p.prefill_ranks > topology.per_node
+                        rate = (topology.network_rate(p) if topology and cp_stride*p.prefill_ranks > topology.per_node
                                 else base.link)
                         raw = 1000*kernel.link_bytes/rate
                         hidden = hidden_ms(detail["layout"]["step_pairs"], cost["us"]/1000, raw, ring_overlap)
@@ -1180,7 +1184,7 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            dp_sizes=None, dp_policies=None, dp_migration_policies=None, copy_overlaps=None,
            inflight_limits=None, contention_modes=None, cuda_graph_modes=None, copy_stream_counts=None,
            dma_engine_counts=None, arbitrations=None, priorities=None,
-           cp_algorithms=None, ring_overlaps=None, cp_sizes=None, pcp_sizes=None, dcp_sizes=None,
+           tp_sizes=None, pp_sizes=None, rank_orders=None, cp_algorithms=None, ring_overlaps=None, cp_sizes=None, pcp_sizes=None, dcp_sizes=None,
            graph_pools=None, sm_preemption_modes=None, preempt_sm_counts=None, **kwargs):
     """Use exactly cards devices. Reject any individual deadline miss for enabled targets."""
     dimensions(cards=cards)
@@ -1280,6 +1284,21 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         if cuda_graph_modes is None and not kwargs.get("cuda"):
             cuda_options = [replace(x, cuda_graph=True) for x in cuda_options]
         cuda_options = list(dict.fromkeys(x if x.cuda_graph else replace(x, graph_pool="off") for x in cuda_options))
+    def candidates(choices):
+        if choices is None:
+            return divisors
+        if not choices:
+            raise ValueError("empty TP/PP candidates")
+        for n in choices:
+            dimensions(degree=n)
+        return sorted(set(choices).intersection(divisors))
+
+    fabric = kwargs.get("topology")
+    fabrics = [fabric]
+    if rank_orders is not None:
+        if not fabric or not rank_orders:
+            raise ValueError("rank_orders requires topology and nonempty choices")
+        fabrics = [replace(fabric, rank_order=x) for x in dict.fromkeys(rank_orders)]
     axes = []
     for choices in (cp_sizes, pcp_sizes, dcp_sizes):
         if choices is None:
@@ -1293,8 +1312,10 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         if choices is not None and (not choices or field in kwargs):
             raise ValueError("provide either fixed or nonempty sweep for "+field)
         axes.append(list(dict.fromkeys(choices or [kwargs.get(field, default_value)])))
-    for tp, pp, ep, cp, pcp, dcp, algorithm, overlap, size, splits, fusion, mode, cfg, ep_policy, serving, cuda in product(
-            divisors, divisors, ep_candidates, *axes, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options, cuda_options):
+    for tp, pp, ep, cp, pcp, dcp, algorithm, overlap, topo, size, splits, fusion, mode, cfg, ep_policy, serving, cuda in product(
+            candidates(tp_sizes), candidates(pp_sizes), ep_candidates, *axes, fabrics, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options, cuda_options):
+        if (tp == 1 or cp*pcp == 1) and topo != fabrics[0]:
+            continue
         dp, remainder = divmod(cards, tp*pp*ep*cp*pcp)
         if dp_sizes is not None and dp not in dp_sizes:
             continue
@@ -1302,7 +1323,7 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
             continue
         for b in batches:
             try:
-                r = predict(model, Plan(tp, pp, dp, ep, b, cp, pcp, dcp), **dict(kwargs, cp_algorithm=algorithm, ring_overlap=overlap, prefill_chunk_size=size,
+                r = predict(model, Plan(tp, pp, dp, ep, b, cp, pcp, dcp), **dict(kwargs, topology=topo, cp_algorithm=algorithm, ring_overlap=overlap, prefill_chunk_size=size,
                                                                      kv_splits=splits, dsa_fusion=fusion,
                                                                      dsa_fusion_mode=mode, moe=cfg, serving=serving, cuda=cuda, ep_policy=ep_policy))
             except Incompatible:

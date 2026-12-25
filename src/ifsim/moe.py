@@ -94,7 +94,8 @@ def exchange(flow, plan, topology):
         for dst, n in enumerate(row):
             if src == dst:
                 continue
-            remote = int(bool(topology and src*plan.tp//topology.per_node != dst*plan.tp//topology.per_node))
+            group = plan.tp*plan.prefill_ranks
+            remote = int(bool(topology and src*group//topology.per_node != dst*group//topology.per_node))
             send[remote][src] += n
             recv[remote][dst] += n
     return tuple(max(max(tx), max(rx)) for tx, rx in zip(send, recv))
