@@ -14,7 +14,7 @@
         <link rel="prev" href="../traffic/">
       
       
-        <link rel="next" href="../scenarios/">
+        <link rel="next" href="../role-pool/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -855,6 +855,29 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../role-pool/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    GPU 角色切换与混合部署
+    
+  </span>
+  
+
+      </a>
     </li>
   
 
@@ -2641,6 +2664,7 @@
 
 
 <h1 id="pd-agent">开放流量下的弹性 PD 与 Agent 调度<a class="headerlink" href="#pd-agent" title="Permanent link">&para;</a></h1>
+<p>在同一批 GPU 上切换 P、D 和混合实例，参见<a href="../role-pool/">固定库存下的弹性 PD 与混合部署</a>。</p>
 <p>v1.15.5 将 <a href="../traffic/">开放流量</a>、<a href="../pd-resources/">PD 分离</a>、<a href="../cache-fabric/">分层缓存</a> 和 <a href="../agent-dag/">Agent DAG</a> 接入同一个事件时钟。三张 B200 的示例中，1P＋2D 可以在 80 QPS 通过队列与请求达标检查，但任务 P99 为 169.78 ms。加上 P99 ≤ 150 ms 等约束后，候选中最大可持续目标到达率降为 <strong>60 QPS</strong>。</p>
 <p><img alt="开放流量、Agent 工作流、P/D 池和数据搬运的关系" src="../open-pd.svg" /></p>
 <h2 id="1">1. 一条外部请求怎样变成多次模型计算<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
@@ -2873,7 +2897,7 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3.8-27b<
 </table>
 <p>可用 <code>result.tasks</code> 查看外部任务结局，<code>requests</code> 查看已执行节点，<code>metrics.tenants</code> 查看各租户命中和延迟，<code>metrics.runs</code> 查看各池卡毫秒与搬运字节。开启 trace 后，以 seed 和 id 对齐 move_decode、cache_migrate、move_complete 和后续 decode 事件。</p>
 <h2 id="5">5. 适用范围<a class="headerlink" href="#5" title="Permanent link">&para;</a></h2>
-<p>联合模式当前要求每个实例内部 DP=EP=1，可配置固定 TP、PP 和上下文并行布局。两池各保留至少一个实例，P 和 D 采用预先划分的库存上限，运行中不把一张卡从 P 改装成 D。示例为短窗口协议与调度验证，没有运行 GPU、真实工具或线上服务。最大 QPS 仅对给定配置、样本和枚举范围成立。</p>
+<p>本页 pd_scaling 使用 DP=EP=1 的独立弹性实例，可配置固定 TP、PP 和上下文并行布局。两池各保留至少一个实例，库存上限预先划分。v1.15.6 起可改用 role_pool 按多 DP、多 EP 物理组切换角色。示例为短窗口协议与调度验证，没有运行 GPU、真实工具或线上服务。最大 QPS 仅对给定配置、样本和枚举范围成立。</p>
 
 
 
@@ -2926,13 +2950,13 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3.8-27b<
         
         
           
-          <a href="../scenarios/" class="md-footer__link md-footer__link--next" aria-label="下一页: 专家、KV、PD 与投机解码">
+          <a href="../role-pool/" class="md-footer__link md-footer__link--next" aria-label="下一页: GPU 角色切换与混合部署">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                专家、KV、PD 与投机解码
+                GPU 角色切换与混合部署
               </div>
             </div>
             <div class="md-footer__button md-icon">
