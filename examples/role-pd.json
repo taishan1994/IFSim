@@ -1,0 +1,7 @@
+{
+  "prefill_device": "b200",
+  "route_policy": "cache_aware",
+  "inventory": {
+    "b200": 3
+  }
+}

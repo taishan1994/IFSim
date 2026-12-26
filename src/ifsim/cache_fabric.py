@@ -49,6 +49,7 @@ class CacheFabric:
         self.cap, self.pd, self.timeline = capacities, active, timeline
         n = self.t.gpus_per_node
         cards = p.plan.cards * workers
+        self.unified = unified
         self.offset = 0 if unified else cards if self.t.colocate else ceil(cards / n) * n
         self.tasks = []
         self.stats, self.bytes = Counter(), Counter()
@@ -65,6 +66,8 @@ class CacheFabric:
         demand[key] = demand.get(key, 0.0) + fraction
 
     def memory(self, demand, ep, fraction):
+        if self.unified:
+            ep = ('read', *ep[1:])
         unit = self.p if ep[0] == "read" else self.d
         self.cap[ep] = unit.device.bandwidth * 1e6
         demand[ep] = demand.get(ep, 0.0) + fraction

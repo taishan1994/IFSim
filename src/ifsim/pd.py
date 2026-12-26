@@ -120,6 +120,7 @@ class PDResult:
 class Job:
     req: Request
     arrival: float
+    local: bool = False
     pr: int = 0
     dr: int = 0
     p: int = -1
@@ -261,7 +262,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         trace = [Request(**r) if isinstance(r, dict) else r for r in requests]
         if cfg.concurrency is not None:
             raise ValueError("explicit PD arrivals cannot use synthetic concurrency")
-    if not trace or len({r.id for r in trace}) != len(trace):
+    if (not trace and not service) or len({r.id for r in trace}) != len(trace):
         raise ValueError("expected nonempty trace with unique IDs")
     joint_cache = bool(cache and cache.topology)
     if any(r.needs_graph for r in trace) and not joint_cache:
@@ -282,14 +283,17 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     p_plan = cfg.prefill_plan
     if not model.experts and max(p_plan.ep, plan.ep) > 1:
         raise Incompatible("EP requires a routed model")
+    pooled = bool(service and service.cfg.role_pool)
     np, nd = cfg.prefill_instances, cfg.decode_instances
+    if pooled:
+        np = nd = len(service.cfg.role_pool.initial)
     if ((cfg.prefill_card_limit and np*p_plan.cards > cfg.prefill_card_limit) or
             (cfg.decode_card_limit and nd*plan.cards > cfg.decode_card_limit)):
         raise Incompatible("PD instance count exceeds inventory")
     src = DEVICES[cfg.prefill_device] if isinstance(cfg.prefill_device, str) else cfg.prefill_device
     p_opts = dict(options, execution_profile=cfg.prefill_profile)
     p_cards, d_cards = np*p_plan.cards, nd*plan.cards
-    if unified:
+    if unified or pooled:
         d_cards = 0
     hourly = p_cards*cfg.prefill_hourly+d_cards*cfg.decode_hourly
     if cfg.budget_per_hour is not None and hourly > cfg.budget_per_hour+EPS:
@@ -311,7 +315,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     share = cache.topology.dma_share if joint_cache and cfg.dma_share is None else cfg.dma_share
     p = Compute(model, replace(p_plan, dp=1), p_opts, src, cfg.prefill_topology,
                 cfg.layerwise or share is not None)
-    d = p if unified else Compute(model, replace(plan, dp=1), options, device, topology, share is not None)
+    d = p if unified else Compute(model, replace(plan, dp=1), p_opts if pooled else options, device, topology, share is not None)
     block = options.get("block", 1)
     budget = max_num_batched_tokens or model.context
     cap = min(prefill_chunk_size or model.context, budget)
@@ -333,7 +337,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     if cache:
         params = (cache, model, p.plan, src, options, trace, timeline if cfg.trace else None)
         if joint_cache:
-            fabric = CacheFabric(cache, p, d, np, capacities, active, params[-1], unified)
+            fabric = CacheFabric(cache, p, d, np, capacities, active, params[-1], unified or pooled)
             store = JointStore(*params, fabric=fabric, workers=np, cap=cap, target=target_ttft_ms)
         else:
             store = PrefixStore(*params)
@@ -362,7 +366,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         span = block*layout.kv_ranks
         total = 0
         for j in jobs:
-            length = j.req.prompt+(0 if prefill and not unified else j.req.output-1)
+            length = j.req.prompt+(0 if prefill and not (unified or j.local) else j.req.output-1)
             # Only a pinned, page-aligned local prefix aliases the persistent pool.
             reused = len(j.pinned)*store.width if store and (prefill or unified) and not model.window else 0
             total += ceil((min(window, length)-reused)/span)
@@ -370,7 +374,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 
     def launch(unit, worker, jobs, lanes, prefill):
         live = (p_live if prefill else d_live)[worker]
-        if unified:
+        mixed = pooled and service.hybrid(worker)
+        if unified or mixed:
             live = list(dict.fromkeys(p_live[worker]+d_live[worker]))
         attr = "pr" if prefill else "dr"
         parts = []
@@ -379,7 +384,11 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             group = [x for j, x in zip(jobs, lanes) if getattr(j, attr) == rank]
             parts.append((group, pages(local, unit.plan, prefill), len(local)-len(group)))
         bill = unit.price(worker, parts)
-        event = dict(kind="prefill" if prefill else "decode", worker=worker,
+        phase = "prefill" if prefill else "decode"
+        if mixed and any(x.decode for x in lanes):
+            phase = "mixed" if any(not x.decode for x in lanes) else "decode"
+            service.totals[phase+"_rounds"] += 1
+        event = dict(kind=phase, worker=worker,
                      start_ms=now, isolated_ms=bill["ms"], ids=[j.req.id for j in jobs],
                      queries=[x.query for x in lanes], ep_tokens=[sum(x.query for x in a) for a, _, _ in parts],
                      tokens=bill["tokens"], reserved_pages=sum(x[1] for x in parts),
@@ -387,11 +396,11 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if cfg.trace:
             timeline.append(event)
         key = ("read" if prefill else "write", worker)
-        clocks[key] = RoundClock(unit, worker, jobs, lanes, bill, event, prefill and cfg.layerwise)
+        clocks[key] = RoundClock(unit, worker, jobs, lanes, bill, event, prefill and cfg.layerwise and not mixed)
 
     def send(j, lane, layer):
         nonlocal total_bytes
-        if unified or j.req.output == 1 or not (cfg.pipeline or lane.emit):
+        if unified or j.local or lane.decode or j.req.output == 1 or not (cfg.pipeline or lane.emit):
             return
         lo = max(lane.history if cfg.pipeline and lane.history != j.hit else 0, j.req.prompt-window)
         end = lane.history+lane.query
@@ -428,14 +437,14 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         # A P worker admits new prompts at chunk boundaries. D reserves slots at admission.
         senders, receivers = [], []
         for i, live in enumerate(p_live):
-            if service and not service.available("P",i,j,live):
-                continue
             if unified and any(x.first is not None for x in d_live[i]):
                 continue
             if ("read", i) in clocks and not (cache and cache.prefetch):
                 continue
             for rank in range(p.plan.ep):
                 retained = [x for x in live if x.pr == rank]
+                if service and not service.available("P", i, j, retained, rank):
+                    continue
                 prompts = [x for x in retained if x.first is None]
                 if (len(prompts) < min(p.plan.batch, budget)
                         and len(retained) < source_slots):
@@ -446,10 +455,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             receivers.append((-1, 0, []))
         else:
             for k, live in enumerate(d_live):
-                if service and not service.available("D",k,j,live):
-                    continue
                 for rank in range(d.plan.ep):
                     reserved = [x for x in live if x.dr == rank]
+                    if service and not service.available("D", k, j, reserved, rank):
+                        continue
                     if len(reserved) < slots:
                         receivers.append((k, rank, reserved))
         if not receivers:
@@ -479,10 +488,18 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             ahead = sum(f[1] for f in active if f[0].p == i or f[0].d == k)
             rate = min(cfg.bandwidth_gbs, cfg.send_gbs or inf, cfg.receive_gbs or inf)
             move = (info["bytes"]+ahead)/(rate*1e6)+info["startup_ms"]
+            if pooled and i == k:
+                move = 0
             tail = step*((j.req.predicted_output or j.req.output)-1)
             return (max(first+queued_p+move, queued_d)+tail, queued_d, *base)
 
-        (i, pr, _, _), (k, dr, _) = min(product(senders, receivers), key=score)
+        pairs = product(senders, receivers)
+        if pooled and j.req.output > 1:
+            pairs = ((a,b) for a,b in pairs if service.pair(a[:2], b[:2]))
+        best = min(pairs, key=score, default=None)
+        if best is None:
+            return None
+        (i, pr, _, _), (k, dr, _) = best
         if unified and j.req.output > 1:
             return i, pr, i, pr
         return i, pr, k, dr
@@ -494,14 +511,14 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                     push(j.write_end, "unpin", j)
                 else:
                     p_live[j.p].remove(j)
-            if store and not unified:
+            if store and not (unified or j.local):
                 for e in j.pinned:
                     e.pins -= 1
             j.ready = now
 
     def finish(j):
         r = j.req
-        if store and unified:
+        if store and (unified or j.local):
             for e in j.pinned:
                 e.pins -= 1
         if cfg.trace:
@@ -554,6 +571,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                                route["bytes"]/info["bytes"])
             for key, dev in ((("read", j.p, route["src"]), src),
                              (("write", j.d, route["dst"]-info["target_offset"]), device)):
+                if pooled:
+                    key = ('read', *key[1:])
                 capacities[key] = dev.bandwidth*1e6
                 demand[key] = demand.get(key, 0.)+route["bytes"]/info["bytes"]
         active.append([j, info["bytes"], demand, end_token, layer])
@@ -587,7 +606,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 continue
             del clocks[key]
             clock.event.update(end_ms=now, hbm_stall_ms=clock.delay)
-            if key[0] == "read":
+            if clock.event["kind"] != "decode":
                 pre_ms += now-clock.event["start_ms"]
             else:
                 dec_ms += now-clock.event["start_ms"]
@@ -596,7 +615,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             for j, lane in zip(clock.jobs, clock.lanes):
                 if service:
                     service.tokens(now,lane)
-                if key[0] == "read":
+                if not lane.decode:
                     if not cfg.layerwise:
                         send(j, lane, None)
                     j.history += lane.query
@@ -623,6 +642,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if events and events[0][0] <= now+EPS:
             continue
         if service:
+            service.solo = solo
             service.update(waiting, len(reports))
             if service.finished and not fabric.tasks:
                 break
@@ -640,6 +660,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                     break
                 j = waiting.popleft()
             j.p, j.pr, j.d, j.dr = choice
+            j.local = pooled and service.hybrid(j.p)
             j.start = now
             admissions += 1
             if store:
@@ -659,6 +680,15 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             for rank in range(p.plan.ep):
                 prompts = [j for j in live if j.pr == rank and j.first is None and j.cache_ready <= now+EPS]
                 remaining = budget
+                if pooled and service.hybrid(i):
+                    for job in d_live[i]:
+                        if job.dr != rank or job.ready is None or job.generated >= job.req.output:
+                            continue
+                        if job.generated == 1:
+                            job.decode_wait = now-job.ready
+                        batch.append(job)
+                        lanes.append(Lane(job.req.id, job.req.prompt+job.generated-1, 1, True, True, 0))
+                        remaining -= 1
                 for n, j in enumerate(prompts):
                     q = min(cap, j.req.prompt-j.history, remaining//(len(prompts)-n))
                     if store and any(store.limit) and model.gdn_layers and j.history < len(store.paths[j.req.id])*store.width:
@@ -670,6 +700,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 max_p_batch = max(max_p_batch, len(batch))
                 launch(p, i, batch, lanes, True)
         for k, live in enumerate(d_live):
+            if pooled and service.hybrid(k):
+                continue
             if ("write", k) in clocks or (unified and (("read", k) in clocks or any(
                     x.first is None for x in p_live[k]))):
                 continue
@@ -686,7 +718,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             break
         copies, startup = fabric.dispatch(now) if fabric else ([], inf)
         flows = active+[t.flow for t in copies]
-        rates, samples = arbitrate(clocks, flows, capacities, share, fair_rates, cfg.trace or bool(fabric), unified)
+        rates, samples = arbitrate(clocks, flows, capacities, share, fair_rates, cfg.trace or bool(fabric), unified or pooled)
         spans = [x[1]/rate for x, rate in zip(flows, rates)]
         boundary = min(((c.limit-c.progress)/c.speed for c in clocks.values()), default=inf)
         dt = min(startup, boundary, min(spans, default=inf), events[0][0]-now if events else inf)

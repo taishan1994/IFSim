@@ -151,6 +151,7 @@ def main():
     parser.add_argument("--pd", help="heterogeneous P/D pool configuration JSON file")
     parser.add_argument("--pd-prefill-batches", type=int, nargs="+")
     parser.add_argument("--pd-prefill-plans", nargs="+", help="P instance Plan JSON files")
+    parser.add_argument("--pool-policies",help="JSON array of RolePool policies")
     parser.add_argument("--pd-routings", choices=ROUTES, nargs="+")
     parser.add_argument("--pd-concurrencies", type=int, nargs="+", help="closed-loop client counts for PD search")
     parser.add_argument("--kv-sources", nargs="+", help="search source Plan JSON files")
@@ -261,6 +262,11 @@ def main():
             with open(path, encoding="utf-8-sig") as f:
                 return Plan(**json.load(f))
 
+        if a.pool_policies:
+            if a.command != "search" or not (a.traffic and a.pd):
+                parser.error("--pool-policies requires search --traffic --pd")
+            with open(a.pool_policies,encoding="utf-8-sig") as f:
+                options["pool_policies"]=json.load(f)
         if a.traffic:
             with open(a.traffic,encoding="utf-8-sig") as f:
                 options["traffic"]=json.load(f)

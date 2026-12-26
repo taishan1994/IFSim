@@ -84,6 +84,8 @@ class JointStore(PrefixStore):
             blocks = self.sites[site]
             return next((i for i, n in enumerate(path) if n not in blocks), len(path))
 
+        if not self.locations:
+            return
         site = max(self.locations, key=matches)
         blocks = self.sites[site]
         for node in path[: matches(site)]:
@@ -408,7 +410,7 @@ class JointStore(PrefixStore):
                     deps.update(unfinished(self.pending.pop(old, ())))
                 self.clock += 1
                 e = Entry(node, 0, self.clock, cost_ms)
-                if decoded and self.fabric.p is not self.fabric.d:
+                if decoded and not job.local and self.fabric.p is not self.fabric.d:
                     info = self.volume(self.fabric.d.plan, job.dr, job.pr)
                     demand = {"fabric": 1.0}
                     for flow in info["flows"]:

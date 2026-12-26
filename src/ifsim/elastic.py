@@ -120,7 +120,7 @@ class Gateway:
                 raise Incompatible("PD tenant reservations exceed batch")
             for i in range(self.minimum[side]):
                 self.ready.add((side, i))
-            if len(live) > self.minimum[side]:
+            if len(live) > self.minimum[side] or self.cfg.role_pool:
                 unit = self.units[side]
                 opts = dict(options)
                 if side == "P":
@@ -149,7 +149,9 @@ class Gateway:
         self.locations()
 
     def locations(self):
-        self.store.locations = [(i, 0) for side, i in sorted(self.ready) if side == "P"]
+        self.store.locations = [
+            (i, rank) for side, i in sorted(self.ready) if side == "P" for rank in range(self.store.ep)
+        ]
 
     def event(self, kind, **kw):
         if self.pd.trace:
@@ -171,7 +173,7 @@ class Gateway:
     def done(self, k):
         self.active[self.owners[k]] -= 1
 
-    def available(self, side, i, j, live):
+    def available(self, side, i, j, live, rank=0):
         if (side, i) not in self.ready:
             return False
         local = Counter(self.owners[x.req.id] for x in live if side == "D" or x.first is None)
@@ -217,7 +219,7 @@ class Gateway:
         (task,) = self.f.submit(marker, action, node, size, [demand], set(deps), self.now)
         return task
 
-    def load(self, key):
+    def load(self, key, fraction=1.0):
         side, i = key
         weights = self.weights[side]
         size = sum(weights)
@@ -229,11 +231,13 @@ class Gateway:
             if w:
                 self.f.memory(demand, ep, w / size)
                 self.f.link(demand, "pcie", self.f.node(ep), w / size)
-        self.boot[key] = self.submit(key, "load", size, demand)
+        self.boot[key] = self.submit(key, "load", ceil(size * fraction), demand)
 
     def copy(self, src, dst, action, limit):
+        if isinstance(src, int):
+            return sum(self.copy((src, r), (dst, r), action, limit) for r in range(self.store.ep))
         s = self.store
-        origin, target = (src, 0), (dst, 0)
+        origin, target = src, dst
         dest = s.sites[target]
         n = 0
         for e in sorted(s.sites[origin].values(), key=lambda e: (s.tree.depth[e.node], -e.uses, -e.stamp)):
@@ -267,7 +271,12 @@ class Gateway:
                 or job.generated >= job.req.output
             ):
                 continue
-            targets = [k for k, v in enumerate(live) if self.available("D", k, job, v)]
+            targets = [
+                k
+                for k, v in enumerate(live)
+                if self.available("D", k, job, [x for x in v if x.dr == job.dr], job.dr)
+                and (not self.cfg.role_pool or not self.hybrid(k))
+            ]
             if not targets:
                 continue
             target = min(targets, key=lambda k: len(live[k]))
@@ -281,7 +290,7 @@ class Gateway:
                 device=unit.device,
                 kv_dtype=self.options.get("kv_dtype", "bf16"),
                 kv_group_size=self.options.get("kv_group_size"),
-                routes=[(0, 0, 1)],
+                routes=[(job.dr, job.dr, 1)],
             )
             demand = {}
             for flow in info["flows"]:
@@ -331,7 +340,7 @@ class Gateway:
         self.tick = self.now + self.cfg.scale_interval_ms
         self.locations()
 
-    def cleanup(self):
+    def settle_moves(self):
         for job, (task, target) in list(self.moving.items()):
             if task.end is not None:
                 self.live["D"][job.d].remove(job)
@@ -339,6 +348,9 @@ class Gateway:
                 self.totals["migration_count"] += 1
                 self.event("move_complete", id=job.req.id, target=target)
                 del self.moving[job]
+
+    def cleanup(self):
+        self.settle_moves()
         for key, task in list(self.boot.items()):
             if task.end is not None:
                 side, i = key
@@ -428,6 +440,9 @@ class Gateway:
             self.card_ms += ms
             self.totals[side + "_card_ms"] += ms
             self.cost += ms * (self.pd.prefill_hourly if side == "P" else self.pd.decode_hourly) / 3600000
+        self.account_queue(dt)
+
+    def account_queue(self, dt):
         if self.cfg.warmup_ms <= self.now < self.cfg.horizon:
             q = self.queued()
             self.queue_area[int(self.now >= self.cfg.warmup_ms + self.cfg.duration_ms / 2)] += q * dt
@@ -526,34 +541,29 @@ def simulate_pd(
         raise Incompatible("PD cap below warm floor")
     if cfg.min_replicas != 1 or cfg.max_replicas != 1 or cfg.target_slots is not None:
         raise ValueError("use pd_scaling and PD instance caps instead of single-pool replica controls")
-    if max(plan.dp, plan.ep, pd.prefill_plan.dp, pd.prefill_plan.ep) > 1:
-        raise ValueError("open PD uses individual replicas with DP=EP=1")
+    controller = Gateway
+    if cfg.role_pool:
+        from .role_pool import RoleGateway, physical_layout
+
+        pd = physical_layout(pd, plan, device, topology, options, cfg)
+        controller = RoleGateway
+    elif cfg.pd_scaling and max(plan.dp, plan.ep, pd.prefill_plan.dp, pd.prefill_plan.ep) > 1:
+        raise ValueError("use role_pool for elastic DP/EP groups")
     if pd.concurrency:
         raise ValueError("open arrivals cannot use PD concurrency")
     cache = replace(cache, topology=cache.topology or {}, trace=cfg.trace or pd.trace or cache.trace)
     if not pd.prefill_hourly and not pd.decode_hourly:
         pd = replace(pd, prefill_hourly=cfg.gpu_hourly, decode_hourly=cfg.gpu_hourly)
     cards = plan.cards * pd.decode_instances + pd.prefill_plan.cards * pd.prefill_instances
+    if cfg.role_pool:
+        cards = len(cfg.role_pool.initial) * plan.cards
     runs, events, reports, tasks = [], [], [], []
     for seed in cfg.seeds:
         trace, owners, info = workload(cfg, seed, prompt, output, cache, requests, agent)
-        ctrl = Gateway(cfg, seed, owners)
+        ctrl = controller(cfg, seed, owners)
+        ctrl.shape = prompt, output
         ctrl.cfg_p_budget = options["max_num_batched_tokens"] or model.context
         ctrl.topology = topology
-        if not trace:
-            ctrl.now = cfg.horizon
-            stats = ctrl.summary()
-            rule = cfg.pd_scaling or PDScaling(pd.prefill_instances, pd.decode_instances)
-            stats["cost"] = (
-                cfg.horizon
-                * (
-                    rule.min_p * pd.prefill_plan.cards * pd.prefill_hourly
-                    + rule.min_d * plan.cards * pd.decode_hourly
-                )
-                / 3600000
-            )
-            runs.append(stats)
-            continue
         stats = run_pd(
             model,
             plan,
@@ -623,6 +633,8 @@ def search_open(
     pd_routings,
     min_cache_hit_rate,
     max_cache_hbm_bytes,
+    dp_sizes,
+    ep_sizes,
     **other,
 ):
     from .planner import predict
@@ -676,8 +688,13 @@ def search_open(
     for key, value in (("target_ttft_ms", max_ttft_ms), ("target_tpot_ms", max_tpot_ms)):
         if value is not None:
             opts[key] = min(value, opts.get(key) or inf)
-    axes = [rates, batches, caches]
+    policies = opts.pop("pool_policies", [cfg.role_pool])
+    if not isinstance(policies, (list, tuple)) or any(v is None for v in policies if policies != [None]):
+        raise ValueError("pool_policies must be a list of role configurations")
+    axes = [rates, batches, caches, policies]
     for values, base in [
+        (dp_sizes, 1),
+        (ep_sizes, 1),
         (tp_sizes, 1),
         (pp_sizes, 1),
         (cp_sizes, 1),
@@ -691,13 +708,22 @@ def search_open(
     if not all(axes):
         raise ValueError("empty PD search sweep")
     rows = []
-    for q, b, cache, tp, pp, cp, pcp, dcp, chunk, source, route in product(*axes):
+    for q, b, cache, policy, dp, ep, tp, pp, cp, pcp, dcp, chunk, source, route in product(*axes):
         if max_cache_hbm_bytes is not None and cache.hbm_bytes > max_cache_hbm_bytes:
             continue
         source = Plan(**source) if isinstance(source, dict) else source
-        plan = Plan(tp=tp, pp=pp, batch=b, cp=cp, pcp=pcp, dcp=dcp)
-        for np in range(1, cards // source.cards + 1):
+        plan = Plan(dp=dp, ep=ep, tp=tp, pp=pp, batch=b, cp=cp, pcp=pcp, dcp=dcp)
+        traffic = replace(cfg, qps=q, role_pool=policy)
+        if traffic.role_pool:
+            used = len(traffic.role_pool.initial) * plan.cards
+            if used > cards or (used != cards and not pd.allow_unused):
+                continue
+            if not pd_prefill_plans:
+                source = plan
+        for np in [1] if traffic.role_pool else range(1, cards // source.cards + 1):
             nd, extra = divmod(cards - np * source.cards, plan.cards)
+            if traffic.role_pool:
+                nd, extra = 1, 0
             if extra and not pd.allow_unused:
                 continue
             for n in range(1 if pd.allow_unused else max(1, nd), nd + 1):
@@ -708,7 +734,7 @@ def search_open(
                     row = predict(
                         model,
                         plan,
-                        traffic=replace(cfg, qps=q),
+                        traffic=traffic,
                         pd=layout,
                         prefix_cache=cache,
                         **dict(opts, prefill_chunk_size=chunk),

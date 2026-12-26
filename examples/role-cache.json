@@ -1,0 +1,9 @@
+{
+  "block_tokens": 128,
+  "hbm_bytes": 419430400,
+  "shared_tokens": 256,
+  "topology": {
+    "gpus_per_node": 4,
+    "colocate": true
+  }
+}

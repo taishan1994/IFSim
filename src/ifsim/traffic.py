@@ -101,6 +101,39 @@ class PDScaling:
 
 
 @dataclass(frozen=True)
+class RolePool:
+    """One letter per physical group of DP workers."""
+    initial: str = "H-"
+    mode: str = "auto"
+    min_active: int = 1
+    split_at: int = 2
+    switch_ms: float = 10
+    reuse_fraction: float = 1
+    forecast_ms: float = 0
+    utilization: float = 0.8
+    warm_blocks: int = 0
+    migrate: bool = True
+
+    def __post_init__(self):
+        dimensions(min_active=self.min_active, split_at=self.split_at)
+        PDScaling(warm_blocks=self.warm_blocks, migrate=self.migrate)
+        if not isinstance(self.initial, str) or set(self.initial) - set("PDH-"):
+            raise ValueError("invalid physical group roles")
+        if "H" not in self.initial and not {"P", "D"} <= set(self.initial):
+            raise ValueError("initial roles need H or a P/D pair")
+        if self.mode not in ("static", "auto", "split", "hybrid"):
+            raise ValueError("invalid role mode")
+        if self.min_active > len(self.initial.strip().replace("-", "")) or (
+            self.mode == "split" and len(self.initial) < 2
+        ):
+            raise ValueError("insufficient groups")
+        if not 0 <= self.reuse_fraction <= 1 or not 0 < self.utilization <= 1:
+            raise ValueError("invalid reuse or utilization")
+        if any(not isfinite(x) or x < 0 for x in (self.switch_ms, self.forecast_ms)):
+            raise ValueError("invalid role timing")
+
+
+@dataclass(frozen=True)
 class TrafficConfig:
     qps: float
     duration_ms: float = 10000
@@ -131,8 +164,13 @@ class TrafficConfig:
     min_samples: int = 10
     trace: bool = False
     pd_scaling: PDScaling | None = None
+    role_pool: RolePool | None = None
 
     def __post_init__(self):
+        if isinstance(self.role_pool, dict):
+            object.__setattr__(self, "role_pool", RolePool(**self.role_pool))
+        if self.role_pool is not None and (not isinstance(self.role_pool, RolePool) or self.pd_scaling is not None):
+            raise ValueError("role_pool requires RolePool and replaces pd_scaling")
         if isinstance(self.pd_scaling, dict):
             object.__setattr__(self, "pd_scaling", PDScaling(**self.pd_scaling))
         if self.pd_scaling is not None and not isinstance(self.pd_scaling, PDScaling):
@@ -587,6 +625,8 @@ def simulate(traffic, model, plan, device, topology, prompt, output, **options):
     cfg = TrafficConfig(**traffic) if isinstance(traffic, dict) else traffic
     if not isinstance(cfg, TrafficConfig):
         raise TypeError("expected TrafficConfig")
+    if cfg.role_pool is not None:
+        raise ValueError("role_pool requires pd")
     if cfg.pd_scaling is not None:
         raise ValueError("pd_scaling requires pd")
     if plan.dp != 1 or plan.ep != 1 or options["cp_algorithm"] == "auto":

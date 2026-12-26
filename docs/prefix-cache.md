@@ -1,5 +1,7 @@
 # Prefix Cache 与多级缓存搜索
 
+在同一批 GPU 上切换 P、D 和混合实例，参见[固定库存下的弹性 PD 与混合部署](role-pool.md)。
+
 需要按租户隔离前缀或预热扩容实例时，参见[开放流量下的弹性 PD 与 Agent 调度](open-pd.md)。
 
 只根据历史访问估计未来复用次数，参见[Agent 随机仿真与尾延迟搜索](agent-mc.md)。

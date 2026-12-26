@@ -1,0 +1,28 @@
+{
+  "qps": 60,
+  "seeds": [
+    11
+  ],
+  "duration_ms": 500,
+  "warmup_ms": 250,
+  "arrivals": "burst",
+  "scale_interval_ms": 50,
+  "idle_ms": 100,
+  "burst_period_ms": 300,
+  "startup_ms": 5,
+  "storage_gbs": 1000,
+  "host_gbs": 1000,
+  "min_success": 0.8,
+  "max_drift": 0.3,
+  "tenants": [
+    {
+      "name": "alpha",
+      "prefix_group": "shared"
+    },
+    {
+      "name": "beta",
+      "prefix_group": "shared"
+    }
+  ],
+  "gpu_hourly": 5
+}

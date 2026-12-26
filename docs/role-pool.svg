@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 346" role="img" aria-labelledby="title">
+<title id="title">两个物理组在混合与分离模式间的切换示意</title>
+<style>text{font:17px 'Microsoft YaHei',sans-serif;fill:#132e45} .label{font-size:15px;fill:#49647a} .strong{font-weight:bold;font-size:21px}</style>
+<rect width="960" height="346" rx="18" fill="#f5f8fc"/>
+<text x="30" y="40" class="strong">固定两组 GPU · 同一时钟上的角色变化</text>
+<text x="924" y="39" text-anchor="end" class="label">示意图 · 时间不按比例</text>
+<g text-anchor="middle">
+<text x="208" y="88">混合合批</text><text x="362" y="88">停止接单</text><text x="531" y="88">分离运行</text><text x="707" y="88">负载回落</text><text x="854" y="88">混合运行</text>
+<text x="68" y="145">组 0</text><text x="68" y="223">组 1</text>
+<g fill="#d8eee9"><rect x="122" y="108" width="172" height="60" rx="8"/><rect x="122" y="186" width="172" height="60" rx="8"/><rect x="774" y="108" width="154" height="60" rx="8"/></g>
+<g fill="#ffebc7"><rect x="300" y="108" width="124" height="138" rx="8"/><rect x="646" y="108" width="122" height="138" rx="8"/></g>
+<rect x="430" y="108" width="210" height="60" rx="8" fill="#d8e7fc"/><rect x="430" y="186" width="210" height="60" rx="8" fill="#e7defb"/>
+<rect x="774" y="186" width="154" height="60" rx="8" fill="#e0e6ec"/>
+<text x="208" y="145">H · 本地 KV</text><text x="208" y="223">H · 本地 KV</text>
+<text x="362" y="157">排空请求</text><text x="362" y="187">复用权重</text><text x="362" y="217">重建运行态</text>
+<text x="535" y="145">P · Prefill</text><text x="535" y="223">D · Decode</text>
+<path d="M600 148v56m-6-7 6 7 6-7" stroke="#475eab" stroke-width="2" fill="none"/>
+<text x="581" y="183" class="label">KV</text>
+<text x="707" y="165">排空或迁移</text><text x="707" y="195">释放空闲组</text>
+<text x="851" y="145">H · 本地 KV</text><text x="851" y="223">离线</text>
+</g>
+<path d="M122 270h806l-8-5m8 5-8 5" fill="none" stroke="#7892a8" stroke-width="2"/>
+<text x="30" y="276">时间</text><text x="122" y="311" class="label">切换中的 GPU 持续计费。没有可用的 D 目标时，已接收的请求留在原组执行至结束。</text>
+</svg>
