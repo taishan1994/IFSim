@@ -176,7 +176,10 @@ def main():
     parser.add_argument("--batches", type=int, nargs="+")
     parser.add_argument("--max-ttft-ms", type=float)
     parser.add_argument("--max-tpot-ms", type=float)
-    parser.add_argument("--objective", choices=["throughput", "latency", "goodput"])
+    parser.add_argument("--objective", choices=["throughput", "latency", "goodput", "task_goodput", "task_latency", "task_cost"])
+    parser.add_argument("--max-task-ms", type=float)
+    parser.add_argument("--max-cost-per-task", type=float)
+    parser.add_argument("--min-task-goodput", type=float)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--requests", help="JSON arrival trace, batch sets per-replica slots")
     parser.add_argument("--scheduling-policy", choices=["fcfs", "priority"], default="fcfs")
@@ -248,6 +251,11 @@ def main():
             with open(path, encoding="utf-8-sig") as f:
                 return Plan(**json.load(f))
 
+        for key in ("max_task_ms","max_cost_per_task","min_task_goodput"):
+            if getattr(a,key) is not None:
+                if a.command != "search" or not (a.prefix_cache or a.cache_configs):
+                    parser.error("task constraints require cache search")
+                options[key] = getattr(a,key)
         if a.prefix_cache:
             with open(a.prefix_cache, encoding="utf-8-sig") as f:
                 options["prefix_cache"] = json.load(f)

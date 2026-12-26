@@ -14,7 +14,8 @@ from .graph_pool import GraphPool
 from .pd_resources import RoundClock, arbitrate
 from .reshard import reshard_kv
 from .prefix_cache import PrefixCacheConfig, PrefixStore
-from .joint_cache import JointStore, expand_turns
+from .joint_cache import JointStore
+from .agent import AgentGraph
 from .cache_fabric import CacheFabric
 from .schedule import Incompatible
 from .theory import Topology
@@ -227,7 +228,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     cfg = PDConfig(**pd) if isinstance(pd, dict) else pd
     if unified:
         cfg = PDConfig(prefill_plan=plan, prefill_device=device, prefill_topology=topology,
-                       prefill_profile=options.get("execution_profile"), trace=cache.trace,
+                       prefill_profile=options.get("execution_profile"), trace=cache.trace, prefill_hourly=cache.gpu_hourly,
                        route_policy=cache.route_policy, source_slots=plan.batch)
     elif isinstance(cfg, PDConfig) and cache and cache.trace:
         cfg = replace(cfg, trace=True)
@@ -263,9 +264,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     if not trace or len({r.id for r in trace}) != len(trace):
         raise ValueError("expected nonempty trace with unique IDs")
     joint_cache = bool(cache and cache.topology)
-    if any(r.parent_id or r.generated_ids is not None for r in trace) and not joint_cache:
+    if any(r.needs_graph for r in trace) and not joint_cache:
         raise ValueError("turn chains and generated cache blocks require a cache topology")
-    trace, roots, children = expand_turns(trace)
+    graph = AgentGraph(trace)
+    trace, roots = graph.trace, graph.roots
     if any(r.prompt+r.output > model.context for r in trace):
         raise Incompatible("PD request exceeds model context")
     if options.get("kernel_details") and not cfg.trace:
@@ -491,9 +493,15 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if store and unified:
             for e in j.pinned:
                 e.pins -= 1
-        for child in children.get(r.id, ()):
-            arrival = max(child.arrival_ms, now+child.think_ms)
-            push(arrival, "arrival", Job(child, arrival))
+        if cfg.trace:
+            for k in graph.edges[r.id]:
+                if graph.nodes[k].tool_delays:
+                    push(now+graph.delays[r.id,k], "tool_return", (r.id,k,now))
+        for child, arrival in graph.complete(r.id, now):
+            successor = Job(child, arrival)
+            if fabric and arrival > now and cache.prefetch_policy == "future":
+                store.prefetch_turn(successor, now)
+            push(arrival, "arrival", successor)
         reports.append(dict(id=r.id, arrival_ms=j.arrival, p=j.p, d=j.d, pr=j.pr, dr=j.dr, queue_ms=j.start-j.arrival,
                             **(dict(cache_hit_tokens=j.hit, computed_prompt=r.prompt-j.hit,
                                     cache_tiers=dict(j.hit_tiers), cache_ready_ms=j.cache_ready,
@@ -538,6 +546,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             _, _, kind, data = heappop(events)
             if kind == "arrival":
                 waiting.append(data)
+            elif kind == "tool_return":
+                parent, child, start = data
+                timeline.append(dict(kind=kind, id=child, parent_id=parent, start_ms=start, end_ms=now))
             elif kind == "unpin":
                 p_live[data.p].remove(data)
             elif kind == "network":
@@ -582,7 +593,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                         finish(j)
         if events and events[0][0] <= now+EPS:
             continue
-        if fabric and cache.prefetch_policy == "slack" and len(waiting) > 1:
+        if fabric and cache.prefetch_policy in ("slack", "future") and len(waiting) > 1:
             waiting = deque(sorted(waiting, key=lambda x: x.arrival+min(
                 x.req.ttft_budget_ms or inf, target_ttft_ms or inf)-store.suffix(x.req.prompt, 0, len(store.paths[x.req.id]) * store.width)))
         while waiting:
@@ -714,6 +725,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     joint = sorted(set(tt["missed_ids"]+tp["missed_ids"]))
     missed = set(joint)
     good = sum(r.output for r in trace if r.id not in missed)
+    if fabric:
+        metrics.update(graph.summarize(reports, missed, elapsed, metrics["run_cost"]))
     metrics["goodput_tps"] = good*1000/elapsed
     metrics["good_tokens"] = good
     metrics["source_slots"] = source_slots
@@ -799,7 +812,8 @@ def search_pd(model, cards, pd, batches, pd_concurrencies, kwargs, objective,
                     r = predict(model, target, pd=config, prefix_cache=cache, **opts)
                 except Incompatible:
                     continue
-                if r.joint_slo["met"] or (objective == "goodput" and r.metrics["goodput_tps"] > 0):
+                if (r.metrics["good_tasks"] > 0 if objective.startswith("task_") else
+                        r.joint_slo["met"] or (objective == "goodput" and r.metrics["goodput_tps"] > 0)):
                     r.metrics["search_options"] = dict(zip(varying, combo))
                     rows.append(r)
     if objective == "goodput":

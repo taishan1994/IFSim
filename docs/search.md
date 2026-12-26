@@ -1,5 +1,7 @@
 # 搜索部署方案
 
+按任务延迟、达标任务数和单位成本比较候选，参见[Agent DAG 与任务级联合搜索](agent-dag.md)。
+
 要比较缓存拓扑、回读策略和热点复制的有效吞吐，参见[缓存链路仲裁与 Agent 多轮复用](cache-fabric.md)。
 
 按实算命中率、HBM 预留和延迟目标搜索缓存配置，参阅[Prefix Cache 复现实例](prefix-cache.md)。

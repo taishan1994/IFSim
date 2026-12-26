@@ -30,6 +30,7 @@ class PrefixCacheConfig:
     prefetch_policy: str = "fifo"
     replicate_after: int | None = None
     max_replicas: int = 2
+    gpu_hourly: float = 0.
 
     def __post_init__(self):
         dimensions(block_tokens=self.block_tokens, max_replicas=self.max_replicas)
@@ -41,9 +42,9 @@ class PrefixCacheConfig:
             dimensions(replicate_after=self.replicate_after)
             if not self.sharing:
                 raise ValueError("replication requires sharing")
-        if self.read_policy not in ("reuse", "fastest", "deadline") or self.prefetch_policy not in ("fifo", "slack"):
+        if self.read_policy not in ("reuse", "fastest", "deadline") or self.prefetch_policy not in ("fifo", "slack", "future"):
             raise ValueError("invalid cache schedule")
-        if self.topology is None and (self.replicate_after or self.read_policy != "reuse"
+        if self.topology is None and (self.policy == "future" or self.replicate_after or self.read_policy != "reuse"
                                       or self.prefetch_policy != "fifo"):
             raise ValueError("joint cache policies require topology")
         for n in (self.hbm_bytes, self.dram_bytes, self.nvme_bytes, self.shared_tokens):
@@ -54,8 +55,12 @@ class PrefixCacheConfig:
             raise ValueError("invalid cache startup")
         if self.route_policy not in ("least_loaded", "round_robin", "cache_aware"):
             raise ValueError("invalid single-pool cache route policy")
-        if self.policy not in ("lru", "lfu", "cost"):
-            raise ValueError("cache policy must be lru, lfu or cost")
+        if self.prefetch_policy == "future" and not self.prefetch:
+            raise ValueError("future prefetch requires prefetch=True")
+        if not isfinite(self.gpu_hourly) or self.gpu_hourly < 0:
+            raise ValueError("invalid GPU hourly cost")
+        if self.policy not in ("lru", "lfu", "cost", "future"):
+            raise ValueError("cache policy must be lru, lfu, cost or future")
         if any(type(flag) is not bool for flag in (self.sharing, self.prefetch, self.trace)):
             raise ValueError("cache flags must be boolean")
 
@@ -235,7 +240,7 @@ class PrefixStore:
         self.peaks[TIERS[tier]] = max(self.peaks[TIERS[tier]], min(len(resident)+1, self.limit[tier]))
         return begin
 
-    def reserve(self, site, node, now):
+    def reserve(self, site, node, now, incoming=None):
         """Make space without cutting the only stored path to another block."""
         blocks = self.sites[site]
         if len(blocks) < sum(self.limit):
@@ -245,8 +250,10 @@ class PrefixStore:
                       and not any(c in blocks for c in self.tree.children.get(e.node, {}).values())]
         if not candidates:
             return None
-        self.stats["evicted_blocks"] += 1
         v = self.victim(candidates)
+        if incoming is not None and self.victim([v, incoming]) is incoming:
+            return None
+        self.stats["evicted_blocks"] += 1
         del blocks[v.node]
         self.stats["victims_"+TIERS[v.tier]] += 1
         if self.timeline is not None:
@@ -299,7 +306,15 @@ class PrefixStore:
 
 def search_cache(prefix_cache, cache_configs, min_cache_hit_rate, max_cache_hbm_bytes, objective, **options):
     from .pd import search_pd
-    if objective not in ("throughput", "latency", "goodput"):
+    tasks = objective in ("task_goodput", "task_cost", "task_latency")
+    args = options["kwargs"] = dict(options["kwargs"])
+    limits = {k: args.pop(k, None) for k in ("max_task_ms", "max_cost_per_task", "min_task_goodput")}
+    for value in limits.values():
+        if value is not None:
+            positive(limit=value)
+            if not tasks:
+                raise ValueError("task bounds require a task objective")
+    if not tasks and objective not in ("throughput", "latency", "goodput"):
         raise ValueError("unknown cache search objective")
     if min_cache_hit_rate is not None and not 0 <= min_cache_hit_rate <= 1:
         raise ValueError("min_cache_hit_rate must be between zero and one")
@@ -311,6 +326,8 @@ def search_cache(prefix_cache, cache_configs, min_cache_hit_rate, max_cache_hbm_
                for x in (cache_configs or [prefix_cache])]
     if not all(isinstance(c, PrefixCacheConfig) for c in configs):
         raise ValueError("expected PrefixCacheConfig candidates")
+    if tasks and any(not c.topology for c in configs):
+        raise ValueError("task search requires topology")
     if len({c.shared_tokens for c in configs}) > 1:
         raise ValueError("compare cache candidates on the same prefix workload")
     rows = []
@@ -318,10 +335,26 @@ def search_cache(prefix_cache, cache_configs, min_cache_hit_rate, max_cache_hbm_
         if max_cache_hbm_bytes is not None and cfg.hbm_bytes > max_cache_hbm_bytes:
             continue
         for r in search_pd(prefix_cache=cfg, objective=objective, **options):
+            if tasks:
+                m = r.metrics
+                if (objective == "task_cost" or limits["max_cost_per_task"]) and not m["hourly_cost"]:
+                    raise ValueError("task cost search requires GPU pricing")
+                if (limits["max_task_ms"] and m["task_latency_ms"]["max"] > limits["max_task_ms"]
+                        or limits["max_cost_per_task"] and m["cost_per_good_task"] > limits["max_cost_per_task"]
+                        or m["task_goodput_rps"] < (limits["min_task_goodput"] or 0)):
+                    continue
             if r.metrics["prefix_cache"]["hit_rate"] >= (min_cache_hit_rate or 0):
                 rows.append(r)
 
     def rank(r):
+        if tasks:
+            m = r.metrics
+            rate, cost, latency = -m["task_goodput_rps"], m["cost_per_good_task"], m["task_latency_ms"]["p95"]
+            if objective == "task_cost":
+                return cost, rate, latency
+            if objective == "task_latency":
+                return latency, rate, cost
+            return rate, cost, latency
         if objective == "latency":
             return r.metrics["latency_ms"]["mean"], -r.output_tps
         if objective == "goodput":

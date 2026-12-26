@@ -110,7 +110,7 @@ class CacheFabric:
     def dispatch(self, now):
         slots = self.t.engines - sum(t.start is not None for t in self.tasks)
         ready = [t for t in self.tasks if t.start is None and all(x.end is not None for x in t.deps)]
-        if self.cfg.prefetch_policy == "slack":
+        if self.cfg.prefetch_policy in ("slack", "future"):
             # Propagate a waiting reader's priority through earlier writebacks.
             urgent = {t: t.deadline for t in self.tasks}
             for t in reversed(self.tasks):

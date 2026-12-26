@@ -1,5 +1,7 @@
 # TTFT 与 TPOT 双约束调度
 
+将单轮 TTFT 和 TPOT 约束扩展到整条工作流，参见[Agent DAG 与任务级联合搜索](agent-dag.md)。
+
 要用请求级 TTFT 预算调整预取队列，参见[缓存链路仲裁与 Agent 多轮复用](cache-fabric.md)。
 
 在允许部分请求超时的场景，使用[有效吞吐](pd-resources.md)只统计同时满足两项约束的请求所产生的输出。

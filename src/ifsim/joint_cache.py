@@ -1,42 +1,12 @@
 """Topology-aware prefix reuse, turn dependencies and speculative copies."""
 
-from collections import Counter, defaultdict, deque
-from dataclasses import replace
+from collections import Counter, defaultdict
 from functools import lru_cache
 from math import ceil, inf
 
 from .continuous import Lane
 from .prefix_cache import TIERS, Entry, PrefixStore
 from .reshard import reshard_kv
-
-
-def expand_turns(trace):
-    """Child prompts contain only the new user or tool input on entry."""
-    children = defaultdict(list)
-    roots = []
-    for r in trace:
-        if r.parent_id is None:
-            roots.append(r)
-        else:
-            children[r.parent_id].append(r)
-    queue = deque(roots)
-    expanded = []
-    successors = defaultdict(list)
-    while queue:
-        r = queue.popleft()
-        expanded.append(r)
-        for child in children[r.id]:
-            if child.cache_namespace != r.cache_namespace:
-                raise ValueError("parent and child must share a cache namespace")
-            if not r.token_ids or len(r.token_ids) != r.prompt or r.generated_ids is None:
-                raise ValueError("turn parents require complete token_ids and generated_ids")
-            ids = r.token_ids + r.generated_ids
-            nxt = replace(child, prompt=len(ids) + child.prompt, token_ids=ids + (child.token_ids or ()))
-            successors[r.id].append(nxt)
-            queue.append(nxt)
-    if len(expanded) != len(trace):
-        raise ValueError("cyclic or missing turn parent")
-    return expanded, roots, successors
 
 
 def unfinished(tasks):
@@ -71,6 +41,94 @@ class JointStore(PrefixStore):
                 weights[flow["dst"] - info["target_offset"]] += flow["bytes"] / self.size
             self.weights[rank] = weights
         self.suffix = lru_cache(maxsize=2048)(self._suffix)
+        self.future = Counter()
+        self.warming = {}
+        if cfg.policy == "future" or cfg.prefetch_policy == "future":
+            for r in trace:
+                self.future.update(self.usable(r))
+
+    def usable(self, r):
+        return self.paths[r.id][: (r.prompt - 1) // self.width]
+
+    def benefit(self, entry):
+        # Offline upper bound: avoid one block of recompute per remaining reference.
+        return self.future[entry.node] * entry.cost
+
+    def victim(self, entries):
+        if self.cfg.policy == "future":
+            return min(entries, key=lambda e: (self.benefit(e), e.stamp))
+        return super().victim(entries)
+
+    def prefetch_turn(self, job, now):
+        """Spend known tool slack warming one site's contiguous prefix before admission."""
+        if not self.limit[0]:
+            return
+        path = self.usable(job.req)
+
+        def matches(site):
+            blocks = self.sites[site]
+            return next((i for i, n in enumerate(path) if n not in blocks), len(path))
+
+        site = max(self.locations, key=matches)
+        blocks = self.sites[site]
+        for node in path[: matches(site)]:
+            e = blocks[node]
+            if not e.tier:
+                continue
+            if e.pins:
+                break
+            stages = self.stages(site, e.tier, 0)
+            prior = unfinished(self.pending.get(e, ()))
+            delay = self.fabric.estimate(self.fabric.forecast(now), 0.0, prior, stages, self.size)
+            # Hide at most the remaining tool interval. Do not warm a net loss.
+            gain = self.benefit(e) - max(0.0, delay - (job.arrival - now))
+            if gain <= 0:
+                break
+            hot = [v for v in blocks.values() if not v.tier]
+            victim = None
+            if len(hot) >= self.limit[0]:
+                candidates = [
+                    v
+                    for v in hot
+                    if not v.pins and v.node not in path and not unfinished(self.pending.get(v, ()))
+                ]
+                if not candidates:
+                    break
+                victim = min(candidates, key=lambda v: (self.benefit(v), v.stamp))
+                delay = self.fabric.estimate(
+                    self.fabric.forecast(now), delay, (), self.stages(site, 0, e.tier), self.size
+                )
+                gain = self.benefit(e) - max(0.0, delay - (job.arrival - now))
+                if self.benefit(victim) >= gain:
+                    break
+            tier = e.tier
+            ready = self.fabric.submit(
+                job, "prefetch", node, self.size, stages, prior, now, job.arrival - delay
+            )
+            e.tier = 0
+            e.pins += 1
+            self.pending[e] = ready
+            self.warming[e] = ready
+            self.stats["prefetch_blocks"] += 1
+            self.stats["prefetch_gain_ms"] += gain - (self.benefit(victim) if victim else 0)
+            self.peaks["hbm"] = max(self.peaks["hbm"], len(hot) + int(victim is None))
+            if victim:
+                # Stage the fetched block, write the displaced block to its old slot,
+                # then expose the hot block. Both entries stay pinned through the swap.
+                done = self.fabric.submit(
+                    job,
+                    "offload",
+                    victim.node,
+                    self.size,
+                    self.stages(site, 0, tier),
+                    ready,
+                    now,
+                    job.arrival - delay,
+                )
+                victim.tier = tier
+                victim.pins += 1
+                self.pending[victim] = self.pending[e] = done
+                self.warming[victim] = self.warming[e] = done
 
     def volume(self, source, sr, dr):
         return reshard_kv(
@@ -150,6 +208,8 @@ class JointStore(PrefixStore):
         return hits, now + wait
 
     def admit(self, job, now):
+        if self.future:
+            self.future.subtract(self.usable(job.req))
         site = (job.p, job.pr)
         hits, delay, full, slack = self.choices(job.req, site, now, job.arrival)
         job.history = job.hit = len(hits) * self.width
@@ -157,7 +217,7 @@ class JointStore(PrefixStore):
         job.cache_ready = now
         chosen = (
             self.suffix(job.req.prompt, job.hit, len(self.paths[job.req.id]) * self.width)
-            if (self.cfg.prefetch_policy == "slack" or self.cfg.read_policy != "reuse")
+            if (self.cfg.prefetch_policy in ("slack", "future") or self.cfg.read_policy != "reuse")
             else None
         )
         if chosen == inf:
@@ -228,6 +288,10 @@ class JointStore(PrefixStore):
             return
 
     def settle(self, now, p_live, d_live):
+        for e, deps in list(self.warming.items()):
+            if not unfinished(deps):
+                e.pins -= 1
+                del self.warming[e]
         for task, e in list(self.replicas.items()):
             if task.end is not None:
                 e.pins -= 1
@@ -311,7 +375,8 @@ class JointStore(PrefixStore):
                 self.stats["promotions"] += 1
             else:
                 before = set(blocks.values()) if len(blocks) >= sum(self.limit) else set()
-                if self.reserve(site, node, now) is None:
+                incoming = Entry(node, 0, self.clock + 1, cost_ms) if self.cfg.policy == "future" else None
+                if self.reserve(site, node, now, incoming) is None:
                     self.stats["rejected_blocks"] += stop - i
                     break
                 for old in before - set(blocks.values()):
@@ -347,6 +412,9 @@ class JointStore(PrefixStore):
                 k: self.stats[k]
                 for k in (
                     "decoded_blocks",
+                    "prefetch_blocks",
+                    "prefetch_bytes",
+                    "prefetch_gain_ms",
                     "recomputed_tokens",
                     "replica_blocks",
                     "replica_bytes",

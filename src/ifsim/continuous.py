@@ -27,6 +27,20 @@ class Request:
     think_ms: float = 0.
     generated_ids: tuple[int, ...] | None = None
     ttft_budget_ms: float | None = None
+    parent_ids: tuple[str, ...] = ()
+    context_limit: int | None = None
+    keep_first: int = 0
+    tool_delays: dict | None = field(default=None, hash=False)
+    tool_seed: int = 0
+    task_budget_ms: float | None = None
+
+    @property
+    def parents(self):
+        return (self.parent_id,) if self.parent_id else self.parent_ids
+
+    @property
+    def needs_graph(self):
+        return bool(self.parents or self.context_limit or self.task_budget_ms or self.generated_ids is not None)
 
     def __post_init__(self):
         if self.predicted_output is not None:
@@ -34,7 +48,32 @@ class Request:
         dimensions(prompt=self.prompt, output=self.output)
         if self.parent_id is not None and (not isinstance(self.parent_id, str) or not self.parent_id):
             raise ValueError("invalid parent_id")
-        if not 0 <= self.think_ms < float("inf") or (self.think_ms and self.parent_id is None):
+        if (not isinstance(self.parent_ids, (tuple, list)) or (self.parent_ids and self.parent_id)
+                or any(not isinstance(x, str) or not x.strip() for x in self.parent_ids)
+                or len(set(self.parent_ids)) != len(self.parent_ids)):
+            raise ValueError("expected distinct parent_ids or one parent_id")
+        object.__setattr__(self, "parent_ids", tuple(self.parent_ids))
+        if self.context_limit is not None:
+            dimensions(context_limit=self.context_limit)
+            if self.context_limit <= self.output:
+                raise ValueError("context_limit must leave room for the prompt")
+        if type(self.keep_first) is not int or not 0 <= self.keep_first <= (
+                self.context_limit-self.output if self.context_limit else 0):
+            raise ValueError("invalid keep_first")
+        if self.task_budget_ms is not None and not 0 < self.task_budget_ms < float("inf"):
+            raise ValueError("invalid task budget")
+        if type(self.tool_seed) is not int:
+            raise ValueError("tool_seed must be an integer")
+        if self.tool_delays is not None:
+            if not isinstance(self.tool_delays, dict) or not self.tool_delays or set(self.tool_delays)-set(self.parents):
+                raise ValueError("tool_delays keys must name parents")
+            for pairs in self.tool_delays.values():
+                if (not isinstance(pairs,(tuple,list)) or not pairs or any(
+                        not isinstance(p,(tuple,list)) or len(p)!=2 or
+                        any(type(v) not in (int,float) or not isfinite(v) for v in p)
+                        or p[0]<0 or p[1]<=0 for p in pairs)):
+                    raise ValueError("expected [nonnegative delay_ms, positive weight] pairs")
+        if not 0 <= self.think_ms < float("inf") or (self.think_ms and not self.parents):
             raise ValueError("think_ms needs a parent and a finite nonnegative delay")
         if self.ttft_budget_ms is not None and not 0 < self.ttft_budget_ms < float("inf"):
             raise ValueError("invalid request TTFT budget")
@@ -356,7 +395,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     if not isinstance(requests, (list, tuple)) or not requests:
         raise ValueError("requests must be a nonempty array")
     trace = [r if isinstance(r, Request) else Request(**r) for r in requests]
-    if any(r.parent_id or r.generated_ids is not None or r.ttft_budget_ms is not None for r in trace):
+    if any(r.needs_graph or r.ttft_budget_ms is not None for r in trace):
         raise ValueError("agent traces and individual TTFT budgets require PD or prefix cache replay")
     if closed_loop and any(r.arrival_ms for r in trace):
         raise ValueError("closed_loop assigns arrival times; initial arrival_ms must be zero")
