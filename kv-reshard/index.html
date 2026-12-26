@@ -14,7 +14,7 @@
         <link rel="prev" href="../sharded-kv/">
       
       
-        <link rel="next" href="../scenarios/">
+        <link rel="next" href="../pd/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -671,6 +671,29 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    异构 PD 分离与吞吐搜索
+    
+  </span>
+  
+
+      </a>
     </li>
   
 
@@ -2457,6 +2480,7 @@
 
 
 <h1 id="kv-dsa">异构 KV 重分片与分布式 DSA<a class="headerlink" href="#kv-dsa" title="Permanent link">&para;</a></h1>
+<p>若源池也需要执行 Prefill，或要模拟异构 GPU、分块传输和多请求争用，参阅<a href="../pd/">异构 PD 分离</a>。</p>
 <p>已有 4096 个 token 的缓存放在 24 张 B200 上，接下来用另一组 16 张 B200 处理剩余 256 个输入 token、生成 16 个 token。要回答首 token 需要多久，先确定缓存从哪张卡发到哪张卡，再确定每个查询实际访问哪些本地行。</p>
 <p>在下文的 DeepSeek-V3.2 算例里，<strong>缓存导入占 1.7902 ms，8 行流式融合的 TTFT 为 53.3206 ms，平均 TPOT 为 2.3934 ms</strong>。全部结果由公开配置和显式场景假设计算，没有使用 GPU 实测延迟。</p>
 <h2 id="1">1. 从并行布局推导源卡与目标卡<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
@@ -2718,13 +2742,13 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
         
         
           
-          <a href="../scenarios/" class="md-footer__link md-footer__link--next" aria-label="下一页: 专家、KV、PD 与投机解码">
+          <a href="../pd/" class="md-footer__link md-footer__link--next" aria-label="下一页: 异构 PD 分离与吞吐搜索">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                专家、KV、PD 与投机解码
+                异构 PD 分离与吞吐搜索
               </div>
             </div>
             <div class="md-footer__button md-icon">
