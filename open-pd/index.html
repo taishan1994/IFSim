@@ -890,6 +890,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../mpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    历史流量预测与多窗口 MPC 调度
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2664,6 +2687,7 @@
 
 
 <h1 id="pd-agent">开放流量下的弹性 PD 与 Agent 调度<a class="headerlink" href="#pd-agent" title="Permanent link">&para;</a></h1>
+<p>使用历史到达量预测未来负载并比较多窗角色序列，参见<a href="../mpc/">历史流量预测与多窗口 MPC 调度</a>。</p>
 <p>在同一批 GPU 上切换 P、D 和混合实例，参见<a href="../role-pool/">固定库存下的弹性 PD 与混合部署</a>。</p>
 <p>v1.15.5 将 <a href="../traffic/">开放流量</a>、<a href="../pd-resources/">PD 分离</a>、<a href="../cache-fabric/">分层缓存</a> 和 <a href="../agent-dag/">Agent DAG</a> 接入同一个事件时钟。三张 B200 的示例中，1P＋2D 可以在 80 QPS 通过队列与请求达标检查，但任务 P99 为 169.78 ms。加上 P99 ≤ 150 ms 等约束后，候选中最大可持续目标到达率降为 <strong>60 QPS</strong>。</p>
 <p><img alt="开放流量、Agent 工作流、P/D 池和数据搬运的关系" src="../open-pd.svg" /></p>

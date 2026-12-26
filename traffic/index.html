@@ -890,6 +890,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../mpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    历史流量预测与多窗口 MPC 调度
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2664,6 +2687,7 @@
 
 
 <h1 id="qps">开放流量、弹性部署与可持续 QPS<a class="headerlink" href="#qps" title="Permanent link">&para;</a></h1>
+<p>使用历史到达量预测未来负载并比较多窗角色序列，参见<a href="../mpc/">历史流量预测与多窗口 MPC 调度</a>。</p>
 <p>在同一批 GPU 上切换 P、D 和混合实例，参见<a href="../role-pool/">固定库存下的弹性 PD 与混合部署</a>。</p>
 <p>需要将开放到达接入 P/D 池和多租户缓存时，参见<a href="../open-pd/">开放流量下的弹性 PD 与 Agent 调度</a>。</p>
 <p>同样的平均到达率，集中在短时间内到达的请求更容易超时。在本页的 Qwen3.8-27B 短请求算例中，单张 B200 的泊松流量能通过 140 QPS，周期突发流量只能通过 80 QPS。允许扩到两张卡，突发流量能通过 160 QPS。这里的上限取自 40 至 200、步长 20 的候选集合，每个候选都要通过三个种子的检查。</p>

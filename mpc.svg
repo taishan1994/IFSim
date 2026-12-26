@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 990 396" role="img" aria-labelledby="title">
+<title id="title">Qwen3.8-27B 任务尾延迟与在线角色切换次数对照</title>
+<style>text{font:17px 'Microsoft YaHei',sans-serif;fill:#162f46}.title{font-weight:700;font-size:23px}.small{font-size:15px;fill:#536b80}</style>
+<rect width="990" height="396" rx="18" fill="#f4f8fc"/>
+<text x="30" y="45" class="title">同一段突发流量下，预测余量如何影响延迟与切换次数？</text>
+<text x="30" y="81" class="small">Qwen3.8-27B　/　3 × B200　/　输入 512，输出 4　/　单种子理论回放</text>
+<text x="30" y="125">窗口 · 风险系数</text><text x="202" y="125">任务 P99（ms）</text><text x="680" y="125">在线角色切换（组次）</text>
+<g transform="translate(0 145)">
+<text x="32" y="19">1 窗 · 0</text>
+<rect x="202" width="352.6227" height="24" rx="4" fill="#99aabd"/>
+<text x="564.6227" y="19">261.202</text>
+<rect x="680" width="33" height="24" rx="4" fill="#ce7849"/>
+<text x="723" y="19">3</text></g>
+<g transform="translate(0 192)">
+<text x="32" y="19">4 窗 · 0</text>
+<rect x="202" width="122.0616" height="24" rx="4" fill="#237a86"/>
+<text x="334.0616" y="19">90.416</text>
+<rect x="680" width="99" height="24" rx="4" fill="#ce7849"/>
+<text x="789" y="19">9</text></g>
+<g transform="translate(0 239)">
+<text x="32" y="19">4 窗 · 1</text>
+<rect x="202" width="84.78405000000001" height="24" rx="4" fill="#237a86"/>
+<text x="296.78405" y="19">62.803</text>
+<rect x="680" width="231" height="24" rx="4" fill="#ce7849"/>
+<text x="921" y="19">21</text></g>
+<g transform="translate(0 286)">
+<text x="32" y="19">4 窗 · 2</text>
+<rect x="202" width="74.60640000000001" height="24" rx="4" fill="#237a86"/>
+<text x="286.6064" y="19">55.264</text>
+<rect x="680" width="132" height="24" rx="4" fill="#ce7849"/>
+<text x="822" y="19">12</text></g>
+<path d="M30 339H957" stroke="#ced8e3"/>
+<text x="30" y="372" class="small">单窗口策略未通过请求达标率检查。两组条形分别从零开始，横向长度仅在同一列内比较。</text></svg>
