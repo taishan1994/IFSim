@@ -68,6 +68,10 @@ $$
 
 k 即 `risk`。若均值为 6、历史 RMSE 为 2、k=1.5，按 9 个请求规划。尾窗只剩一半时按 4.5 个请求的连续工作量计算。`coverage` 为观察到 x ≤ U 的比例。这个经验上界没有固定置信水平，误差包含偏差，不能将 k=2 解读为 95% 保证。
 
+### 窗口边界的去重
+
+从 v1.15.8 起，当前窗按比例折算后的预测上界先扣除决策时已经到达的外部任务数，再将非负余量作为新增需求。假设预计 2 个请求，边界上已经到达 1 个，控制器会按该请求的真实剩余工作量加 1 个代表请求规划。后续窗口仍采用各自的完整预测。可比较 `observed_requests`、`forecast` 和路径里的 `upper_requests`。
+
 ## 3. 从请求数推到 P/D 工作量
 
 当前排队请求、等待 DAG 节点和运行中请求先去重，按[剩余计算时间](role-pool.md)得到初始积压。未来请求用 Planner 的代表性 `prompt`、`output` 建模，a 是隔离 Prefill 时间，b 是单步 Decode 时间。首 token 已由 Prefill 产生。
@@ -110,7 +114,7 @@ $$
 有负载时，用基础服务时间、无可用原组的中断时间及积压清空时间估计首 token 与输出间隔。P 取 a，D 取 b。无负载的阶段延迟记为 0。
 
 $$
-D_i=d_i+\tau\,\mathbf{1}_{m_i+m_H=0}+\frac{Q'_i}{v(n_i+\eta n_H)}
+D_i=d_i+T_{remaining}\,\mathbf{1}_{m_i+m_H=0}+\frac{Q'_i}{v(n_i+\eta n_H)}
 $$
 
 将提供了限制的各阶段相对超限量求和。预测使用 `target_ttft_ms` 和 `target_tpot_ms`，搜索可传 `max_ttft_ms` 和 `max_tpot_ms`。
@@ -122,7 +126,7 @@ $$
 以等效 GPU 毫秒比较成本。G 为每组卡数，N 为目标在线组数，s、c、w 分别为退出、冷启动和互转组数。切换机会成本属于控制器内部评分，实际账单只按物理占用时间和工具费用统计。
 
 $$
-J_h=G\left[NT+s\tau+\lambda_s(cT_c+wT_w+sT_{drain})+
+J_h=G\left[NT+s\min(T,T_{retire})+\lambda_s(cT_c+wT_w+sT_{drain})+
 \lambda_q\frac{Q'_P+Q'_D}{v}\right]
 $$
 
@@ -131,6 +135,12 @@ $$
 $$
 J=\sum_h J_h+G\lambda_f\frac{Q_{P,end}+Q_{D,end}}{v}
 $$
+
+### 跨窗切换与下线计费
+
+容量损失 τ 只计本窗部分。没有保留服务组时，延迟公式中的 T_remaining 使用切换剩余全时长。若还要等待 100 ms、当前窗口仅剩 10 ms，基础 Prefill 为 2 ms，额外排队 2 ms，预计 TTFT 为 104 ms。20 ms 的限制会判为不可行。
+
+T_retire 是退出组自己的剩余排空时间。三个 H 转为一组 P 和一组 D 时，若两个在线组切换需 8 ms，第三组排空 1 ms，则 10 ms 窗口的占用为 2×10+1=21 组毫秒。每窗可查看 `retiring_group_ms`、`projected_card_ms`、`ramp_left_ms`，实际账单仍以回放的 `card_ms` 为准。
 
 ## 5. 全局最优的边界与复核
 

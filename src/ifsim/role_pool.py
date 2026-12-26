@@ -148,16 +148,26 @@ class RoleGateway(Gateway):
                 step * (self.shape[1] - 1),
                 *self.slo,
             )
+        # Boundary arrivals are already included in the current workload.
+        observed = self.observations[self.forecaster.t]
         windows = []
         for h, pred in enumerate(forecast):
             span = min(dt, self.cfg.horizon - self.now - h * dt)
             if span <= EPS:
                 break
-            windows.append((span, pred["upper"] * span / dt))
+            upper = pred["upper"] * span / dt
+            windows.append((span, max(0.0, upper - observed) if not h else upper))
         p, d, _ = self.demand(waiting)
         current = "".join(r * self.roles.count(r) for r in "PDH")
         decision = self.control.solve(State(current, p, d), windows)
-        decision.update(at_ms=self.now, source=current, forecast=forecast[: len(windows)], p_ms=p, d_ms=d)
+        decision.update(
+            observed_requests=observed,
+            at_ms=self.now,
+            source=current,
+            forecast=forecast[: len(windows)],
+            p_ms=p,
+            d_ms=d,
+        )
         self.decisions.append(decision)
         target = decision["path"][0]["roles"]
         self.event(

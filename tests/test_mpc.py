@@ -62,7 +62,15 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(s["forecast_errors"][0]["samples"], 2)
         self.assertEqual(s["mpc_decisions"][-1]["path"][0]["span_ms"], 1)
         # Errors of 2 then 0 give RMSE sqrt(2). Only half a window remains.
-        self.assertAlmostEqual(s["mpc_decisions"][-1]["path"][0]["upper_requests"], (2 + 2**0.5) / 2)
+        self.assertAlmostEqual(s["mpc_decisions"][-1]["path"][0]["upper_requests"], (2 + 2**0.5) / 2 - 1)
+
+    def test_boundary_work_not_counted_twice(self):
+        config = replace(traffic, role_pool={"initial": "HH", "mpc": {"prior_qps": 1000, "risk": 0}})
+        s = predict(model, traffic=config, **opts).metrics["runs"][0]
+        first = s["mpc_decisions"][0]
+        self.assertEqual(first["observed_requests"], 1)
+        self.assertGreater(first["p_ms"], 0)
+        self.assertEqual([x["upper_requests"] for x in first["path"]], [1, 2, 2, 2])
 
     def test_validation(self):
         for params in [
@@ -125,6 +133,25 @@ class ControlTests(unittest.TestCase):
         path = slow.solve(nxt, [(10, 0)] * 3)["path"]
         self.assertEqual([x["roles"] for x in path], ["HH"] * 3)
         self.assertEqual([x["transition_ms"] for x in path], [10, 5, 0])
+
+    def test_long_blackout(self):
+        slow = replace(ctrl, cold=100, ttft=20, tpot=20, choices=("PD",))
+        result = slow.solve(State("H", 0, 0), [(10, 1)])
+        self.assertFalse(result["feasible"])
+        row = result["path"][0]
+        self.assertEqual((row["ttft_ms"], row["gap_ms"], row["ramp_left_ms"]), (104, 105, 90))
+
+    def test_retirement_has_own_clock(self):
+        for drain in [1, 13]:
+            slow = replace(ctrl, warm=28, cfg=replace(ctrl.cfg, drain_ms=drain))
+            s = State("HHH", 0, 0)
+            rows = []
+            for _ in range(3):
+                s, _, row = slow.advance(s, "PD", 10, 0)
+                rows.append(row)
+            self.assertEqual(sum(r["retiring_group_ms"] for r in rows), drain)
+            self.assertEqual(sum(r["projected_card_ms"] for r in rows), 60 + drain)
+            self.assertEqual(s.retiring, 0)
 
     def test_infeasibility_and_limits(self):
         for field in ["ttft", "tpot"]:

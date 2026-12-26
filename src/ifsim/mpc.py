@@ -97,6 +97,7 @@ class State:
     ramp: float = 0.0
     lock: float = 0.0
     retiring: int = 0
+    drain_left: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -124,10 +125,12 @@ class ControlModel:
             warm = min(len(s.roles), len(roles)) - len(kept)
             cold = max(0, len(roles) - len(s.roles))
             stops = max(0, len(s.roles) - len(roles))
-            setup = max(self.cold if cold else 0, self.warm if warm else 0, c.drain_ms if stops else 0)
+            drain = c.drain_ms if stops else 0.0
+            setup = max(self.cold if cold else 0, self.warm if warm else 0, drain)
             lock = setup + self.interval
             penalty = c.switch_weight * (warm * self.warm + cold * self.cold + stops * c.drain_ms)
         else:
+            drain = s.drain_left
             kept, setup, lock, stops = s.retained, s.ramp, s.lock, s.retiring
             penalty = 0.0
         lost = min(setup, span)
@@ -148,13 +151,15 @@ class ControlModel:
             if not work:
                 return 0.0
             active = roles.count(r) + roles.count("H") * c.mixed_efficiency
-            pause = lost if r not in kept and "H" not in kept else 0.0
+            # A request waiting across a decision boundary still sees the full blackout.
+            pause = setup if r not in kept and "H" not in kept else 0.0
             return base + pause + q / (self.workers * active)
 
         first = delay("P", p, qp, self.first)
         gap = delay("D", d, qd, self.step)
         excess = sum(max(0, x / bound - 1) for x, bound in [(first, self.ttft), (gap, self.tpot)] if bound)
-        bill = len(roles) * span + stops * lost
+        retiring_ms = stops * min(span, drain)
+        bill = len(roles) * span + retiring_ms
         cost = self.cards * (bill + penalty + c.backlog_weight * (qp + qd) / self.workers)
         nxt = State(
             roles,
@@ -163,7 +168,8 @@ class ControlModel:
             kept if setup > span else "",
             max(0.0, setup - span),
             max(0.0, lock - span),
-            stops if setup > span else 0,
+            stops if drain > span else 0,
+            max(0.0, drain - span),
         )
         row = {
             "roles": roles,
@@ -174,6 +180,9 @@ class ControlModel:
             "ttft_ms": first,
             "gap_ms": gap,
             "transition_ms": lost,
+            "ramp_left_ms": nxt.ramp,
+            "retiring_group_ms": retiring_ms,
+            "projected_card_ms": self.cards * bill,
             "switch_penalty": self.cards * penalty,
             "score": cost,
             "violation": excess,
