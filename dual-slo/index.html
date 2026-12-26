@@ -563,6 +563,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../pd-resources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    PD 动态合批、逐层传输与预算搜索
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2420,6 +2443,7 @@
 
 
 <h1 id="ttft-tpot">TTFT 与 TPOT 双约束调度<a class="headerlink" href="#ttft-tpot" title="Permanent link">&para;</a></h1>
+<p>在允许部分请求超时的场景，使用<a href="../pd-resources/">有效吞吐</a>只统计同时满足两项约束的请求所产生的输出。</p>
 <p>跨池部署另见<a href="../pd/">异构 PD 双约束搜索</a>。首个输出间隔包含剩余 KV 传输和 Decode 排队。</p>
 <p>一个混合批次可能满足所有 Decode 请求的间隔目标，却让刚入场的请求错过首 Token。IFSim 1.7 在<a href="../dynamic/">动态分块</a>上加入 <code>target_ttft_ms</code>，从请求到达时开始计时。每轮先给正在生成的请求保留时间，再检查最早到期的输入需要留多少时间才能完成。</p>
 <h2 id="b200">B200 上的三请求反例<a class="headerlink" href="#b200" title="Permanent link">&para;</a></h2>
