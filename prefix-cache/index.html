@@ -822,6 +822,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../agent-mc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Agent 随机仿真与尾延迟搜索
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2620,6 +2643,7 @@
 
 
 <h1 id="prefix-cache">Prefix Cache 与多级缓存搜索<a class="headerlink" href="#prefix-cache" title="Permanent link">&para;</a></h1>
+<p>只根据历史访问估计未来复用次数，参见<a href="../agent-mc/">Agent 随机仿真与尾延迟搜索</a>。</p>
 <p>利用剩余请求估计淘汰和提前回读的价值，参见<a href="../agent-dag/">Agent DAG 与任务级联合搜索</a>。</p>
 <p>要把历史输出纳入前缀，并让缓存流量和 PD 共享带宽，参见<a href="../cache-fabric/">缓存链路仲裁与 Agent 多轮复用</a>。</p>
 <p><strong>命中相同数量的 token，为什么首 token 延迟和有效吞吐会不同？</strong> 本地 HBM 上的前缀可以直接引用，CPU DRAM、NVMe 或其他实例上的前缀需要先搬到执行卡。等待时间还取决于复制队列和同时可执行的计算。</p>
