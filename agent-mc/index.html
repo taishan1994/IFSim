@@ -14,7 +14,7 @@
         <link rel="prev" href="../agent-dag/">
       
       
-        <link rel="next" href="../scenarios/">
+        <link rel="next" href="../traffic/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -770,6 +770,29 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../traffic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    开放流量、弹性部署与可持续 QPS
+    
+  </span>
+  
+
+      </a>
     </li>
   
 
@@ -2517,6 +2540,7 @@
 
 
 <h1 id="agent">Agent 随机仿真与尾延迟搜索<a class="headerlink" href="#agent" title="Permanent link">&para;</a></h1>
+<p>若请求从外部持续到达，且不等待上一条任务完成，参见<a href="../traffic/">开放流量、弹性部署与可持续 QPS</a>。</p>
 <p>同样运行 Qwen3.8-27B，给一张 B200 配置最多 8 个批内位置，能同时服务多少条 Agent 任务？答案取决于工具耗时、循环次数、失败处理，以及是否要求尾延迟置信区间也落在预算内。以下是 v1.15.3 的纯理论示例。硬件、价格和工具分布均为输入假设。</p>
 <h2 id="1">1. 请求模板如何变为可执行任务<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
 <p>在 <a href="../agent-dag/">Agent DAG</a> 上，<code>AgentConfig</code> 描述随机过程。每个种子重新建立缓存和时钟。每次回放复制 <code>copies</code> 条任务，每条从同一个单根模板开始，所有模板的 <code>arrival_ms</code> 为零。最多同时放行 <code>concurrency</code> 条任务。一个任务的所有实际执行节点完成后才补入下一条。任务延迟从放行开始，尚未放行的任务不计时。工具等待占任务名额，但不持续占 GPU 计算位置。</p>
@@ -2781,13 +2805,13 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3.8-27b<
         
         
           
-          <a href="../scenarios/" class="md-footer__link md-footer__link--next" aria-label="下一页: 专家、KV、PD 与投机解码">
+          <a href="../traffic/" class="md-footer__link md-footer__link--next" aria-label="下一页: 开放流量、弹性部署与可持续 QPS">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                专家、KV、PD 与投机解码
+                开放流量、弹性部署与可持续 QPS
               </div>
             </div>
             <div class="md-footer__button md-icon">
