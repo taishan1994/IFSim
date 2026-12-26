@@ -1,0 +1,11 @@
+{
+  "prefill_device": "b200",
+  "prefill_plan": {"tp": 1},
+  "bandwidth_gbs": 50,
+  "send_gbs": 40,
+  "receive_gbs": 40,
+  "startup_us": 2,
+  "source_slots": 2,
+  "pipeline": true,
+  "request_count": 16
+}

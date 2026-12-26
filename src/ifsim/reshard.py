@@ -42,7 +42,7 @@ def _stage(layer, plan, depth):
 
 def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topology=None,
                kv_dtype="bf16", kv_group_size=None, block=1, page_bytes=0,
-               startup_us=0., routes=None):
+               startup_us=0., routes=None, row_start=0, include_state=True):
     """One synchronous import. Routes are (source group, target group, requests)."""
     from .planner import validate
 
@@ -62,7 +62,9 @@ def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topolog
     unit = round(width*(model.latent+model.rope+model.index_dim if model.latent else 2*model.dim))
     heads = 1 if model.latent else model.kv_heads
     local_heads = max(1, heads//target.tp)
-    start = max(0, tokens-model.window) if model.window else 0
+    if type(row_start) is not int or not 0 <= row_start < tokens:
+        raise ValueError("invalid first transferred position")
+    start = max(row_start, tokens-model.window) if model.window else row_start
     intersections = position_counts(start, tokens, source.kv_ranks, target.kv_ranks)
     depth = model.layers
     stages = Counter((_stage(i, source, depth), _stage(i, target, depth),
@@ -98,6 +100,8 @@ def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topolog
             old = _owners(model, source, i, *divmod(src, source.ep), topology)
             new = _owners(model, target, j, *divmod(dst, target.ep), topology)
             if recurrent:
+                if not include_state:
+                    continue
                 pieces = lcm(source.tp, target.tp)
                 for h in range(pieces):
                     send(old[None, h*source.tp//pieces], new[None, h*target.tp//pieces],
@@ -119,21 +123,22 @@ def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topolog
     if sum(sent.values()) != kv_total+state_total:
         raise ArithmeticError("cache payload does not match destination layout")
     hw = device.hardware()
-    tx = max(sent.values())
-    rx = max(received.values())
+    tx = max(sent.values(), default=0)
+    rx = max(received.values(), default=0)
     read_ms = 1000*tx/hw.hbm
-    write_ms = 1000*max((received+tables).values())/hw.hbm
+    write_ms = 1000*max((received+tables).values(), default=0)/hw.hbm
     if topology:
         def peak_node(volumes):
             traffic = Counter()
             for gpu, volume in volumes.items():
                 traffic[gpu//nodes] += volume
-            return max(traffic.values())
+            return max(traffic.values(), default=0)
         link_ms = max(max(tx, rx)/topology.gpu_gbs,
                       max(peak_node(sent), peak_node(received))/topology.node_gbs)/1e6
     else:
         link_ms = 1000*max(tx, rx)/hw.link
-    degree = max(max(Counter(x for x, _ in flows).values()), max(Counter(y for _, y in flows).values()))
+    degree = max(max(Counter(x for x, _ in flows).values(), default=0),
+                 max(Counter(y for _, y in flows).values(), default=0))
     startup_ms = degree*startup_us/1000
     return dict(source=asdict(source), target=asdict(target), requests=count, tokens=tokens,
                 live_rows=tokens-start, source_cards=source.cards, target_cards=target.cards,

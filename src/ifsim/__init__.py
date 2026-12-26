@@ -10,6 +10,7 @@ from .precision import PRESETS, Quantization, quantize, dequantize, quantized_li
 from .core import H100, Hardware, Work, Estimate, serial_seconds
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from .reshard import reshard_kv
+from .pd import PDConfig, PDResult
 from .planner import Memory, Prediction, predict, search
 from .analysis import analyze, parameters, max_batch, scaling, sensitivity
 from .theory import (Topology, roofline, overlap, tiling, critical_rows, expert_coverage,
@@ -35,6 +36,7 @@ from .kernels import (
 )
 
 __all__ = [
+    "PDConfig", "PDResult",
     "MoEConfig", "expert_routes",
     "latent_cost", "AttentionConfig", "AttentionCost", "attention_cost",
     "ExecutionProfile", "Tile", "Scenario", "PROFILES", "gemm_candidates",

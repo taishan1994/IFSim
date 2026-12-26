@@ -51,6 +51,6 @@ $$
 S=\frac{\mathbb E[L]t_{\mathrm{base}}}{Kt_{\mathrm{draft}}+t_{\mathrm{verify}}+t_{\mathrm{extra}}}
 $$
 
-p=1 时平均产出 K+1。上例每轮耗时 12 ms，要超过基线，平均每轮须产出超过 2.4 个 Token。接受率是用户假设，函数不从模型配置猜测。PD 分离和投机解码为独立场景函数，未自动叠加到主预测。
+p=1 时平均产出 K+1。上例每轮耗时 12 ms，要超过基线，平均每轮须产出超过 2.4 个 Token。接受率是用户假设，函数不从模型配置猜测。这里的两个函数可独立使用。需要逐请求模拟 PD 时，通过 [PDConfig](pd.md) 启用通用 Planner 的事件回放。
 
 [场景函数源码](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/theory.py)

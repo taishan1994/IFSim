@@ -14,6 +14,7 @@ from .hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
 from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from .continuous import simulate
 from .reshard import reshard_kv
+from .pd import ROUND_ENGINE, run_pd, search_pd
 from .context_kv import sharded_ops
 from .context_layout import ALGORITHMS, hidden_ms
 from .context import context_ops, split_dense, validate_context
@@ -263,7 +264,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             kv_splits=None, page_entry_bytes=4, attention_saturation_ctas=None,
             dsa_layout="scattered", dsa_fusion=1, dsa_sinks=4, sliding_window=None,
             dsa_sort="presorted", dsa_transaction_bytes=0, dsa_gather_latency_ns=0,
-            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None):
+            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None):
     """Estimate serial chunk rounds followed by decode.
 
     Batch is the foreground count per replica. An optional background cohort
@@ -274,7 +275,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     With requests, target_tpot_ms enables adaptive chunks and protects
     individual inter-token gaps. target_ttft_ms protects the earliest prompt
     deadline. Inspect ttft_slo, tpot_slo and joint_slo separately from memory fits.
+    With pd, plan and device describe a Decode instance. PDConfig defines the
+    Prefill plan, worker counts, arrivals and shared transfer resources.
     """
+    if pd is not None:
+        return run_pd(**locals())
     if sliding_window is not None:
         if type(sliding_window) is not int or sliding_window < 0:
             raise ValueError("sliding_window must be a nonnegative integer")
@@ -1129,6 +1134,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                       hot_fraction=fraction, hot_offset=offset, stages=stages))
             return result
 
+        if requests is ROUND_ENGINE:
+            return fixed_round
+
         def transfer(job, dst, queue, replica=None):
             # Direct page-to-page DMA. Source pages stay live until the barrier.
             def rows(n):
@@ -1291,11 +1299,15 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            inflight_limits=None, contention_modes=None, cuda_graph_modes=None, copy_stream_counts=None,
            dma_engine_counts=None, arbitrations=None, priorities=None,
            tp_sizes=None, pp_sizes=None, rank_orders=None, cp_algorithms=None, ring_overlaps=None, cp_sizes=None, pcp_sizes=None, dcp_sizes=None,
-           graph_pools=None, sm_preemption_modes=None, preempt_sm_counts=None, **kwargs):
+           graph_pools=None, sm_preemption_modes=None, preempt_sm_counts=None, pd=None, pd_concurrencies=None, **kwargs):
     """Use exactly cards devices. Reject any individual deadline miss for enabled targets."""
     dimensions(cards=cards)
     if objective not in ("throughput", "latency"):
         raise ValueError("objective must be throughput or latency")
+    if pd is not None:
+        return search_pd(**locals())
+    if pd_concurrencies is not None:
+        raise ValueError("pd_concurrencies requires pd")
     batches = sorted(set(batches))
     for b in batches:
         dimensions(batch=b)

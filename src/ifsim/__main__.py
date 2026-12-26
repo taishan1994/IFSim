@@ -133,6 +133,8 @@ def main():
     parser.add_argument("--exact-decode", action="store_true")
     parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
     parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
+    parser.add_argument("--pd", help="heterogeneous P/D pool configuration JSON file")
+    parser.add_argument("--pd-concurrencies", type=int, nargs="+", help="closed-loop client counts for PD search")
     parser.add_argument("--kv-sources", nargs="+", help="search source Plan JSON files")
     parser.add_argument("--kv-source", help="JSON file with source Plan dimensions for cached tokens")
     parser.add_argument("--reshard-startup-us", type=float, default=0.)
@@ -191,7 +193,7 @@ def main():
                 profile = json.load(f)
             if not isinstance(profile, dict):
                 parser.error("execution profile must be a JSON object")
-        elif a.performance_model != "ideal":
+        elif a.performance_model != "ideal" and not a.pd:
             profile = PROFILES.get(ALIASES.get(a.device, a.device))
         factors = {k: getattr(a, k) for k in Scenario.__dataclass_fields__ if getattr(a, k) is not None}
         if a.conversion_tops is not None:
@@ -238,6 +240,13 @@ def main():
             with open(path, encoding="utf-8-sig") as f:
                 return Plan(**json.load(f))
 
+        if a.pd:
+            with open(a.pd, encoding="utf-8-sig") as f:
+                options["pd"] = json.load(f)
+            if not isinstance(options["pd"], dict):
+                parser.error("--pd expects a JSON object")
+        if a.pd_concurrencies and (not a.pd or a.command != "search"):
+            parser.error("--pd-concurrencies needs search --pd")
         if a.kv_source:
             options["kv_source"] = read_source(a.kv_source)
         if a.kv_sources:
@@ -303,7 +312,7 @@ def main():
                 parser.error("--limit must be positive")
             rows = search(model, a.cards, batches=a.batches or [1, 2, 4, 8, 16, 32, 64],
                           max_ttft_ms=a.max_ttft_ms, max_tpot_ms=a.max_tpot_ms,
-                          max_mixed_ms=a.max_mixed_ms, chunk_sizes=a.chunk_sizes, kv_split_sizes=a.kv_split_sizes,
+                          max_mixed_ms=a.max_mixed_ms, pd_concurrencies=a.pd_concurrencies, chunk_sizes=a.chunk_sizes, kv_split_sizes=a.kv_split_sizes,
                           dsa_fusion_sizes=a.dsa_fusion_sizes, dsa_fusion_modes=a.dsa_fusion_modes,
                           moe_chunk_counts=a.moe_chunk_counts, moe_placements=a.moe_placements, ep_policies=a.ep_policies, ep_sizes=a.ep_sizes, migration_policies=a.migration_policies,
                           tp_sizes=a.tp_sizes, pp_sizes=a.pp_sizes, rank_orders=a.rank_orders,
@@ -324,14 +333,14 @@ def main():
             plan = Plan(*(1 if x is None else x for x in fixed))
             if a.command == "analyze":
                 report = analyze(model, plan, overlap_fraction=a.overlap or 0, **options)
-                if not a.requests:
+                if not a.requests and not a.pd:
                     report["max_local_batch_capped_65536"] = max_batch(model, plan, **options)
                 print(json.dumps(report, indent=2))
                 return 0 if report["prediction"]["fits"] else 1
             rows = [predict(model, plan, **options)]
     except (ValueError, KeyError, OSError, TypeError) as exc:
         parser.error(str(exc))
-    if a.requests:
+    if a.requests or a.pd:
         print(json.dumps([asdict(r) for r in rows], indent=2))
     elif a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,

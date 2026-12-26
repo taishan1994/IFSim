@@ -1,5 +1,7 @@
 # 搜索部署方案
 
+两池合计卡数固定时，使用 [PD 实例配比和最大吞吐搜索](pd.md) 同时检查每个请求的 TTFT 和所有输出间隔。
+
 用 `kv_sources` 枚举源布局，联合搜索目标并行度和融合行数，参阅[异构 KV 重分片与分布式 DSA](kv-reshard.md)。
 
 结合 CP、PCP 或 DCP 部署时，参阅[分片迁移、嵌套 Split-KV 和 MLA 计算实例](sharded-kv.md)。

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="350" viewBox="0 0 940 350" role="img" aria-labelledby="title desc">
+<title id="title">B200 Prefill 与 H200 Decode 流水时间线</title>
+<desc id="desc">四次传输中前三次与下一块计算重叠。204.946 毫秒生成首 token，212.177 毫秒开始 Decode，223.037 毫秒生成第二个 token。</desc>
+<rect width="940" height="350" rx="14" fill="#f3f7fa"/>
+<g font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15" fill="#173450">
+<text x="26" y="36" font-size="21" font-weight="bold">请求 0　·　8192 输入，分 4 块发送</text>
+<text x="910" y="35" text-anchor="end">时间 / ms</text>
+<g stroke="#d6e0e8" stroke-dasharray="4 4">
+<path d="M130 71V257M280 71V257M430 71V257M580 71V257M730 71V257M880 71V257"/>
+</g>
+<g text-anchor="middle" fill="#50687e">
+<text x="130" y="64">0</text><text x="280" y="64">50</text><text x="430" y="64">100</text><text x="580" y="64">150</text><text x="730" y="64">200</text><text x="880" y="64">250</text>
+</g>
+<g font-weight="bold">
+<text x="26" y="108">P · B200</text><text x="26" y="171">跨池传输</text><text x="26" y="234">D · H200</text>
+</g>
+<g fill="#e1eaf1"><rect x="130" y="82" width="765" height="40" rx="5"/><rect x="130" y="145" width="765" height="40" rx="5"/><rect x="130" y="208" width="765" height="40" rx="5"/></g>
+<g fill="#087e78" stroke="#f3f7fa"><rect x="130" y="82" width="150.12" height="40" rx="5"/><rect x="280.12" y="82" width="152.38" height="40" rx="5"/><rect x="432.5" y="82" width="154.57" height="40" rx="5"/><rect x="587.07" y="82" width="157.77" height="40" rx="5"/></g>
+<g fill="white" text-anchor="middle"><text x="205" y="108">块 1</text><text x="356" y="108">块 2</text><text x="510" y="108">块 3</text><text x="666" y="108">块 4</text></g>
+<text x="820" y="108" text-anchor="middle">请求 1 开始</text>
+<g fill="#d97706"><rect x="280.12" y="145" width="10.07" height="40" rx="3"/><rect x="432.5" y="145" width="10.07" height="40" rx="3"/><rect x="587.07" y="145" width="10.07" height="40" rx="3"/><rect x="744.84" y="145" width="21.69" height="40" rx="3"/></g>
+<g fill="#325bb5"><rect x="766.53" y="208" width="32.58" height="40" rx="4"/><path fill="#b6cbed" d="M800 208H895V248H800Z"/></g>
+<text x="847" y="234" text-anchor="middle">持续生成</text>
+<path d="M745 122V144M766 185V208M799 248V262" stroke="#173450" stroke-width="1.6"/>
+<text x="780" y="171" fill="#9c4d00">含 GDN 状态</text>
+<path d="M26 271H914" stroke="#bccdda"/>
+<g font-size="14"><text x="26" y="298">首 token</text><text x="325" y="298">KV 就绪</text><text x="620" y="298">第二个 token</text></g>
+<g font-size="20" font-weight="bold"><text x="26" y="327" fill="#087e78">204.946 ms</text><text x="325" y="327" fill="#9c4d00">212.177 ms</text><text x="620" y="327" fill="#325bb5">223.037 ms</text></g>
+</g></svg>
