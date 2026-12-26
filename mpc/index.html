@@ -814,6 +814,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="2. 预测时能看到哪些信息">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      窗口边界的去重
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -832,6 +847,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="4. 切换是否划算">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      跨窗切换与下线计费
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -847,6 +877,15 @@
   <a href="#6-b200" class="md-nav__link">
     <span class="md-ellipsis">
       6. 三张 B200 的回放对照
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      多次回放的比较
     </span>
   </a>
   
@@ -2539,6 +2578,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="2. 预测时能看到哪些信息">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      窗口边界的去重
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2557,6 +2611,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="4. 切换是否划算">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      跨窗切换与下线计费
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2572,6 +2641,15 @@
   <a href="#6-b200" class="md-nav__link">
     <span class="md-ellipsis">
       6. 三张 B200 的回放对照
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      多次回放的比较
     </span>
   </a>
   
@@ -2687,6 +2765,8 @@
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>U</mi><mi>h</mi></msub><mo>&#x0003D;</mo><msub><mover><mi>x</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>h</mi></msub><mo>&#x0002B;</mo><mi>k</mi><msub><mi>&#x003C3;</mi><mi>h</mi></msub><mo>&#x0002C;</mo><mspace width="2em" /><msub><mi>&#x003C3;</mi><mi>h</mi></msub><mo>&#x0003D;</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007B;</mo><mtable><mtr><mtd columnalign="left"><msub><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">M</mi><mi mathvariant="normal">S</mi><mi mathvariant="normal">E</mi></mrow><mi>h</mi></msub></mtd><mtd columnalign="left"><msub><mi>n</mi><mi>h</mi></msub><mo>&#x0003E;</mo><mn>0</mn></mtd></mtr><mtr><mtd columnalign="left"><msqrt><mrow><msub><mover><mi>x</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>h</mi></msub></mrow></msqrt></mtd><mtd columnalign="left"><msub><mi>n</mi><mi>h</mi></msub><mo>&#x0003D;</mo><mn>0</mn></mtd></mtr></mtable></mrow></mrow></math></div>
 
 <p>k 即 <code>risk</code>。若均值为 6、历史 RMSE 为 2、k=1.5，按 9 个请求规划。尾窗只剩一半时按 4.5 个请求的连续工作量计算。<code>coverage</code> 为观察到 x ≤ U 的比例。这个经验上界没有固定置信水平，误差包含偏差，不能将 k=2 解读为 95% 保证。</p>
+<h3 id="_1">窗口边界的去重<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h3>
+<p>从 v1.15.8 起，当前窗按比例折算后的预测上界先扣除决策时已经到达的外部任务数，再将非负余量作为新增需求。假设预计 2 个请求，边界上已经到达 1 个，控制器会按该请求的真实剩余工作量加 1 个代表请求规划。后续窗口仍采用各自的完整预测。可比较 <code>observed_requests</code>、<code>forecast</code> 和路径里的 <code>upper_requests</code>。</p>
 <h2 id="3-pd">3. 从请求数推到 P/D 工作量<a class="headerlink" href="#3-pd" title="Permanent link">&para;</a></h2>
 <p>当前排队请求、等待 DAG 节点和运行中请求先去重，按<a href="../role-pool/">剩余计算时间</a>得到初始积压。未来请求用 Planner 的代表性 <code>prompt</code>、<code>output</code> 建模，a 是隔离 Prefill 时间，b 是单步 Decode 时间。首 token 已由 Prefill 产生。</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>W</mi><mi>P</mi></msub><mo>&#x0003D;</mo><msub><mi>Q</mi><mi>P</mi></msub><mo>&#x0002B;</mo><msub><mi>U</mi><mi>h</mi></msub><mi>a</mi><mo>&#x0002C;</mo><mspace width="2em" /><msub><mi>W</mi><mi>D</mi></msub><mo>&#x0003D;</mo><msub><mi>Q</mi><mi>D</mi></msub><mo>&#x0002B;</mo><msub><mi>U</mi><mi>h</mi></msub><mi>b</mi><mo stretchy="false">&#x00028;</mo><mi>O</mi><mo>&#x02212;</mo><mn>1</mn><mo stretchy="false">&#x00029;</mo></mrow></math></div>
@@ -2707,17 +2787,20 @@
 
 <p>ρ 是 <code>reuse_fraction</code>。并行变更的预计时间取相关操作中最长者，超过本窗时，剩余切换时间和保留组一起进入下一窗。切换后至少再保持一个周期。实际执行由底层事件时钟决定何时重新开放，预测阶段未逐次回放全部 DMA。</p>
 <p>有负载时，用基础服务时间、无可用原组的中断时间及积压清空时间估计首 token 与输出间隔。P 取 a，D 取 b。无负载的阶段延迟记为 0。</p>
-<div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>D</mi><mi>i</mi></msub><mo>&#x0003D;</mo><msub><mi>d</mi><mi>i</mi></msub><mo>&#x0002B;</mo><mi>&#x003C4;</mi><mspace width="0.167em" /><msub><mrow><mn mathvariant="bold">1</mn></mrow><mrow><msub><mi>m</mi><mi>i</mi></msub><mo>&#x0002B;</mo><msub><mi>m</mi><mi>H</mi></msub><mo>&#x0003D;</mo><mn>0</mn></mrow></msub><mo>&#x0002B;</mo><mfrac><mrow><msubsup><mi>Q</mi><mi>i</mi><mi>&#x02032;</mi></msubsup></mrow><mrow><mi>v</mi><mo stretchy="false">&#x00028;</mo><msub><mi>n</mi><mi>i</mi></msub><mo>&#x0002B;</mo><mi>&#x003B7;</mi><msub><mi>n</mi><mi>H</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></mfrac></mrow></math></div>
+<div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>D</mi><mi>i</mi></msub><mo>&#x0003D;</mo><msub><mi>d</mi><mi>i</mi></msub><mo>&#x0002B;</mo><msub><mi>T</mi><mrow><mi>r</mi><mi>e</mi><mi>m</mi><mi>a</mi><mi>i</mi><mi>n</mi><mi>i</mi><mi>n</mi><mi>g</mi></mrow></msub><mspace width="0.167em" /><msub><mrow><mn mathvariant="bold">1</mn></mrow><mrow><msub><mi>m</mi><mi>i</mi></msub><mo>&#x0002B;</mo><msub><mi>m</mi><mi>H</mi></msub><mo>&#x0003D;</mo><mn>0</mn></mrow></msub><mo>&#x0002B;</mo><mfrac><mrow><msubsup><mi>Q</mi><mi>i</mi><mi>&#x02032;</mi></msubsup></mrow><mrow><mi>v</mi><mo stretchy="false">&#x00028;</mo><msub><mi>n</mi><mi>i</mi></msub><mo>&#x0002B;</mo><mi>&#x003B7;</mi><msub><mi>n</mi><mi>H</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></mfrac></mrow></math></div>
 
 <p>将提供了限制的各阶段相对超限量求和。预测使用 <code>target_ttft_ms</code> 和 <code>target_tpot_ms</code>，搜索可传 <code>max_ttft_ms</code> 和 <code>max_tpot_ms</code>。</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>V</mi><mo>&#x0003D;</mo><munder><mo>&#x02211;</mo><mrow><mi>h</mi><mo>&#x0002C;</mo><mi>i</mi></mrow></munder><mo>max</mo><mo stretchy="false">&#x00028;</mo><mn>0</mn><mo>&#x0002C;</mo><msub><mi>D</mi><mrow><mi>h</mi><mo>&#x0002C;</mo><mi>i</mi></mrow></msub><mo>&#x0002F;</mo><mi>S</mi><mi>L</mi><msub><mi>O</mi><mi>i</mi></msub><mo>&#x02212;</mo><mn>1</mn><mo stretchy="false">&#x00029;</mo></mrow></math></div>
 
 <p>以等效 GPU 毫秒比较成本。G 为每组卡数，N 为目标在线组数，s、c、w 分别为退出、冷启动和互转组数。切换机会成本属于控制器内部评分，实际账单只按物理占用时间和工具费用统计。</p>
-<div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>h</mi></msub><mo>&#x0003D;</mo><mi>G</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mi>N</mi><mi>T</mi><mo>&#x0002B;</mo><mi>s</mi><mi>&#x003C4;</mi><mo>&#x0002B;</mo><msub><mi>&#x003BB;</mi><mi>s</mi></msub><mo stretchy="false">&#x00028;</mo><mi>c</mi><msub><mi>T</mi><mi>c</mi></msub><mo>&#x0002B;</mo><mi>w</mi><msub><mi>T</mi><mi>w</mi></msub><mo>&#x0002B;</mo><mi>s</mi><msub><mi>T</mi><mrow><mi>d</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><msub><mi>&#x003BB;</mi><mi>q</mi></msub><mfrac><mrow><msubsup><mi>Q</mi><mi>P</mi><mi>&#x02032;</mi></msubsup><mo>&#x0002B;</mo><msubsup><mi>Q</mi><mi>D</mi><mi>&#x02032;</mi></msubsup></mrow><mrow><mi>v</mi></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
+<div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>h</mi></msub><mo>&#x0003D;</mo><mi>G</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mi>N</mi><mi>T</mi><mo>&#x0002B;</mo><mi>s</mi><mo>min</mo><mo stretchy="false">&#x00028;</mo><mi>T</mi><mo>&#x0002C;</mo><msub><mi>T</mi><mrow><mi>r</mi><mi>e</mi><mi>t</mi><mi>i</mi><mi>r</mi><mi>e</mi></mrow></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><msub><mi>&#x003BB;</mi><mi>s</mi></msub><mo stretchy="false">&#x00028;</mo><mi>c</mi><msub><mi>T</mi><mi>c</mi></msub><mo>&#x0002B;</mo><mi>w</mi><msub><mi>T</mi><mi>w</mi></msub><mo>&#x0002B;</mo><mi>s</mi><msub><mi>T</mi><mrow><mi>d</mi><mi>r</mi><mi>a</mi><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><msub><mi>&#x003BB;</mi><mi>q</mi></msub><mfrac><mrow><msubsup><mi>Q</mi><mi>P</mi><mi>&#x02032;</mi></msubsup><mo>&#x0002B;</mo><msubsup><mi>Q</mi><mi>D</mi><mi>&#x02032;</mi></msubsup></mrow><mrow><mi>v</mi></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
 
 <p>规划期末再加一次剩余工作量代价，避免把积压移到窗口外。</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo>&#x0003D;</mo><munder><mo>&#x02211;</mo><mi>h</mi></munder><msub><mi>J</mi><mi>h</mi></msub><mo>&#x0002B;</mo><mi>G</mi><msub><mi>&#x003BB;</mi><mi>f</mi></msub><mfrac><mrow><msub><mi>Q</mi><mrow><mi>P</mi><mo>&#x0002C;</mo><mi>e</mi><mi>n</mi><mi>d</mi></mrow></msub><mo>&#x0002B;</mo><msub><mi>Q</mi><mrow><mi>D</mi><mo>&#x0002C;</mo><mi>e</mi><mi>n</mi><mi>d</mi></mrow></msub></mrow><mrow><mi>v</mi></mrow></mfrac></mrow></math></div>
 
+<h3 id="_2">跨窗切换与下线计费<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h3>
+<p>容量损失 τ 只计本窗部分。没有保留服务组时，延迟公式中的 T_remaining 使用切换剩余全时长。若还要等待 100 ms、当前窗口仅剩 10 ms，基础 Prefill 为 2 ms，额外排队 2 ms，预计 TTFT 为 104 ms。20 ms 的限制会判为不可行。</p>
+<p>T_retire 是退出组自己的剩余排空时间。三个 H 转为一组 P 和一组 D 时，若两个在线组切换需 8 ms，第三组排空 1 ms，则 10 ms 窗口的占用为 2×10+1=21 组毫秒。每窗可查看 <code>retiring_group_ms</code>、<code>projected_card_ms</code>、<code>ramp_left_ms</code>，实际账单仍以回放的 <code>card_ms</code> 为准。</p>
 <h2 id="5">5. 全局最优的边界与复核<a class="headerlink" href="#5" title="Permanent link">&para;</a></h2>
 <p>动态规划状态包含目标角色、P/D 积压、保留角色、剩余切换时间、锁定时间和退出组数。对每个状态遍历所有允许的下一动作，锁定期间只能保持。到达完全相同的状态时，只保留字典序最小的前缀。未来成本只依赖该状态和剩余预测序列，因此不会丢掉更优解。</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mo>min</mo><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">x</mi></mrow></msub><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>V</mi><mo>&#x0002C;</mo><mtext>&#x000A0;</mtext><mi>J</mi><mo>&#x0002C;</mo><mtext>&#x000A0;</mtext><msub><mo>&#x02211;</mo><mi>h</mi></msub><msub><mrow><mn mathvariant="bold">1</mn></mrow><mrow><msub><mi>a</mi><mi>h</mi></msub><mo>&#x02260;</mo><msub><mi>a</mi><mrow><mi>h</mi><mo>&#x02212;</mo><mn>1</mn></mrow></msub></mrow></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
@@ -2815,6 +2898,8 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3.8-27b<
 </table>
 <p>四组的一步 RMSE 均为 3.592 个请求。增加 k 改变安全余量，不改变预测均值。只有 15 个完整的一步观测，覆盖率分别为 11/15 和 14/15。四窗 k=2 在这四个候选中单位成本最低，但也有 11 次决策在预测上界下找不到零违约路径。真实回放按实际到达和批次执行，最终通过。不要把本次排序推到未验证的流量、输出长度或其他模型上。</p>
 <p>排查时以 <code>metrics.runs</code> 的每个种子为单位。<code>forecast_errors</code> 按提前步数给出样本量、MAE、RMSE、偏差和上界覆盖率。<code>mpc_decisions</code> 保留预测、候选评分对照、最优路径与逐窗积压。<code>role_history</code> 记录实际角色生效时刻。打开 <code>trace=True</code> 后，可将 <code>mpc</code> 与 <code>role_change</code>、<code>role_ready</code> 和请求明细对齐。</p>
+<h2 id="_3">多次回放的比较<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<p>需要每个随机种子都满足尾延迟、有效吞吐与成本限制时，参见<a href="../search/#seed-scope">多种子约束</a>。</p>
 
 
 

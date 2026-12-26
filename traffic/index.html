@@ -828,6 +828,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      多次回放的比较
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2667,6 +2676,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      多次回放的比较
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2921,6 +2939,8 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3.8-27b<
 <li><code>search</code> 用 <code>qps_values</code>、<code>replica_limits</code>、<code>batches</code> 和 <code>chunk_sizes</code> 组合候选。卡数限制按每实例卡数乘最大实例数检查。目标 <code>sustainable_qps</code> 优先最大目标到达率，其次优先达标完成吞吐和低成本。也可使用 <code>goodput</code>、<code>throughput</code>、<code>latency</code>、<code>cost</code>。</li>
 <li>此版本使用独立同构实例，实例内支持固定 TP、PP 和上下文并行布局，要求 DP=EP=1。这里描述单池入口。从 v1.15.5 起，同时传入 traffic 和 pd 可联合回放 Agent 与前缀缓存。冷启动采用流水带宽上限，未计文件系统缓存、反序列化、网络抖动及加载对其他实例推理的主机资源影响。</li>
 </ul>
+<h2 id="_4">多次回放的比较<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
+<p>需要每个随机种子都满足尾延迟、有效吞吐与成本限制时，参见<a href="../search/#seed-scope">多种子约束</a>。</p>
 
 
 

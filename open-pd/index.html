@@ -851,6 +851,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      多次回放的比较
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2667,6 +2676,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      多次回放的比较
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2922,6 +2940,8 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3.8-27b<
 <p>可用 <code>result.tasks</code> 查看外部任务结局，<code>requests</code> 查看已执行节点，<code>metrics.tenants</code> 查看各租户命中和延迟，<code>metrics.runs</code> 查看各池卡毫秒与搬运字节。开启 trace 后，以 seed 和 id 对齐 move_decode、cache_migrate、move_complete 和后续 decode 事件。</p>
 <h2 id="5">5. 适用范围<a class="headerlink" href="#5" title="Permanent link">&para;</a></h2>
 <p>本页 pd_scaling 使用 DP=EP=1 的独立弹性实例，可配置固定 TP、PP 和上下文并行布局。两池各保留至少一个实例，库存上限预先划分。v1.15.6 起可改用 role_pool 按多 DP、多 EP 物理组切换角色。示例为短窗口协议与调度验证，没有运行 GPU、真实工具或线上服务。最大 QPS 仅对给定配置、样本和枚举范围成立。</p>
+<h2 id="_3">多次回放的比较<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<p>需要每个随机种子都满足尾延迟、有效吞吐与成本限制时，参见<a href="../search/#seed-scope">多种子约束</a>。</p>
 
 
 

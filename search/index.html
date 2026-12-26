@@ -1058,6 +1058,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#seed-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      多种子约束
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2577,6 +2586,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#seed-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      多种子约束
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2882,6 +2900,55 @@
 <span class="nb">print</span><span class="p">(</span><span class="n">best</span><span class="o">.</span><span class="n">plan</span> <span class="k">if</span> <span class="n">best</span> <span class="k">else</span> <span class="s2">"无满足条件的方案"</span><span class="p">)</span>
 </code></pre></div>
 <p>命令行用 <code>--max-ttft-ms</code> 和 <code>--max-tpot-ms</code> 设置约束。没有可行解时返回空数组（JSON）或提示，退出码 1。参数不合法时退出码 2。</p>
+<h2 id="seed-scope">多种子约束<a class="headerlink" href="#seed-scope" title="Permanent link">&para;</a></h2>
+<p>把不同突发样本合并后计算 P99，可能掩盖某次回放的长尾。v1.15.9 为单池开放流量、开放 PD 和 MPC 增加 <code>TrafficConfig.slo_scope</code>。两种模式都逐种子检查样本数、队列增长、损失率、任务和租户达标率。以下区别适用于搜索时追加的限制及排序。</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>默认 <code>pooled</code></th>
+<th><code>per_seed</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>任务最大延迟、P95、P99</td>
+<td>合并各次测量窗内到达且最终完成的任务后计算</td>
+<td>各种子分别计算，取最大值</td>
+</tr>
+<tr>
+<td>有效任务数/s、输出 token/s</td>
+<td>各种子的算术平均</td>
+<td>取最小值</td>
+</tr>
+<tr>
+<td>单位达标成本</td>
+<td>全部运行成本之和除以全部达标任务数</td>
+<td>各种子分别计算，取最大值</td>
+</tr>
+<tr>
+<td>PD 最低前缀命中率</td>
+<td>汇总命中 token 与输入 token 后求比值</td>
+<td>每个种子都须满足</td>
+</tr>
+</tbody>
+</table>
+<p>在 <code>tests/test_traffic_limits.py</code> 的小模型中，种子 0、1、2 的开放混合组 P99 分别约 0.00390、0.00754、0.00390 ms，合并后 P99 是 0.00497 ms。若上限为 0.006 ms，默认方式接受，逐种子方式拒绝。这里取最近秩分位数。逐种子检查只约束实际回放的样本，不能提供未观测流量的概率保证。</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Model</span><span class="p">,</span> <span class="n">TrafficConfig</span><span class="p">,</span> <span class="n">Tenant</span><span class="p">,</span> <span class="n">Length</span><span class="p">,</span> <span class="n">search</span>
+
+<span class="n">model</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="mi">128</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">256</span><span class="p">,</span> <span class="mi">512</span><span class="p">,</span> <span class="mi">4096</span><span class="p">)</span>
+<span class="n">cfg</span> <span class="o">=</span> <span class="n">TrafficConfig</span><span class="p">(</span><span class="n">qps</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">arrivals</span><span class="o">=</span><span class="s2">"poisson"</span><span class="p">,</span> <span class="n">duration_ms</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+                    <span class="n">warmup_ms</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">seeds</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="n">gpu_hourly</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+                    <span class="n">tenants</span><span class="o">=</span><span class="p">[</span><span class="n">Tenant</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="n">Length</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mf">1.1</span><span class="p">))],</span>
+                    <span class="n">slo_scope</span><span class="o">=</span><span class="s2">"per_seed"</span><span class="p">)</span>
+<span class="n">rows</span> <span class="o">=</span> <span class="n">search</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">batches</span><span class="o">=</span><span class="p">[</span><span class="mi">4</span><span class="p">],</span> <span class="n">prompt</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">traffic</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span>
+              <span class="n">max_task_p99_ms</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">min_task_goodput</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">objective</span><span class="o">=</span><span class="s2">"cost"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">metrics</span><span class="p">[</span><span class="s2">"search_metrics"</span><span class="p">])</span>
+</code></pre></div>
+<p>CLI 可通过 <code>--slo-scope per_seed</code> 覆盖流量 JSON。以下示例沿用单个种子的 Qwen 对照文件，在 JSON 的 <code>seeds</code> 填入多个不同整数即可比较两种筛选口径。</p>
+<div class="highlight"><pre><span></span><code>ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3.8-27b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--cards<span class="w"> </span><span class="m">3</span><span class="w"> </span>--batches<span class="w"> </span><span class="m">2</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">512</span><span class="w"> </span>--output<span class="w"> </span><span class="m">4</span><span class="w"> </span>--traffic<span class="w"> </span>examples/role-traffic.json<span class="w"> </span>--pd<span class="w"> </span>examples/role-pd.json<span class="w"> </span>--prefix-cache<span class="w"> </span>examples/role-cache.json<span class="w"> </span>--pool-policies<span class="w"> </span>examples/mpc-policies.json<span class="w"> </span>--objective<span class="w"> </span>cost<span class="w"> </span>--limit<span class="w"> </span><span class="m">10</span><span class="w"> </span>--slo-scope<span class="w"> </span>per_seed<span class="w"> </span>--min-task-goodput<span class="w"> </span><span class="m">55</span><span class="w"> </span>--max-ttft-ms<span class="w"> </span><span class="m">150</span><span class="w"> </span>--max-tpot-ms<span class="w"> </span><span class="m">80</span>
+</code></pre></div>
+<p><code>metrics.runs</code> 保留每个种子的延迟分布、有效吞吐和单位成本。<code>metrics.search_metrics</code> 是搜索实际采用的统计，顶层 <code>metrics.latency_ms</code> 仍保留合并样本。开放流量可设置 <code>min_task_goodput</code>、<code>min_task_success</code>、<code>max_task_ms</code>、<code>max_task_p95_ms</code>、<code>max_task_p99_ms</code>，成本上限 <code>max_cost_per_task</code> 与 <code>max_cost_per_request</code> 二选一。</p>
 <p><a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py">搜索源码</a></p>
 
 
