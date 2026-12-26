@@ -494,6 +494,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../sharded-kv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    分片 KV 迁移与嵌套 Split-KV
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2321,6 +2344,7 @@
 
 
 <h1 id="_1">搜索部署方案<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
+<p>结合 CP、PCP 或 DCP 部署时，参阅<a href="../sharded-kv/">分片迁移、嵌套 Split-KV 和 MLA 计算实例</a>。</p>
 <p><a href="../context-parallel/">上下文并行搜索</a>通过 <code>--cp-sizes</code>、<code>--pcp-sizes</code>、<code>--dcp-sizes</code> 联合枚举。默认三者均为 1，DCP 不额外占用卡数。可用 <code>--cp-algorithms</code>、<code>--ring-overlaps</code>、<code>--rank-orders</code> 对比布局、重叠比例和卡位排布。</p>
 <p><a href="../dp-migration/">跨 DP 调度、KV 迁移与异步复制</a>用两张 B200 上的 Qwen3.8-27B 复算状态传输、重叠时间和吞吐。</p>
 <p><a href="../kv-migration/">输出长度预测与 KV 跨卡迁移</a>介绍在线分位数、迁移成本和 Planner 策略搜索，并给出 8 张 B200 上的两组理论算例。</p>

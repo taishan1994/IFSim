@@ -494,6 +494,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../sharded-kv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    分片 KV 迁移与嵌套 Split-KV
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2303,6 +2326,7 @@
 
 
 <h1 id="_1">显存预算<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
+<p>结合 CP、PCP 或 DCP 部署时，参阅<a href="../sharded-kv/">分片迁移、嵌套 Split-KV 和 MLA 计算实例</a>。</p>
 <p><a href="../moe-pipeline/">MoE 专家负载、Grouped GEMM 与 EP 流水线</a>说明专家权重、分发缓冲、最慢卡耗时及可隐藏通信的计算方法。</p>
 <p>对每个 PP 阶段独立估算一张卡所需的字节数。任意阶段超过容量，搜索即排除该方案。</p>
 <div class="highlight"><pre><span></span><code>total = weights + cache + activation + reserve + graph_pool + checkpoint

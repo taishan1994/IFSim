@@ -494,6 +494,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../sharded-kv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    分片 KV 迁移与嵌套 Split-KV
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2303,6 +2326,7 @@
 
 
 <h1 id="kv-cache">输出长度预测与 KV Cache 跨卡迁移<a class="headerlink" href="#kv-cache" title="Permanent link">&para;</a></h1>
+<p>结合 CP、PCP 或 DCP 部署时，参阅<a href="../sharded-kv/">分片迁移、嵌套 Split-KV 和 MLA 计算实例</a>。</p>
 <p><strong>先估计每个请求还要执行多少行，再比较保持原布局和迁移后的整轮耗时。</strong> 两张卡上的剩余 token 数更接近，整轮也可能变慢。共享专家的执行时间、Attention 的关键路径和 KV 复制时间都会影响结果。</p>
 <p>默认沿用<a href="../ep-continuous/">多 EP 持续批处理</a>的已知长度、固定源端模式。以下计算均为纯理论回放，使用模型结构、硬件规格和请求轨迹，未使用实测拟合系数。</p>
 <h2 id="1-7">1. 重现第 7 轮的决定<a class="headerlink" href="#1-7" title="Permanent link">&para;</a></h2>

@@ -2,250 +2,254 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
          <loc>https://taishan1994.github.io/IFSim/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/analysis/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/architecture/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/attention-backends/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/chunked/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/concurrent-migration/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/config/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/context-parallel/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/continuous/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/cuda-streams/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/distributed/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/dp-migration/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/dsa-costs/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/dsa/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/dual-slo/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/dynamic/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/ep-continuous/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/execution/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/hybrid/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kv-migration/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/latent/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/memory/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/mla/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/moe-pipeline/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/moe/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/parallel/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/performance/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/precision/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/resources/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/round7/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/scenarios/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/search/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
+    </url>
+    <url>
+         <loc>https://taishan1994.github.io/IFSim/sharded-kv/</loc>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/sm-residency/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/swiglu/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/unified/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/window-fusion/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/activation/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/attention/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/bmm/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/causal_conv1d/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/chunk_gated_delta_rule/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/collective/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/elementwise/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/embedding/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/fused_add_rmsnorm/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/fused_qk_norm_rope/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/gated_rmsnorm/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/gdn_gate/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/gemm/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/grouped_gemm/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/l2norm/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/memory_op/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/p2p/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/quantization/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/recurrent_gated_delta_rule/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/reduction/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/rmsnorm/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/rope/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/sigmoid_and_mul/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/silu_and_mul/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/softmax/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://taishan1994.github.io/IFSim/kernels/topk/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
 </urlset>

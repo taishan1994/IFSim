@@ -494,6 +494,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../sharded-kv/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    分片 KV 迁移与嵌套 Split-KV
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2321,6 +2344,7 @@
 
 
 <h1 id="dp-kv">跨 DP 调度、KV 迁移与异步复制<a class="headerlink" href="#dp-kv" title="Permanent link">&para;</a></h1>
+<p>结合 CP、PCP 或 DCP 部署时，参阅<a href="../sharded-kv/">分片迁移、嵌套 Split-KV 和 MLA 计算实例</a>。</p>
 <p><strong>迁移有两个不同的时间问题。被移动的请求必须等状态完整到达，其他请求可以在复制期间继续运行。</strong> 因此，即使复制时间全部和计算重叠，某个请求的下一次输出仍可能变慢。IFSim 用同一条事件时间线计算 TTFT、逐次输出间隔、TPOT 和整批吞吐。</p>
 <h2 id="1-b200-qwen38-27b">1. 两张 B200 上的 Qwen3.8-27B<a class="headerlink" href="#1-b200-qwen38-27b" title="Permanent link">&para;</a></h2>
 <p>在仓库根目录运行 <code>python examples/qwen3.8-27b/dp_migration.py</code>，得到同目录的 <code>b200-dp-migration.csv</code>，共 14 组纯理论结果。每个副本一张 B200，BF16 权重和 KV，每页 16 行，理想 Roofline。A、B、C、D 同时到达，输入各 512 token，实际输出依次为 8、1、16、1。调度只使用固定先验 16。初始轮询使 A、C 落在 DP 0，B、D 落在 DP 1。</p>
@@ -2459,7 +2483,7 @@
 </tr>
 </tbody>
 </table>
-<p>副本间按对应 PP 阶段与 TP 分片传递，TP 并发，PP 串行。连续编号的 GPU 按 TP、EP、PP、DP 从快到慢排列，依据物理编号和每节点卡数判断是否跨节点。N 为复制页数，e 为每页表项字节。页表在目的端重建。下式中的带宽单位均为 B/s。</p>
+<p>本例未启用上下文并行。副本间按对应 PP 阶段与 TP 分片传递，TP 并发，PP 串行。连续编号的 GPU 按 TP、EP、PP、DP 从快到慢排列，依据物理编号和每节点卡数判断是否跨节点。N 为复制页数，e 为每页表项字节。页表在目的端重建。下式中的带宽单位均为 B/s。</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>T</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>s</mi><mi>t</mi><mi>a</mi><mi>r</mi><mi>t</mi><mi>u</mi><msub><mi>p</mi><mrow><mi>u</mi><mi>s</mi></mrow></msub></mrow><mrow><mn>1000</mn></mrow></mfrac><mo>&#x0002B;</mo><mn>1000</mn><munder><mo>&#x02211;</mo><mi>k</mi></munder><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><msub><mi>V</mi><mi>k</mi></msub></mrow><mrow><mi>B</mi><msub><mi>W</mi><mrow><mi>l</mi><mi>i</mi><mi>n</mi><mi>k</mi></mrow></msub></mrow></mfrac><mo>&#x0002B;</mo><mfrac><mrow><mn>2</mn><msub><mi>V</mi><mi>k</mi></msub><mo>&#x0002B;</mo><mi>N</mi><msub><mi>e</mi><mi>k</mi></msub></mrow><mrow><mi>B</mi><msub><mi>W</mi><mrow><mi>H</mi><mi>B</mi><mi>M</mi></mrow></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
 
 <p>本例未启用分页 Attention 后端，表项开销为零。900 GB/s 链路占 0.209424 ms，7,700 GB/s HBM 两端读写占 0.048956 ms。机内合计 0.258380 ms。切换到 50 GB/s 网络后合计 3.818587 ms。</p>
