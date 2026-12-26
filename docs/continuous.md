@@ -1,5 +1,7 @@
 # Continuous Batching 与抢占
 
+令请求携带 token ID，在到达时动态匹配已完成的前缀，参阅[多级缓存回放](prefix-cache.md)。
+
 Prefill 独立成池时，支持[按 EP 位置动态补位和跨池路由](pd-resources.md)。
 
 P、D 使用独立设备池时，参阅[跨池异步传输与 Decode 持续补位](pd.md)。

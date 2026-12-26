@@ -10,6 +10,7 @@ from .precision import PRESETS, Quantization, quantize, dequantize, quantized_li
 from .core import H100, Hardware, Work, Estimate, serial_seconds
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from .reshard import reshard_kv
+from .prefix_cache import PrefixCacheConfig, RadixTree
 from .pd import PDConfig, PDResult
 from .planner import Memory, Prediction, predict, search
 from .analysis import analyze, parameters, max_batch, scaling, sensitivity
@@ -36,6 +37,7 @@ from .kernels import (
 )
 
 __all__ = [
+    "PrefixCacheConfig", "RadixTree",
     "PDConfig", "PDResult",
     "MoEConfig", "expert_routes",
     "latent_cost", "AttentionConfig", "AttentionCost", "attention_cost",

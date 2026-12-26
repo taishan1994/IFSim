@@ -47,7 +47,7 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
     if options.get("sliding_window") is not None:
         m = replace(m, window=options["sliding_window"])
     result = predict(m, p, **options)
-    if options.get("requests") is not None or options.get("pd") is not None:
+    if options.get("requests") is not None or options.get("pd") is not None or options.get("prefix_cache") is not None:
         if overlap_fraction:
             raise ValueError("continuous replay uses serial kernel timing")
         return dict(prediction=asdict(result), parameters=parameters(m))

@@ -90,7 +90,7 @@ def on_page_markdown(markdown, page, **kwargs):
 | 基准 TTFT | {report['prediction']['ttft_ms']:.3f} ms |
 | 假设重叠 50% 的 Prefill | {report['prefill_scenario_ms']['partial']:.3f} ms |"""
         return markdown.replace("<!-- analysis-example -->", example)
-    if page.file.src_uri in ("pd-resources.md", "pd.md", "kv-reshard.md", "sharded-kv.md", "context-parallel.md", "sm-residency.md", "cuda-streams.md", "concurrent-migration.md", "dp-migration.md", "kv-migration.md", "ep-continuous.md", "moe-pipeline.md", "dsa-costs.md", "window-fusion.md", "latent.md", "attention-backends.md", "execution.md", "dual-slo.md", "dynamic.md", "continuous.md", "unified.md", "resources.md", "distributed.md", "scenarios.md"):
+    if page.file.src_uri in ("prefix-cache.md", "pd-resources.md", "pd.md", "kv-reshard.md", "sharded-kv.md", "context-parallel.md", "sm-residency.md", "cuda-streams.md", "concurrent-migration.md", "dp-migration.md", "kv-migration.md", "ep-continuous.md", "moe-pipeline.md", "dsa-costs.md", "window-fusion.md", "latent.md", "attention-backends.md", "execution.md", "dual-slo.md", "dynamic.md", "continuous.md", "unified.md", "resources.md", "distributed.md", "scenarios.md"):
         def equation(match):
             math = convert(match.group(1).strip(), display="block")
             return f'<div class="equation">{math}</div>'

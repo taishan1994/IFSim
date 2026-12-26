@@ -13,12 +13,13 @@ from .cuda import CudaConfig, price_round
 from .graph_pool import GraphPool
 from .pd_resources import RoundClock, arbitrate
 from .reshard import reshard_kv
+from .prefix_cache import PrefixCacheConfig, PrefixStore
 from .schedule import Incompatible
 from .theory import Topology
 
 ROUND_ENGINE = object()
 KERNEL_ENGINE = object()
-ROUTES = ("least_loaded", "round_robin", "earliest_finish")
+ROUTES = ("least_loaded", "round_robin", "earliest_finish", "cache_aware")
 EPS = 1e-10
 
 
@@ -132,6 +133,12 @@ class Job:
     decode_wait: float | None = None
     payload: int = 0
     overlap: float = 0.
+    cache_ready: float = 0.
+    hit: int = 0
+    published: int = 0
+    write_end: float = 0.
+    pinned: list | None = None
+    hit_tiers: dict | None = None
 
 
 def fair_rates(demands, capacities):
@@ -210,10 +217,22 @@ class Compute:
 
 def run_pd(model, plan, pd, device, topology, prompt, output, requests,
            target_ttft_ms, target_tpot_ms, prefill_chunk_size, max_num_batched_tokens,
-           sliding_window, **options):
+           sliding_window, prefix_cache=None, **options):
+    cache = PrefixCacheConfig(**prefix_cache) if isinstance(prefix_cache, dict) else prefix_cache
+    if cache is not None and not isinstance(cache, PrefixCacheConfig):
+        raise ValueError("expected PrefixCacheConfig")
+    unified = pd is None
     cfg = PDConfig(**pd) if isinstance(pd, dict) else pd
+    if unified:
+        cfg = PDConfig(prefill_plan=plan, prefill_device=device, prefill_topology=topology,
+                       prefill_profile=options.get("execution_profile"), trace=cache.trace,
+                       route_policy=cache.route_policy, source_slots=plan.batch)
+    elif isinstance(cfg, PDConfig) and cache and cache.trace:
+        cfg = replace(cfg, trace=True)
     if not isinstance(cfg, PDConfig):
         raise ValueError("expected PDConfig or dict")
+    if cfg.route_policy == "cache_aware" and not cache:
+        raise ValueError("cache_aware routing requires prefix_cache")
     if sliding_window is not None:
         if type(sliding_window) is not int or sliding_window < 0:
             raise ValueError("invalid sliding window")
@@ -257,6 +276,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     src = DEVICES[cfg.prefill_device] if isinstance(cfg.prefill_device, str) else cfg.prefill_device
     p_opts = dict(options, execution_profile=cfg.prefill_profile)
     p_cards, d_cards = np*p_plan.cards, nd*plan.cards
+    if unified:
+        d_cards = 0
     hourly = p_cards*cfg.prefill_hourly+d_cards*cfg.decode_hourly
     if cfg.budget_per_hour is not None and hourly > cfg.budget_per_hour+EPS:
         raise Incompatible("PD hourly budget exceeded")
@@ -270,9 +291,13 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             raise Incompatible("PD device inventory exceeded")
     np *= p_plan.dp
     nd *= plan.dp
+    if cache:
+        p_opts["reserve"] = options.get("reserve", 2.)+cache.hbm_bytes/2**30
+        if p_opts["reserve"] >= src.gib:
+            raise Incompatible("HBM prefix pool exceeds device memory")
     p = Compute(model, replace(p_plan, dp=1), p_opts, src, cfg.prefill_topology,
                 cfg.layerwise or cfg.dma_share is not None)
-    d = Compute(model, replace(plan, dp=1), options, device, topology, cfg.dma_share is not None)
+    d = p if unified else Compute(model, replace(plan, dp=1), options, device, topology, cfg.dma_share is not None)
     block = options.get("block", 1)
     budget = max_num_batched_tokens or model.context
     cap = min(prefill_chunk_size or model.context, budget)
@@ -290,6 +315,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     capacities = {"fabric": cfg.bandwidth_gbs*1e6}
     active = []
     timeline, reports = [], []
+    store = PrefixStore(cache, model, p.plan, src, options, trace,
+                        timeline if cfg.trace else None) if cache else None
+    pre_ms = dec_ms = 0.
     events, serial = [], count()
     waiting = deque()
     p_live, d_live = [[] for _ in range(np)], [[] for _ in range(nd)]
@@ -309,15 +337,23 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         push(req.arrival_ms, "arrival", Job(req, req.arrival_ms))
 
     def pages(jobs, layout, prefill):
-        return sum(ceil(min(window, j.req.prompt+(0 if prefill else j.req.output-1))/
-                        (block*layout.kv_ranks)) for j in jobs)
+        span = block*layout.kv_ranks
+        total = 0
+        for j in jobs:
+            length = j.req.prompt+(0 if prefill and not unified else j.req.output-1)
+            # Only a pinned, page-aligned local prefix aliases the persistent pool.
+            reused = len(j.pinned)*store.width if store and (prefill or unified) and not model.window else 0
+            total += ceil((min(window, length)-reused)/span)
+        return total
 
     def launch(unit, worker, jobs, lanes, prefill):
         live = (p_live if prefill else d_live)[worker]
+        if unified:
+            live = list(dict.fromkeys(p_live[worker]+d_live[worker]))
         attr = "pr" if prefill else "dr"
         parts = []
         for rank in range(unit.plan.ep):
-            local = [j for j in live if getattr(j, attr) == rank]
+            local = [j for j in live if getattr(j, "pr" if unified else attr) == rank]
             group = [x for j, x in zip(jobs, lanes) if getattr(j, attr) == rank]
             parts.append((group, pages(local, unit.plan, prefill), len(local)-len(group)))
         bill = unit.price(worker, parts)
@@ -333,9 +369,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 
     def send(j, lane, layer):
         nonlocal total_bytes
-        if j.req.output == 1 or not (cfg.pipeline or lane.emit):
+        if unified or j.req.output == 1 or not (cfg.pipeline or lane.emit):
             return
-        lo = max(lane.history if cfg.pipeline else 0, j.req.prompt-window)
+        lo = max(lane.history if cfg.pipeline and lane.history != j.hit else 0, j.req.prompt-window)
         end = lane.history+lane.query
         if lo >= end:
             return
@@ -370,7 +406,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         # A P worker admits new prompts at chunk boundaries. D reserves slots at admission.
         senders, receivers = [], []
         for i, live in enumerate(p_live):
-            if ("read", i) in clocks:
+            if unified and any(x.first is not None for x in d_live[i]):
+                continue
+            if ("read", i) in clocks and not (cache and cache.prefetch):
                 continue
             for rank in range(p.plan.ep):
                 retained = [x for x in live if x.pr == rank]
@@ -380,7 +418,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                     senders.append((i, rank, prompts, len(retained)))
         if not senders:
             return None
-        if j.req.output == 1:
+        if unified or j.req.output == 1:
             receivers.append((-1, 0, []))
         else:
             for k, live in enumerate(d_live):
@@ -395,6 +433,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             (i, pr, prompts, held), (k, dr, reserved) = pair
             base = (len(prompts), held, len(p_live[i]), len(reserved),
                     len(d_live[k]) if k >= 0 else 0, ("write", k) in clocks, i, pr, k, dr)
+            if cfg.route_policy == "cache_aware":
+                hits, ready = store.lookup(j.req, (i, pr), now)
+                return (-len(hits), ready, *base)
             if cfg.route_policy == "round_robin":
                 return ((i*p.plan.ep+pr-admissions) % (np*p.plan.ep),
                         (k*d.plan.ep+dr-admissions) % (nd*d.plan.ep), *base)
@@ -413,16 +454,30 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             return (max(first+queued_p+move, queued_d)+tail, queued_d, *base)
 
         (i, pr, _, _), (k, dr, _) = min(product(senders, receivers), key=score)
+        if unified and j.req.output > 1:
+            return i, pr, i, pr
         return i, pr, k, dr
 
     def release(j):
         if j.first is not None and not j.pending:
-            p_live[j.p].remove(j)
+            if j.write_end > now+EPS:
+                push(j.write_end, "unpin", j)
+            else:
+                p_live[j.p].remove(j)
+            if store and not unified:
+                for e in j.pinned:
+                    e.pins -= 1
             j.ready = now
 
     def finish(j):
         r = j.req
+        if store and unified:
+            for e in j.pinned:
+                e.pins -= 1
         reports.append(dict(id=r.id, arrival_ms=j.arrival, p=j.p, d=j.d, pr=j.pr, dr=j.dr, queue_ms=j.start-j.arrival,
+                            **(dict(cache_hit_tokens=j.hit, computed_prompt=r.prompt-j.hit,
+                                    cache_tiers=dict(j.hit_tiers), cache_ready_ms=j.cache_ready,
+                                    cache_fetch_ms=j.cache_ready-j.start) if store else {}),
                             ttft_ms=j.first-j.arrival, first_ms=j.first, kv_ready_ms=j.ready,
                             transfer_tail_ms=j.ready-j.first, payload_bytes=j.payload,
                             overlap_ms=j.overlap, decode_wait_ms=j.decode_wait,
@@ -455,6 +510,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             _, _, kind, data = heappop(events)
             if kind == "arrival":
                 waiting.append(data)
+            elif kind == "unpin":
+                p_live[data.p].remove(data)
             elif kind == "network":
                 start_flow(*data)
         for key, clock in list(clocks.items()):
@@ -466,11 +523,17 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 continue
             del clocks[key]
             clock.event.update(end_ms=now, hbm_stall_ms=clock.delay)
+            if key[0] == "read":
+                pre_ms += now-clock.event["start_ms"]
+            else:
+                dec_ms += now-clock.event["start_ms"]
             for j, lane in zip(clock.jobs, clock.lanes):
-                if clock.unit is p:
+                if key[0] == "read":
                     if not cfg.layerwise:
                         send(j, lane, None)
                     j.history += lane.query
+                    if store:
+                        store.publish(j, now, clock.duration*store.width/clock.event["tokens"])
                     if lane.emit:
                         j.first = j.last = now
                         j.generated = 1
@@ -496,19 +559,27 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             j.p, j.pr, j.d, j.dr = choice
             j.start = now
             admissions += 1
+            if store:
+                store.admit(j, now)
+                if j.cache_ready > now+EPS:
+                    push(j.cache_ready, "cache_ready", j)
             p_live[j.p].append(j)
             if j.d >= 0:
                 d_live[j.d].append(j)
 
         for i, live in enumerate(p_live):
-            if ("read", i) in clocks:
+            if ("read", i) in clocks or (unified and ("write", i) in clocks):
+                continue
+            if store and not cache.prefetch and any(j.cache_ready > now+EPS for j in live):
                 continue
             batch, lanes = [], []
             for rank in range(p.plan.ep):
-                prompts = [j for j in live if j.pr == rank and j.first is None]
+                prompts = [j for j in live if j.pr == rank and j.first is None and j.cache_ready <= now+EPS]
                 remaining = budget
                 for n, j in enumerate(prompts):
                     q = min(cap, j.req.prompt-j.history, remaining//(len(prompts)-n))
+                    if store and any(store.limit) and model.gdn_layers and j.history < len(store.paths[j.req.id])*store.width:
+                        q = min(q, store.width-j.history % store.width)
                     remaining -= q
                     batch.append(j)
                     lanes.append(Lane(j.req.id, j.history, q, False, j.history+q == j.req.prompt, 0))
@@ -516,7 +587,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 max_p_batch = max(max_p_batch, len(batch))
                 launch(p, i, batch, lanes, True)
         for k, live in enumerate(d_live):
-            if ("write", k) in clocks:
+            if ("write", k) in clocks or (unified and (("read", k) in clocks or any(
+                    x.first is None for x in p_live[k]))):
                 continue
             batch = [j for j in live if j.ready is not None]
             if batch:
@@ -534,6 +606,12 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         dt = min(boundary, min(spans, default=inf), events[0][0]-now if events else inf)
         if not isfinite(dt) or dt < -EPS:
             raise RuntimeError("PD simulation stalled")
+        if store:
+            for side, i in clocks:
+                if side == "read":
+                    for j in p_live[i]:
+                        if j.cache_ready > now+EPS:
+                            store.stats["overlap_request_ms"] += dt
         for clock in clocks.values():
             clock.advance(dt)
         if active:
@@ -571,6 +649,12 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                    hbm_stall_ms=sum(p.stalls.values())+sum(d.stalls.values()),
                    decode_device=asdict(device))
 
+    if store:
+        metrics["prefix_cache"] = store.report()
+        metrics["unified"] = unified
+        if unified:
+            metrics.update(prefill_utilization=pre_ms/(np*elapsed), decode_utilization=dec_ms/(np*elapsed))
+
     def deadline(key, target):
         misses = [r["id"] for r in reports if target is not None and r[key] is not None
                   and r[key] > target+EPS]
@@ -596,9 +680,15 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 def search_pd(model, cards, pd, batches, pd_concurrencies, kwargs, objective,
               max_ttft_ms, max_tpot_ms, tp_sizes, pp_sizes, cp_sizes, pcp_sizes,
               dcp_sizes, chunk_sizes, kv_split_sizes, dsa_fusion_sizes, dsa_fusion_modes,
-              dp_sizes, ep_sizes, pd_prefill_plans, pd_routings, **other):
+              dp_sizes, ep_sizes, pd_prefill_plans, pd_routings, prefix_cache=None, **other):
     from .planner import predict
-    cfg = PDConfig(**pd) if isinstance(pd, dict) else pd
+    unified = pd is None
+    if unified and (pd_prefill_plans or pd_concurrencies):
+        raise ValueError("PD prefill plans and concurrency require split pools")
+    if unified and dp_sizes is None:
+        dp_sizes = [n for n in range(1, cards+1) if cards % n == 0]
+    cfg = PDConfig(route_policy=prefix_cache.route_policy) if unified else (
+        PDConfig(**pd) if isinstance(pd, dict) else pd)
     if not isinstance(cfg, PDConfig):
         raise ValueError("expected PDConfig or dict")
     unsupported = [key for key, value in other.items() if value is not None]
@@ -643,17 +733,21 @@ def search_pd(model, cards, pd, batches, pd_concurrencies, kwargs, objective,
     rows = []
     for tp, pp, dp, ep, cp, pcp, dcp, batch, concurrency, source, policy in product(*axes):
         target = Plan(tp, pp, dp, ep, batch, cp, pcp, dcp)
-        for np in range(1, cards//source.cards+1):
+        if unified and target.cards != cards:
+            continue
+        for np in ([0] if unified else range(1, cards//source.cards+1)):
             nd, rem = divmod(cards-np*source.cards, target.cards)
             if nd < 1 or (rem and not cfg.allow_unused):
                 continue
             for workers, combo in product(range(1 if cfg.allow_unused else nd, nd+1),
                                           product(*varying.values())):
-                config = replace(cfg, prefill_plan=source, route_policy=policy,
-                                 prefill_instances=np, decode_instances=workers, concurrency=concurrency)
+                config = None if unified else replace(cfg, prefill_plan=source, route_policy=policy,
+                                                      prefill_instances=np, decode_instances=workers,
+                                                      concurrency=concurrency)
                 try:
                     opts = dict(args, **dict(zip(varying, combo)))
-                    r = predict(model, target, pd=config, **opts)
+                    cache = replace(prefix_cache, route_policy=policy) if unified else prefix_cache
+                    r = predict(model, target, pd=config, prefix_cache=cache, **opts)
                 except Incompatible:
                     continue
                 if r.joint_slo["met"] or (objective == "goodput" and r.metrics["goodput_tps"] > 0):

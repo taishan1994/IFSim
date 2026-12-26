@@ -1,0 +1,37 @@
+[
+  {
+    "block_tokens": 1024,
+    "shared_tokens": 6144,
+    "hbm_bytes": 0,
+    "dram_bytes": 0,
+    "nvme_bytes": 0
+  },
+  {
+    "block_tokens": 1024,
+    "shared_tokens": 6144,
+    "hbm_bytes": 536870912,
+    "dram_bytes": 0,
+    "nvme_bytes": 0
+  },
+  {
+    "block_tokens": 1024,
+    "shared_tokens": 6144,
+    "hbm_bytes": 536870912,
+    "dram_bytes": 536870912,
+    "nvme_bytes": 1073741824
+  },
+  {
+    "block_tokens": 1024,
+    "shared_tokens": 6144,
+    "hbm_bytes": 1073741824,
+    "dram_bytes": 1073741824,
+    "nvme_bytes": 0
+  },
+  {
+    "block_tokens": 1024,
+    "shared_tokens": 6144,
+    "hbm_bytes": 1610612736,
+    "dram_bytes": 0,
+    "nvme_bytes": 0
+  }
+]

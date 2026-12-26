@@ -134,6 +134,10 @@ def main():
     parser.add_argument("--exact-decode", action="store_true")
     parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
     parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
+    parser.add_argument("--prefix-cache", help="prefix cache configuration JSON object")
+    parser.add_argument("--cache-configs", help="JSON array of prefix cache search candidates")
+    parser.add_argument("--min-cache-hit-rate", type=float)
+    parser.add_argument("--max-cache-hbm-bytes", type=int)
     parser.add_argument("--pd", help="heterogeneous P/D pool configuration JSON file")
     parser.add_argument("--pd-prefill-batches", type=int, nargs="+")
     parser.add_argument("--pd-prefill-plans", nargs="+", help="P instance Plan JSON files")
@@ -244,13 +248,28 @@ def main():
             with open(path, encoding="utf-8-sig") as f:
                 return Plan(**json.load(f))
 
+        if a.prefix_cache:
+            with open(a.prefix_cache, encoding="utf-8-sig") as f:
+                options["prefix_cache"] = json.load(f)
+            if not isinstance(options["prefix_cache"], dict):
+                parser.error("--prefix-cache expects a JSON object")
+        if a.cache_configs is not None or a.min_cache_hit_rate is not None or a.max_cache_hbm_bytes is not None:
+            if a.command != "search":
+                parser.error("cache sweep and hit targets require search")
+            if a.cache_configs:
+                with open(a.cache_configs, encoding="utf-8-sig") as f:
+                    options["cache_configs"] = json.load(f)
+                if not isinstance(options["cache_configs"], list):
+                    parser.error("--cache-configs expects an array")
+            options["min_cache_hit_rate"] = a.min_cache_hit_rate
+            options["max_cache_hbm_bytes"] = a.max_cache_hbm_bytes
         if a.pd:
             with open(a.pd, encoding="utf-8-sig") as f:
                 options["pd"] = json.load(f)
             if not isinstance(options["pd"], dict):
                 parser.error("--pd expects a JSON object")
         if (a.pd_concurrencies or a.pd_prefill_batches or a.pd_prefill_plans or a.pd_routings or a.objective == "goodput") and (
-                not a.pd or a.command != "search"):
+                not (a.pd or a.prefix_cache or a.cache_configs) or a.command != "search"):
             parser.error("PD search options require search --pd")
         if a.pd_prefill_batches and a.pd_prefill_plans:
             parser.error("choose either --pd-prefill-batches or --pd-prefill-plans")
@@ -347,14 +366,14 @@ def main():
             plan = Plan(*(1 if x is None else x for x in fixed))
             if a.command == "analyze":
                 report = analyze(model, plan, overlap_fraction=a.overlap or 0, **options)
-                if not a.requests and not a.pd:
+                if not a.requests and not a.pd and not a.prefix_cache:
                     report["max_local_batch_capped_65536"] = max_batch(model, plan, **options)
                 print(json.dumps(report, indent=2))
                 return 0 if report["prediction"]["fits"] else 1
             rows = [predict(model, plan, **options)]
     except (ValueError, KeyError, OSError, TypeError) as exc:
         parser.error(str(exc))
-    if a.requests or a.pd:
+    if a.requests or a.pd or a.prefix_cache or a.cache_configs:
         print(json.dumps([asdict(r) for r in rows], indent=2))
     elif a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,

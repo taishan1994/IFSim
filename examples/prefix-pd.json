@@ -1,0 +1,7 @@
+{
+  "prefill_device": "b200",
+  "route_policy": "cache_aware",
+  "request_count": 8,
+  "concurrency": 4,
+  "bandwidth_gbs": 100
+}

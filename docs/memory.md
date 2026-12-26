@@ -1,5 +1,7 @@
 # 显存预算
 
+预留 HBM 前缀池并估算 DRAM、NVMe 卸载与回读，参阅[多级缓存容量公式](prefix-cache.md)。
+
 结合 CP、PCP 或 DCP 部署时，参阅[分片迁移、嵌套 Split-KV 和 MLA 计算实例](sharded-kv.md)。
 
 [MoE 专家负载、Grouped GEMM 与 EP 流水线](moe-pipeline.md)说明专家权重、分发缓冲、最慢卡耗时及可隐藏通信的计算方法。

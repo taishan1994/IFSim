@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 334" width="960" height="334" role="img" aria-labelledby="t d">
+<title id="t">前缀树查找与三级回读路径</title>
+<desc id="d">请求从根节点按顺序匹配 A、B、D 三个块。A 在 GPU，B 在主机，D 在 NVMe。另一个分支上的 C 不会被命中。</desc>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#526a83"/></marker></defs>
+<rect width="960" height="334" rx="15" fill="#f3f7fa"/>
+<g font-family="Segoe UI, Microsoft YaHei, sans-serif" fill="#173450">
+<text x="26" y="38" font-size="20" font-weight="bold">按完整路径匹配，按实际所在层回读</text>
+<text x="26" y="69" font-size="15">新请求　A → B → D → 私有尾部　　每个块 8 个 token</text>
+<path d="M82 148H145M205 148H275M335 148H405M465 148H553" fill="none" stroke="#087e78" stroke-width="4"/>
+<path d="M305 169V224H406" fill="none" stroke="#9faebf" stroke-width="2" stroke-dasharray="6 5"/>
+<g text-anchor="middle" font-size="16"><text x="55" y="154">根</text>
+<rect x="145" y="126" width="60" height="44" rx="9" fill="#087e78"/>
+<rect x="275" y="126" width="60" height="44" rx="9" fill="#325bb5"/>
+<rect x="405" y="126" width="60" height="44" rx="9" fill="#ae550a"/>
+<g fill="#fff" font-weight="bold"><text x="175" y="154">A</text><text x="305" y="154">B</text><text x="435" y="154">D</text></g>
+<rect x="405" y="203" width="60" height="42" rx="9" fill="#dbe4ed"/><text x="435" y="230">C</text>
+<text x="175" y="111" fill="#087e78">HBM</text><text x="305" y="111" fill="#325bb5">DRAM</text><text x="435" y="111" fill="#ae550a">NVMe</text>
+<text x="536" y="230" fill="#526a83">另一条路径</text>
+<rect x="552" y="126" width="93" height="44" rx="9" fill="#fff" stroke="#7591ad"/><text x="598" y="154">继续计算</text>
+</g>
+<path d="M680 63V270" stroke="#c5d5e3"/>
+<g text-anchor="middle" font-size="16" font-weight="bold">
+<rect x="737" y="60" width="163" height="44" rx="8" fill="#d5eee9"/><text x="818" y="88" fill="#075d55">GPU HBM</text>
+<rect x="737" y="142" width="163" height="44" rx="8" fill="#dbe6fb"/><text x="818" y="170" fill="#254d9e">CPU DRAM</text>
+<rect x="737" y="224" width="163" height="44" rx="8" fill="#fce5cf"/><text x="818" y="252" fill="#914400">NVMe</text>
+</g>
+<g stroke="#526a83" stroke-width="2" marker-end="url(#arrow)"><path d="M817 142V106"/><path d="M817 224V188"/></g>
+<text x="831" y="129" font-size="14">B、D</text><text x="831" y="211" font-size="14">D</text>
+<path d="M26 283H934" stroke="#c5d5e3"/>
+<text x="26" y="313" font-size="16">共复用 24 个 token　·　A 直接引用　·　B 经过一段传输　·　D 经过两段传输</text>
+</g></svg>

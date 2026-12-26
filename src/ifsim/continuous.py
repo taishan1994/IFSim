@@ -21,11 +21,20 @@ class Request:
     arrival_ms: float = 0
     priority: int = 0
     predicted_output: int | None = None
+    token_ids: tuple[int, ...] | None = None
+    cache_namespace: str = "default"
 
     def __post_init__(self):
         if self.predicted_output is not None:
             dimensions(predicted_output=self.predicted_output)
         dimensions(prompt=self.prompt, output=self.output)
+        if not isinstance(self.cache_namespace, str) or not self.cache_namespace:
+            raise ValueError("expected nonempty cache namespace")
+        if self.token_ids is not None:
+            if (not isinstance(self.token_ids, (tuple, list)) or len(self.token_ids) > self.prompt
+                    or any(type(t) is not int or t < 0 for t in self.token_ids)):
+                raise ValueError("token_ids must be a nonnegative token prefix within prompt")
+            object.__setattr__(self, "token_ids", tuple(self.token_ids))
         if not isinstance(self.id, str) or not self.id.strip():
             raise ValueError("request id must be a nonempty string")
         if type(self.priority) is not int:
