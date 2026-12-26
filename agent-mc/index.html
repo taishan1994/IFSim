@@ -805,6 +805,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../open-pd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    开放流量下的弹性 PD 与 Agent 调度
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2540,6 +2563,7 @@
 
 
 <h1 id="agent">Agent 随机仿真与尾延迟搜索<a class="headerlink" href="#agent" title="Permanent link">&para;</a></h1>
+<p>用外部时钟释放整条 Agent 工作流时，参见<a href="../open-pd/">开放流量下的弹性 PD 与 Agent 调度</a>。</p>
 <p>若请求从外部持续到达，且不等待上一条任务完成，参见<a href="../traffic/">开放流量、弹性部署与可持续 QPS</a>。</p>
 <p>同样运行 Qwen3.8-27B，给一张 B200 配置最多 8 个批内位置，能同时服务多少条 Agent 任务？答案取决于工具耗时、循环次数、失败处理，以及是否要求尾延迟置信区间也落在预算内。以下是 v1.15.3 的纯理论示例。硬件、价格和工具分布均为输入假设。</p>
 <h2 id="1">1. 请求模板如何变为可执行任务<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
