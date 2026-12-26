@@ -586,6 +586,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../prefix-cache/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Prefix Cache 与多级缓存搜索
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2395,6 +2418,7 @@
 
 
 <h1 id="_1">显存预算<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
+<p>预留 HBM 前缀池并估算 DRAM、NVMe 卸载与回读，参阅<a href="../prefix-cache/">多级缓存容量公式</a>。</p>
 <p>结合 CP、PCP 或 DCP 部署时，参阅<a href="../sharded-kv/">分片迁移、嵌套 Split-KV 和 MLA 计算实例</a>。</p>
 <p><a href="../moe-pipeline/">MoE 专家负载、Grouped GEMM 与 EP 流水线</a>说明专家权重、分发缓冲、最慢卡耗时及可隐藏通信的计算方法。</p>
 <p>对每个 PP 阶段独立估算一张卡所需的字节数。任意阶段超过容量，搜索即排除该方案。</p>

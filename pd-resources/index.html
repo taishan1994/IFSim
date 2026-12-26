@@ -14,7 +14,7 @@
         <link rel="prev" href="../pd/">
       
       
-        <link rel="next" href="../scenarios/">
+        <link rel="next" href="../prefix-cache/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -711,6 +711,29 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../prefix-cache/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Prefix Cache 与多级缓存搜索
+    
+  </span>
+  
+
+      </a>
     </li>
   
 
@@ -2491,6 +2514,7 @@
 
 
 <h1 id="pd">PD 动态合批、逐层传输与预算搜索<a class="headerlink" href="#pd" title="Permanent link">&para;</a></h1>
+<p>有多轮对话或重复系统提示时，可继续用<a href="../prefix-cache/">前缀感知路由与多级缓存</a>联合搜索显存和有效吞吐。</p>
 <p>在 <a href="../pd/">PD 基础模型</a>上，本页回答三个部署问题。P 端一次接纳几个请求合适？哪些 KV 可以在整个 Prefill 完成前发送？在卡数、每小时成本和延迟目标同时受限时，哪个配置真正产出了最多达标 token？</p>
 <p>下文使用仓库中的 Qwen3.8-27B 配置。<strong>库存为 2 张 B200 和 3 张 H200，假设预算为每小时 11.5 个计价单位。24 组可支付的候选里，最高有效吞吐为 261.33 token/s，使用 2 张 B200 做 P、1 张 H200 做 D。</strong> 剩余两张 H200 闲置。价格、网络参数和争用比例是场景假设，所有时间由算子模型和事件回放计算。</p>
 <h2 id="1-p-d">1. 从一个计划展开 P 和 D 两个池<a class="headerlink" href="#1-p-d" title="Permanent link">&para;</a></h2>
@@ -2813,13 +2837,13 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
         
         
           
-          <a href="../scenarios/" class="md-footer__link md-footer__link--next" aria-label="下一页: 专家、KV、PD 与投机解码">
+          <a href="../prefix-cache/" class="md-footer__link md-footer__link--next" aria-label="下一页: Prefix Cache 与多级缓存搜索">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                专家、KV、PD 与投机解码
+                Prefix Cache 与多级缓存搜索
               </div>
             </div>
             <div class="md-footer__button md-icon">

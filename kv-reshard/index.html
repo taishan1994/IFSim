@@ -729,6 +729,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../prefix-cache/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Prefix Cache 与多级缓存搜索
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2503,6 +2526,7 @@
 
 
 <h1 id="kv-dsa">异构 KV 重分片与分布式 DSA<a class="headerlink" href="#kv-dsa" title="Permanent link">&para;</a></h1>
+<p>对尚未确定能命中多少历史的请求，可通过 <a href="../prefix-cache/">Radix Tree</a> 回放，从已完成的块计算可复用长度。</p>
 <p>按流水段逐层发送和传输字节守恒的例子见<a href="../pd-resources/">PD 逐层传输</a>。</p>
 <p>若源池也需要执行 Prefill，或要模拟异构 GPU、分块传输和多请求争用，参阅<a href="../pd/">异构 PD 分离</a>。</p>
 <p>已有 4096 个 token 的缓存放在 24 张 B200 上，接下来用另一组 16 张 B200 处理剩余 256 个输入 token、生成 16 个 token。要回答首 token 需要多久，先确定缓存从哪张卡发到哪张卡，再确定每个查询实际访问哪些本地行。</p>

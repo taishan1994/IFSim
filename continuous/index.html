@@ -586,6 +586,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../prefix-cache/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Prefix Cache 与多级缓存搜索
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2461,6 +2484,7 @@
 
 
 <h1 id="continuous-batching">Continuous Batching 与抢占<a class="headerlink" href="#continuous-batching" title="Permanent link">&para;</a></h1>
+<p>令请求携带 token ID，在到达时动态匹配已完成的前缀，参阅<a href="../prefix-cache/">多级缓存回放</a>。</p>
 <p>Prefill 独立成池时，支持<a href="../pd-resources/">按 EP 位置动态补位和跨池路由</a>。</p>
 <p>P、D 使用独立设备池时，参阅<a href="../pd/">跨池异步传输与 Decode 持续补位</a>。</p>
 <p>设置 <a href="../dynamic/">动态分块目标</a> 后，Planner 优先保证驻留 Decode 的输出间隔。本页的固定分块例子不设置该参数。</p>
