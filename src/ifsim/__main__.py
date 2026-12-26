@@ -279,7 +279,7 @@ def main():
         for key in ("max_task_ms","max_cost_per_task","min_task_goodput","max_task_p95_ms",
                     "max_task_p99_ms","min_task_success","task_concurrencies","task_tail_bound"):
             if getattr(a,key) is not None:
-                if a.command != "search" or not (a.prefix_cache or a.cache_configs):
+                if a.command != "search" or not (a.prefix_cache or a.cache_configs or (a.traffic and a.pd)):
                     parser.error("task constraints require cache search")
                 options[key] = getattr(a,key)
         if a.prefix_cache:

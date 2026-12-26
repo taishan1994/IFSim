@@ -1,5 +1,7 @@
 # Prefix Cache 与多级缓存搜索
 
+需要按租户隔离前缀或预热扩容实例时，参见[开放流量下的弹性 PD 与 Agent 调度](open-pd.md)。
+
 只根据历史访问估计未来复用次数，参见[Agent 随机仿真与尾延迟搜索](agent-mc.md)。
 
 利用剩余请求估计淘汰和提前回读的价值，参见[Agent DAG 与任务级联合搜索](agent-dag.md)。

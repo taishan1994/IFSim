@@ -220,7 +220,7 @@ class Compute:
 
 def run_pd(model, plan, pd, device, topology, prompt, output, requests,
            target_ttft_ms, target_tpot_ms, prefill_chunk_size, max_num_batched_tokens,
-           sliding_window, prefix_cache=None, agent=None, agent_slots=None, tool_info=None, **options):
+           sliding_window, prefix_cache=None, agent=None, agent_slots=None, tool_info=None, service=None, **options):
     cache = PrefixCacheConfig(**prefix_cache) if isinstance(prefix_cache, dict) else prefix_cache
     if cache is not None and not isinstance(cache, PrefixCacheConfig):
         raise ValueError("expected PrefixCacheConfig")
@@ -351,6 +351,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     def push(at, kind, data):
         heappush(events, (at, next(serial), kind, data))
 
+    if service:
+        service.bind(cfg, graph, store, p_live, d_live, clocks, slots, timeline, options)
     clients = iter(roots)
     for _ in range(agent_slots or cfg.concurrency or len(roots)):
         req = next(clients)
@@ -426,6 +428,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         # A P worker admits new prompts at chunk boundaries. D reserves slots at admission.
         senders, receivers = [], []
         for i, live in enumerate(p_live):
+            if service and not service.available("P",i,j,live):
+                continue
             if unified and any(x.first is not None for x in d_live[i]):
                 continue
             if ("read", i) in clocks and not (cache and cache.prefetch):
@@ -442,6 +446,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             receivers.append((-1, 0, []))
         else:
             for k, live in enumerate(d_live):
+                if service and not service.available("D",k,j,live):
+                    continue
                 for rank in range(d.plan.ep):
                     reserved = [x for x in live if x.dr == rank]
                     if len(reserved) < slots:
@@ -528,6 +534,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if j.d >= 0 and not (fabric and j in store.returning):
             d_live[j.d].remove(j)
         pending_nodes[owners[r.id]] -= 1
+        if service and not pending_nodes[owners[r.id]]:
+            service.done(owners[r.id])
         if cfg.concurrency or (agent_slots and not pending_nodes[owners[r.id]]):
             req = next(clients, None)
             if req:
@@ -550,14 +558,19 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 demand[key] = demand.get(key, 0.)+route["bytes"]/info["bytes"]
         active.append([j, info["bytes"], demand, end_token, layer])
 
-    while len(reports) < len(trace) or (fabric and fabric.tasks):
+    while service is not None or len(reports) < len(trace) or (fabric and fabric.tasks):
+        if service:
+            service.now = now
         if fabric:
             store.settle(now, p_live, d_live)
         # Settle simultaneous completions before assigning newly released slots.
         while events and events[0][0] <= now+EPS:
             _, _, kind, data = heappop(events)
             if kind == "arrival":
-                waiting.append(data)
+                if service and not data.req.parents:
+                    service.arrive(data)
+                else:
+                    waiting.append(data)
             elif kind == "tool_return":
                 parent, child, start = data
                 timeline.append(dict(kind=kind, id=child, parent_id=parent, start_ms=start, end_ms=now))
@@ -578,7 +591,11 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 pre_ms += now-clock.event["start_ms"]
             else:
                 dec_ms += now-clock.event["start_ms"]
+            if service:
+                service.rounds += 1
             for j, lane in zip(clock.jobs, clock.lanes):
+                if service:
+                    service.tokens(now,lane)
                 if key[0] == "read":
                     if not cfg.layerwise:
                         send(j, lane, None)
@@ -605,14 +622,23 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                         finish(j)
         if events and events[0][0] <= now+EPS:
             continue
+        if service:
+            service.update(waiting, len(reports))
+            if service.finished and not fabric.tasks:
+                break
         if fabric and cache.prefetch_policy in ("slack", "future","online") and len(waiting) > 1:
             waiting = deque(sorted(waiting, key=lambda x: x.arrival+min(
                 x.req.ttft_budget_ms or inf, target_ttft_ms or inf)-store.suffix(x.req.prompt, 0, len(store.paths[x.req.id]) * store.width)))
-        while waiting:
-            choice = route(waiting[0])
-            if choice is None:
-                break
-            j = waiting.popleft()
+        while waiting or (service and service.queued()):
+            if service:
+                j,choice=service.select(waiting,route)
+                if choice is None:
+                    break
+            else:
+                choice = route(waiting[0])
+                if choice is None:
+                    break
+                j = waiting.popleft()
             j.p, j.pr, j.d, j.dr = choice
             j.start = now
             admissions += 1
@@ -647,7 +673,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             if ("write", k) in clocks or (unified and (("read", k) in clocks or any(
                     x.first is None for x in p_live[k]))):
                 continue
-            batch = [j for j in live if j.ready is not None and j.generated < j.req.output]
+            batch = [j for j in live if j.ready is not None and j.generated < j.req.output
+                     and not (service and j in service.moving)]
             if batch:
                 for job in batch:
                     if job.generated == 1:
@@ -655,7 +682,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 lanes = [Lane(j.req.id, j.req.prompt+j.generated-1, 1, True, True, 0) for j in batch]
                 launch(d, k, batch, lanes, False)
 
-        if len(reports) == len(trace) and not (fabric and fabric.tasks):
+        if not service and len(reports) == len(trace) and not (fabric and fabric.tasks):
             break
         copies, startup = fabric.dispatch(now) if fabric else ([], inf)
         flows = active+[t.flow for t in copies]
@@ -663,6 +690,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         spans = [x[1]/rate for x, rate in zip(flows, rates)]
         boundary = min(((c.limit-c.progress)/c.speed for c in clocks.values()), default=inf)
         dt = min(startup, boundary, min(spans, default=inf), events[0][0]-now if events else inf)
+        if service:
+            dt=min(dt,service.next_event()-now)
+            service.advance(dt)
         if not isfinite(dt) or dt < -EPS:
             raise RuntimeError("PD simulation stalled")
         if store:
@@ -695,6 +725,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             else:
                 active[i][1] -= rates[i]*dt
 
+    if service:
+        return service.result(reports, target_ttft_ms, target_tpot_ms, total_bytes)
     completed = max(x["end_ms"] for x in reports)
     elapsed = completed-min(r.arrival_ms for r in roots)
     metrics = {key: distribution(r[key] for r in reports) for key in

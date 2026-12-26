@@ -1,5 +1,7 @@
 # 开放流量、弹性部署与可持续 QPS
 
+需要将开放到达接入 P/D 池和多租户缓存时，参见[开放流量下的弹性 PD 与 Agent 调度](open-pd.md)。
+
 同样的平均到达率，集中在短时间内到达的请求更容易超时。在本页的 Qwen3.8-27B 短请求算例中，单张 B200 的泊松流量能通过 140 QPS，周期突发流量只能通过 80 QPS。允许扩到两张卡，突发流量能通过 160 QPS。这里的上限取自 40 至 200、步长 20 的候选集合，每个候选都要通过三个种子的检查。
 
 ![三种部署的目标到达率与有效完成吞吐，实心点代表全部种子通过](traffic.svg)
@@ -163,4 +165,4 @@ ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 4 --traffic 
 
 - `predict` 与 `analyze` 接受 `traffic` 对象或配置字典。设置 `trace=true` 可以检查 warm、start、ready、round 和 stop 事件，按种子与请求 ID 关联调度结果。
 - `search` 用 `qps_values`、`replica_limits`、`batches` 和 `chunk_sizes` 组合候选。卡数限制按每实例卡数乘最大实例数检查。目标 `sustainable_qps` 优先最大目标到达率，其次优先达标完成吞吐和低成本。也可使用 `goodput`、`throughput`、`latency`、`cost`。
-- 此版本使用独立同构实例，实例内支持固定 TP、PP 和上下文并行布局，要求 DP=EP=1。开放流量入口与显式请求轨迹、Agent、PD 分离和动态前缀缓存分别运行。冷启动采用流水带宽上限，未计文件系统缓存、反序列化、网络抖动及加载对其他实例推理的主机资源影响。
+- 此版本使用独立同构实例，实例内支持固定 TP、PP 和上下文并行布局，要求 DP=EP=1。这里描述单池入口。从 v1.15.5 起，同时传入 traffic 和 pd 可联合回放 Agent 与前缀缓存。冷启动采用流水带宽上限，未计文件系统缓存、反序列化、网络抖动及加载对其他实例推理的主机资源影响。

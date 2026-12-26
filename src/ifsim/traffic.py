@@ -53,11 +53,16 @@ class Tenant:
     burst: int = 1
     prompt: Length | int | None = None
     output: Length | int | None = None
+    prefix_group: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip() or type(self.priority) is not int:
             raise ValueError("invalid tenant")
         positive(share=self.share, weight=self.weight)
+        if self.prefix_group is not None and (
+            not isinstance(self.prefix_group, str) or not self.prefix_group.strip()
+        ):
+            raise ValueError("invalid tenant prefix group")
         dimensions(burst=self.burst)
         if self.min_success is not None:
             bounded(self.min_success, 1)
@@ -75,6 +80,24 @@ class Tenant:
                 object.__setattr__(self, k, Length(**obj))
             elif obj is not None and not isinstance(obj, Length):
                 dimensions(tokens=obj)
+
+
+@dataclass(frozen=True)
+class PDScaling:
+    min_p: int = 1
+    min_d: int = 1
+    target_p: int | None = None
+    target_d: int | None = None
+    warm_blocks: int = 0
+    migrate: bool = True
+
+    def __post_init__(self):
+        dimensions(min_p=self.min_p, min_d=self.min_d)
+        for value in (self.target_p, self.target_d):
+            if value is not None:
+                dimensions(target=value)
+        if type(self.warm_blocks) is not int or self.warm_blocks < 0 or type(self.migrate) is not bool:
+            raise ValueError("invalid cache transfer policy")
 
 
 @dataclass(frozen=True)
@@ -107,8 +130,13 @@ class TrafficConfig:
     max_loss: float = 0.0
     min_samples: int = 10
     trace: bool = False
+    pd_scaling: PDScaling | None = None
 
     def __post_init__(self):
+        if isinstance(self.pd_scaling, dict):
+            object.__setattr__(self, "pd_scaling", PDScaling(**self.pd_scaling))
+        if self.pd_scaling is not None and not isinstance(self.pd_scaling, PDScaling):
+            raise TypeError("invalid PD scaling parameters")
         positive(
             qps=self.qps,
             duration=self.duration_ms,
@@ -552,9 +580,15 @@ class Replay:
 def simulate(traffic, model, plan, device, topology, prompt, output, **options):
     from .planner import predict
 
+    if options.get("pd") is not None:
+        from .elastic import simulate_pd
+
+        return simulate_pd(traffic, model, plan, device, topology, prompt, output, **options)
     cfg = TrafficConfig(**traffic) if isinstance(traffic, dict) else traffic
     if not isinstance(cfg, TrafficConfig):
         raise TypeError("expected TrafficConfig")
+    if cfg.pd_scaling is not None:
+        raise ValueError("pd_scaling requires pd")
     if plan.dp != 1 or plan.ep != 1 or options["cp_algorithm"] == "auto":
         raise ValueError("traffic uses independent replicas with DP=EP=1 and a fixed CP layout")
     if sum(t.reserved for t in cfg.tenants) > plan.batch or (cfg.target_slots or 1) > plan.batch:
@@ -697,6 +731,25 @@ def search_traffic(
 ):
     from .planner import predict
 
+    if other.get("pd") is not None:
+        from .elastic import search_open
+
+        return search_open(
+            model,
+            cards,
+            batches,
+            kwargs,
+            objective,
+            max_ttft_ms,
+            max_tpot_ms,
+            tp_sizes,
+            pp_sizes,
+            cp_sizes,
+            pcp_sizes,
+            dcp_sizes,
+            chunk_sizes,
+            **other,
+        )
     if objective not in ("throughput", "sustainable_qps", "goodput", "latency", "cost"):
         raise ValueError("invalid traffic search objective")
     if any(x is not None for x in other.values()):

@@ -1,0 +1,38 @@
+{
+  "prefill_device": "b200",
+  "prefill_plan": {
+    "tp": 1,
+    "pp": 1,
+    "dp": 1,
+    "ep": 1,
+    "batch": 2,
+    "cp": 1,
+    "pcp": 1,
+    "dcp": 1
+  },
+  "prefill_instances": 1,
+  "decode_instances": 2,
+  "bandwidth_gbs": 50.0,
+  "send_gbs": null,
+  "receive_gbs": null,
+  "startup_us": 0.0,
+  "pipeline": true,
+  "source_slots": null,
+  "request_count": 1,
+  "concurrency": null,
+  "prefill_topology": null,
+  "prefill_profile": null,
+  "prefill_card_limit": null,
+  "decode_card_limit": null,
+  "trace": false,
+  "layerwise": false,
+  "dma_share": null,
+  "route_policy": "cache_aware",
+  "inventory": {
+    "b200": 3
+  },
+  "prefill_hourly": 5,
+  "decode_hourly": 5,
+  "budget_per_hour": null,
+  "allow_unused": false
+}

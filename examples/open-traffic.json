@@ -1,0 +1,73 @@
+{
+  "qps": 80,
+  "duration_ms": 2000,
+  "warmup_ms": 1000,
+  "seeds": [
+    11,
+    29
+  ],
+  "arrivals": "burst",
+  "burst_period_ms": 1000,
+  "burst_fraction": 0.25,
+  "burst_multiplier": 3,
+  "tenants": [
+    {
+      "name": "chat",
+      "share": 2,
+      "priority": 0,
+      "weight": 1,
+      "reserved": 0,
+      "max_active": null,
+      "max_queue": null,
+      "timeout_ms": null,
+      "min_success": null,
+      "rate_qps": null,
+      "burst": 1,
+      "prompt": null,
+      "output": null,
+      "prefix_group": "docs"
+    },
+    {
+      "name": "search",
+      "share": 1,
+      "priority": 0,
+      "weight": 1,
+      "reserved": 0,
+      "max_active": null,
+      "max_queue": null,
+      "timeout_ms": null,
+      "min_success": null,
+      "rate_qps": null,
+      "burst": 1,
+      "prompt": null,
+      "output": null,
+      "prefix_group": "docs"
+    }
+  ],
+  "policy": "fair",
+  "max_queue": 128,
+  "timeout_ms": 500,
+  "shed_at": null,
+  "protect_priority": 1,
+  "min_replicas": 1,
+  "max_replicas": 1,
+  "scale_interval_ms": 50,
+  "target_slots": null,
+  "idle_ms": 350,
+  "startup_ms": 80,
+  "storage_gbs": 64,
+  "host_gbs": 64,
+  "gpu_hourly": 0,
+  "min_success": 0.95,
+  "max_drift": 0.05,
+  "max_loss": 0.0,
+  "min_samples": 10,
+  "trace": false,
+  "pd_scaling": {
+    "min_p": 1,
+    "min_d": 1,
+    "target_p": 1,
+    "target_d": 2,
+    "warm_blocks": 2
+  }
+}

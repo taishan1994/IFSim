@@ -5,7 +5,7 @@ from .execution import ExecutionProfile, Tile, Scenario, PROFILES, gemm_candidat
 from .cuda import CudaConfig
 from .serving import ServingConfig
 from .continuous import Request, ContinuousResult
-from .traffic import TrafficConfig, Tenant, Length, TrafficResult
+from .traffic import PDScaling, TrafficConfig, Tenant, Length, TrafficResult
 from .stochastic import AgentConfig, Step, Tool
 from .systems import SYSTEMS, System
 from .precision import PRESETS, Quantization, quantize, dequantize, quantized_linear
@@ -15,6 +15,7 @@ from .reshard import reshard_kv
 from .cache_fabric import CacheTopology
 from .prefix_cache import PrefixCacheConfig, RadixTree
 from .pd import PDConfig, PDResult
+from .elastic import OpenPDResult
 from .planner import Memory, Prediction, predict, search
 from .analysis import analyze, parameters, max_batch, scaling, sensitivity
 from .theory import (Topology, roofline, overlap, tiling, critical_rows, expert_coverage,
@@ -40,7 +41,7 @@ from .kernels import (
 )
 
 __all__ = [
-    "TrafficConfig", "Tenant", "Length", "TrafficResult",
+    "PDScaling", "OpenPDResult", "TrafficConfig", "Tenant", "Length", "TrafficResult",
     "AgentConfig", "Step", "Tool", "CacheTopology", "PrefixCacheConfig", "RadixTree",
     "PDConfig", "PDResult",
     "MoEConfig", "expert_routes",

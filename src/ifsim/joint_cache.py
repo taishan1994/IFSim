@@ -188,6 +188,8 @@ class JointStore(PrefixStore):
         for node in path:
             opts = []
             for origin, blocks in self.sites.items():
+                if origin not in self.locations:
+                    continue
                 e = blocks.get(node)
                 if not e or (origin != site and (not self.cfg.sharing or e.tier)):
                     continue
