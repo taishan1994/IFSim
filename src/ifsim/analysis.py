@@ -180,7 +180,7 @@ def sensitivity(model, plan, axis, values, **options):
             if isinstance(config, dict):
                 config = ServingConfig(**config)
             opts["serving"] = replace(config, **{axis: value})
-        elif axis in ("cp_algorithm", "ring_overlap", "ep_policy", "dsa_sort", "dsa_fusion_mode", "dsa_barrier_ns", "dsa_transaction_bytes",
+        elif axis in ("kv_source", "reshard_startup_us", "cp_algorithm", "ring_overlap", "ep_policy", "dsa_sort", "dsa_fusion_mode", "dsa_barrier_ns", "dsa_transaction_bytes",
                       "dsa_gather_latency_ns", "dsa_gather_parallelism", "sliding_window", "dsa_layout", "dsa_fusion", "dsa_sinks",
                       "attention_backend", "attention_q_tile", "attention_kv_tile", "kv_splits",
                       "page_entry_bytes", "attention_saturation_ctas", "performance_model", "prompt", "output", "dtype", "kv_dtype", "routing", "block",
@@ -191,6 +191,8 @@ def sensitivity(model, plan, axis, values, **options):
             opts[axis] = value
         else:
             raise ValueError(f"Unknown sensitivity axis: {axis}")
+        if axis == "kv_source" and isinstance(value, Plan):
+            value = asdict(value)
         try:
             r = predict(candidate, p, **opts)
         except Incompatible:

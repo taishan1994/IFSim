@@ -1,5 +1,7 @@
 # 搜索部署方案
 
+用 `kv_sources` 枚举源布局，联合搜索目标并行度和融合行数，参阅[异构 KV 重分片与分布式 DSA](kv-reshard.md)。
+
 结合 CP、PCP 或 DCP 部署时，参阅[分片迁移、嵌套 Split-KV 和 MLA 计算实例](sharded-kv.md)。
 
 [上下文并行搜索](context-parallel.md)通过 `--cp-sizes`、`--pcp-sizes`、`--dcp-sizes` 联合枚举。默认三者均为 1，DCP 不额外占用卡数。可用 `--cp-algorithms`、`--ring-overlaps`、`--rank-orders` 对比布局、重叠比例和卡位排布。

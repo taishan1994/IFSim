@@ -192,7 +192,7 @@ Python 对应固定参数 `cp_algorithm`、`ring_overlap`，搜索参数 `cp_alg
 本节先以独立 CP 组为例。保持默认算法参数，报告显示 `prefill=kv_shard`。查询在各卡复制，位置 i 归 i mod CP 所有。每行可见区间为 [max(0,i+1−W), i]。每个所有者按实际可见行数累计工作，取最大的卡计价，窗口外不驻留。MLA 和 DSA 可进一步结合 [PCP 与 DCP](sharded-kv.md)。
 
 - MLA 的 Prefill 重建行数为每请求 ceil((min(a,W−1)+n)/CP)，每对位置的 FLOP 为 2 × 本地头数 × (nope + rope + value)。Decode 改为 2 × 本地头数 × (2 × latent + rope)，合并向量宽度从 value 变为 latent，合并后再展开 V。
-- DSA 先给本地可见索引打分。若某行可见 L 个位置，每卡最多提交 c=min(TopK,ceil(L/CP)) 个候选，每个 FP32 分数和 ID 合计 8 字节。每卡发送 8c(CP−1) 字节，再从 CP × c 项中选全局 Top-K。具体布局按位置归属统计，scattered 用均衡近似。暂限预排序、无跨查询融合和额外随机访问惩罚。
+- DSA 先给本地可见索引打分。若某行可见 L 个位置，每卡最多提交 c=min(TopK,ceil(L/CP)) 个候选，每个 FP32 分数和 ID 合计 8 字节。每卡发送 8c(CP−1) 字节，再从 CP × c 项中选全局 Top-K。具体布局按位置归属统计，scattered 用均衡近似。可继续计入[排序、跨查询融合与随机访存](kv-reshard.md)。
 - 例如 L=8，CP=2，Top-K=3，每卡打分 4 项，最多交换 24 字节，合并成全局 3 项。recent 布局下最忙卡只需处理其中 2 项。报告里的 `cp_topk_gather`、`cp_topk_merge` 与注意力归约分别计时。分块后端按 Tile 内可见位置并集的上界估算。
 
 ## 混合模型的状态交接

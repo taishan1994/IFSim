@@ -58,6 +58,7 @@ class Job:
     wait: float = 0
     preemptions: int = 0
     replay: int = 0
+    cached: int = 0
     prediction: int = 0
     initial_prediction: int = 0
     initial_rank: int | None = None
@@ -71,11 +72,12 @@ class Job:
         return self.request.prompt+self.prediction-1
 
     def lane(self, limit):
-        remaining = self.request.prompt + len(self.times) - self.context
+        start = self.context or self.cached
+        remaining = self.request.prompt + len(self.times) - start
         q = min(limit, remaining)
         decode = bool(self.times) and remaining == 1 and self.context == self.high
-        return Lane(self.request.id, self.context, q, decode, q == remaining,
-                    min(q, self.high-self.context))
+        return Lane(self.request.id, start, q, decode, q == remaining,
+                    min(q, max(0, self.high-start)))
 
     def report(self):
         r = self.request
@@ -129,7 +131,7 @@ class Candidate:
 def forecast_tail(job, query, cap, page_count, max_pages, evaluate, cache):
     """Project remaining prompt chunks in isolation. Cache suffixes across rounds."""
     end = job.request.prompt
-    history = job.context+query
+    history = (job.context or job.cached)+query
     missing = []
     while history < end and (end, history) not in cache:
         missing.append(history)
@@ -319,7 +321,7 @@ def choose_round(ready, slots, budget, chunk, block, window, max_pages, preempti
 
 def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preemption,
              max_pages, block, target=None, ttft=None, closed_loop=False,
-             ep_policy="least_loaded", auto_cp=False, cp_chunks=None, dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
+             import_cost=None, cached=0, ep_policy="least_loaded", auto_cp=False, cp_chunks=None, dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
     for name, value in (("target_tpot_ms", target), ("target_ttft_ms", ttft)):
         if value is not None and (type(value) not in (int, float) or not isfinite(value) or value <= 0):
             raise ValueError(f"{name} must be finite and positive")
@@ -334,6 +336,8 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         raise ValueError("closed_loop assigns arrival times; initial arrival_ms must be zero")
     if len({r.id for r in trace}) != len(trace):
         raise ValueError("duplicate request id")
+    if any(cached >= r.prompt for r in trace):
+        raise ValueError("cached_tokens must leave uncached input for every request")
     if any(r.prompt+r.output > model.context for r in trace):
         raise ValueError("request exceeds model context")
     for name, value in dict(budget=budget, chunk=chunk, max_pages=max_pages).items():
@@ -341,7 +345,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
             dimensions(**{name: value})
     budget = budget or plan.batch*(chunk or model.context)
     slots = min(plan.batch, budget)
-    jobs = [Job(r, i % plan.dp, (i//plan.dp) % plan.ep) for i, r in enumerate(sorted(trace, key=lambda r: r.arrival_ms))]
+    jobs = [Job(r, i % plan.dp, (i//plan.dp) % plan.ep, cached=cached) for i, r in enumerate(sorted(trace, key=lambda r: r.arrival_ms))]
     timeline = []
 
 
@@ -355,18 +359,19 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         first = ttft is not None and not j.times
         return (preemption == "none" and not j.context, group,
                 j.request.arrival_ms+ttft if first else 0, -priority,
-                j.request.prompt-j.context if first else 0, j.request.arrival_ms)
+                j.request.prompt-(j.context or j.cached) if first else 0, j.request.arrival_ms)
 
     distributed = serving.dp_policy != "round_robin" or serving.dp_migration != "off"
     dp_report = None
     graph_cache = [set() for _ in range(plan.dp)]
 
     def run_round(replica, pending, history, step, now, caches, evaluate, allow_ep=True):
-        if cuda or auto_cp:
+        if cuda or auto_cp or import_cost:
             raw = evaluate
 
             def evaluate(parts, step):
                 result = raw(parts, step)
+                transfer_cost = import_cost(parts, replica) if import_cost else None
                 choices = result["_layouts"] if auto_cp else {None: result}
                 priced = {}
                 for name, option in choices.items():
@@ -378,6 +383,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                         price_round(cuda, option, parts, graph_cache[replica])
                         if pools and not pools[replica].price(option):
                             continue
+                    if transfer_cost:
+                        option["reshard"] = transfer_cost
+                        option["ops_ms"]["kv_reshard"] = transfer_cost["ms"]
+                        option["ms"] += transfer_cost["ms"]
                     priced[name] = option
                 if not priced:
                     return None
@@ -491,7 +500,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
             elif j.waiting_since is not None:
                 j.wait += service_start-j.waiting_since
                 j.waiting_since = None
-            j.context += lane.query
+            j.context = lane.history+lane.query
             j.high = max(j.high, j.context)
             j.replay += lane.replay
             if lane.emit:
@@ -547,6 +556,9 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     reports = [j.report() for j in jobs]
     metrics = {k: distribution(r[k] for r in reports)
                for k in ("queue_ms", "wait_ms", "ttft_ms", "tpot_ms", "latency_ms")}
+    if import_cost:
+        imports = [x["reshard"] for x in timeline if "reshard" in x]
+        metrics["reshard"] = {key: sum(e[key] for e in imports) for key in ("requests", "bytes", "ms")}
     if auto_cp:
         metrics["cp_layout_rounds"] = dict(Counter(x["cp_layout"] for x in timeline))
     if cp_chunks:

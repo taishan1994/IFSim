@@ -154,6 +154,8 @@ def price_round(cfg, cost, parts, seen):
 
 def commands(cost, cfg):
     """Compute and collective streams synchronize at model dependencies."""
+    if cost.get("reshard"):
+        yield -1, -1, "copy", Kernel("kv_reshard", cost["reshard"]["ms"], 0, 0, 0, ())
     if cost["ops_ms"].get("kv_migration"):
         yield -1, -1, "copy", Kernel("ep_copy", cost["ops_ms"]["kv_migration"], 0, 0, 0, ())
     graph = cost["cuda"]["mode"] == "graph"

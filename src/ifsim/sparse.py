@@ -86,14 +86,21 @@ class GroupCosts:
 
 
 
-def sparse_groups(history, query, window, top, config, width):
+def local_runs(runs, owner, ranks):
+    """Global intervals -> compact, owner-local half-open intervals."""
+    return merge((left, right) for a, b in runs
+                 if (left := (a+ranks-1-owner)//ranks) < (right := (b+ranks-1-owner)//ranks))
+
+
+def sparse_groups(history, query, window, top, config, width, *, stride=1, owner=0, ranks=1):
     """Stream a sorted union per CTA, keeping only a KV tile and row masks."""
     group, tile = config.dsa_fusion, config.kv_tile
     result = GroupCosts()
     global_runs = []
-    for start in range(history+1, history+query+1, group):
-        lists = [positions(n, window, top, config.dsa_layout, config.dsa_sinks)
-                 for n in range(start, min(start+group, history+query+1))]
+    for start in range(0, query, group):
+        lists = [local_runs(positions(history+1+i*stride, window, top, config.dsa_layout,
+                                      config.dsa_sinks), owner, ranks)
+                 for i in range(start, min(start+group, query))]
         union = merge(run for row in lists for run in row)
         global_runs.extend(union)
         size = sum(b-a for a, b in union)

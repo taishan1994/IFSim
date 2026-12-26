@@ -50,6 +50,7 @@ nav:
       - 多机通信与扩展效率: distributed.md
       - 上下文并行与 Ring Attention: context-parallel.md
       - 分片 KV 迁移与嵌套 Split-KV: sharded-kv.md
+      - 异构 KV 重分片与分布式 DSA: kv-reshard.md
       - 专家、KV、PD 与投机解码: scenarios.md
   - 部署分析:
       - 模型、硬件与精度: config.md

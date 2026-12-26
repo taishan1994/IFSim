@@ -13,6 +13,7 @@ from .attention import AttentionConfig, attention_cost, local_splits, nested_wor
 from .hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
 from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from .continuous import simulate
+from .reshard import reshard_kv
 from .context_kv import sharded_ops
 from .context_layout import ALGORITHMS, hidden_ms
 from .context import context_ops, split_dense, validate_context
@@ -251,7 +252,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             topology: Topology | None = None, block=1, prefix=0, routing="maximum",
             exact_decode=False, chunk=64, logits_to_keep=1, gather_logits=False,
             detailed=False, fused_swiglu=True, quant=None, quant_overrides=None, kv_group_size=None,
-            prefill_chunk_size=None, gdn_chunk_size=None, cached_tokens=0,
+            prefill_chunk_size=None, gdn_chunk_size=None, cached_tokens=0, kv_source=None, reshard_startup_us=0.,
             decode_batch=0, decode_history=0, max_num_batched_tokens=DEFAULT_MAX_NUM_BATCHED_TOKENS,
             decode_steps=None, closed_loop=False,
             requests=None, serving=None, cuda=None, ep_policy="least_loaded", scheduling_policy="fcfs", preemption="recompute", max_cache_pages=None,
@@ -371,6 +372,28 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         factors = factors or Scenario()
         execution = execution or dict(mode=performance_model)
         execution["attention"] = dict(asdict(attn), block=block, window=model.window)
+    initial_cache = cached_tokens
+    importer = None
+    if kv_source is not None:
+        if isinstance(kv_source, dict):
+            kv_source = Plan(**kv_source)
+        if not isinstance(kv_source, Plan) or prefix:
+            raise ValueError("kv_source requires a source Plan and private cached tokens")
+        dimensions(cached_tokens=cached_tokens)
+        target = plan
+        execution = execution or dict(mode=performance_model)
+        execution["kv_source"] = asdict(kv_source)
+
+        @lru_cache(maxsize=128)
+        def importer(routes=None):
+            return reshard_kv(model, kv_source, target, initial_cache, device=device,
+                              topology=topology, kv_dtype=kv_dtype, kv_group_size=kv_group_size,
+                              block=block, page_bytes=attn.page_bytes if attn.paged else 0,
+                              startup_us=reshard_startup_us, routes=routes)
+        if requests is not None:
+            cached_tokens = 0
+    elif reshard_startup_us:
+        raise ValueError("reshard_startup_us requires kv_source")
     if requests is not None:
         if prefix or cached_tokens or decode_batch or decode_history or decode_steps is not None or logits_to_keep != 1:
             raise ValueError("requests requires private empty caches, no background cohort and last-token logits")
@@ -612,7 +635,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                         if "layout" in stats:
                             work["cp_pair_imbalance_max"] = max(work["cp_pair_imbalance_max"], stats["layout"]["imbalance"])
                         for field in ("pairs", "padded_pairs", "kv_tiles", "scalar_ops",
-                                      "online_updates", "page_lookups", "page_bytes", "kv_load_bytes", "ring_steps", "index_candidates", "index_selected"):
+                                      "online_updates", "page_lookups", "page_bytes", "kv_load_bytes", "ring_steps", "index_candidates", "index_selected",
+                                      "fusion_saved_rows", "fusion_ops", "kv_loaded_rows", "sort_items",
+                                      "sort_ops", "sort_bytes", "gather_segments", "gather_latency_us",
+                                      "gather_hbm_extra", "gather_l2_extra", "gather_metadata_bytes", "fusion_mask_ops",
+                                      "union_bytes", "fusion_smem_bytes", "fusion_barriers", "fusion_stall_us"):
                             work["attention_"+field] += count*stats.get(field, 0)
                         work["kv_scale_bytes"] += count*stats.get("kv_scale_bytes", 0)
                         work["attention_workspace_bytes"] = max(work["attention_workspace_bytes"],
@@ -950,6 +977,12 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         times, work, selected = phase(segment.query, False, segment, program=program)
         if program:
             submit_static(program, times, ("prefill", segment.query, segment.decode_batch, segment.logits_rows), segment, work)
+        if importer and requests is None and i == 1:
+            event = importer()
+            execution["reshard"] = event
+            times["kv_reshard"] = event["ms"]
+            work["kv_reshard_bytes"] = event["bytes"]
+            work["local_ms"] += event["read_ms"]+event["write_ms"]
         pre.update(times)
         for name, value in work.items():
             if name.endswith(".state_bytes") or name in ("cp_pair_imbalance_max", "checkpoint_bytes", "attention_workspace_bytes", "moe_workspace_bytes", "moe_max_imbalance", "moe_peak_expert_rows", "moe_max_expert_imbalance"):
@@ -966,7 +999,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                             delta_ms=times["delta_chunk"]+times["delta_step"],
                             matrix_bytes=work["matrix_bytes"], hbm_bytes=work["hbm_bytes"],
                             state_read_bytes=work["state_read_bytes"],
-                            communication_ms=max(0, sum(times.values())-work["local_ms"]-times["cuda_submit"]) if p.cards > 1 else 0,
+                            communication_ms=max(0, sum(times.values())-work["local_ms"]-times["cuda_submit"]) if p.cards > 1 or importer else 0,
                             flops=work["flops"], ops_ms=dict(times),
                             **({"moe": {k: v for k, v in work.items() if k.startswith("moe_")}} if moe else {}),
                             **({"attention": {k: v for k, v in work.items() if k.startswith("attention_")}}
@@ -1155,10 +1188,20 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                         destination_stage=vars(peak), link_ms=link_ms, hbm_ms=hbm_ms,
                         ms=serving.startup_us/1000+link_ms+hbm_ms)
 
+        def import_cost(parts, replica):
+            routes = []
+            for j, (lanes, _, _) in enumerate(parts):
+                count = sum(l.history == initial_cache and not l.decode for l in lanes)
+                if count:
+                    dst = replica*p.ep+j
+                    routes.append((dst % (kv_source.dp*kv_source.ep), dst, count))
+            return importer(tuple(routes)) if routes else None
+
         result = simulate(requests, stream_plan, m, evaluate, budget=budget, chunk=stream_chunk,
                           policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
                           block=block*p.kv_ranks, target=target_tpot_ms, ttft=target_ttft_ms, closed_loop=closed_loop,
                           serving=serving, transfer=transfer, fabric=Fabric(p, base, topology), cuda=cuda, pools=pools,
+                          import_cost=import_cost if importer else None, cached=initial_cache,
                           ep_policy=ep_policy, auto_cp=auto, cp_chunks=cp_chunk_sizes, dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)))
         return replace(result, execution=execution)
     # Decode positions are prompt+1 ... prompt+output-1.
@@ -1242,7 +1285,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
 
 def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            max_ttft_ms=None, max_tpot_ms=None, objective="throughput",
-           max_mixed_ms=None, chunk_sizes=None, kv_split_sizes=None, dsa_fusion_sizes=None,
+           max_mixed_ms=None, chunk_sizes=None, kv_split_sizes=None, kv_sources=None, dsa_fusion_sizes=None,
            dsa_fusion_modes=None, moe_chunk_counts=None, moe_placements=None, ep_policies=None, ep_sizes=None, migration_policies=None,
            dp_sizes=None, dp_policies=None, dp_migration_policies=None, copy_overlaps=None,
            inflight_limits=None, contention_modes=None, cuda_graph_modes=None, copy_stream_counts=None,
@@ -1375,7 +1418,16 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         if choices is not None and (not choices or field in kwargs):
             raise ValueError("provide either fixed or nonempty sweep for "+field)
         axes.append(list(dict.fromkeys(choices or [kwargs.get(field, default_value)])))
-    for tp, pp, ep, cp, pcp, dcp, algorithm, overlap, topo, size, splits, fusion, mode, cfg, ep_policy, serving, cuda in product(
+    if kv_sources is not None:
+        if not kv_sources or "kv_source" in kwargs:
+            raise ValueError("provide either kv_source or nonempty kv_sources")
+        sources = [Plan(**s) if isinstance(s, dict) else s for s in kv_sources]
+        if not all(isinstance(s, Plan) for s in sources):
+            raise ValueError("expected source Plans")
+        axes.append(list(dict.fromkeys(sources)))
+    else:
+        axes.append([kwargs.get("kv_source")])
+    for tp, pp, ep, cp, pcp, dcp, algorithm, overlap, source, topo, size, splits, fusion, mode, cfg, ep_policy, serving, cuda in product(
             candidates(tp_sizes), candidates(pp_sizes), ep_candidates, *axes, fabrics, sizes, split_sizes, fusion_sizes, modes, configs, policies, serving_options, cuda_options):
         if (tp == 1 or cp*pcp == 1) and topo != fabrics[0]:
             continue
@@ -1386,7 +1438,7 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
             continue
         for b in batches:
             try:
-                r = predict(model, Plan(tp, pp, dp, ep, b, cp, pcp, dcp), **dict(kwargs, topology=topo, cp_algorithm=algorithm, ring_overlap=overlap, prefill_chunk_size=size,
+                r = predict(model, Plan(tp, pp, dp, ep, b, cp, pcp, dcp), **dict(kwargs, kv_source=source, topology=topo, cp_algorithm=algorithm, ring_overlap=overlap, prefill_chunk_size=size,
                                                                      kv_splits=splits, dsa_fusion=fusion,
                                                                      dsa_fusion_mode=mode, moe=cfg, serving=serving, cuda=cuda, ep_policy=ep_policy))
             except Incompatible:

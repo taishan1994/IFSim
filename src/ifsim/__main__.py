@@ -133,6 +133,9 @@ def main():
     parser.add_argument("--exact-decode", action="store_true")
     parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
     parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
+    parser.add_argument("--kv-sources", nargs="+", help="search source Plan JSON files")
+    parser.add_argument("--kv-source", help="JSON file with source Plan dimensions for cached tokens")
+    parser.add_argument("--reshard-startup-us", type=float, default=0.)
     parser.add_argument("--cached-tokens", type=int, default=0)
     parser.add_argument("--decode-batch", type=int, default=0)
     parser.add_argument("--decode-history", type=int, default=0)
@@ -231,6 +234,17 @@ def main():
         options.update(dsa_sort=a.dsa_sort, dsa_transaction_bytes=a.dsa_transaction_bytes,
                        dsa_gather_latency_ns=a.dsa_gather_latency_ns,
                        dsa_gather_parallelism=a.dsa_gather_parallelism, dsa_barrier_ns=a.dsa_barrier_ns)
+        def read_source(path):
+            with open(path, encoding="utf-8-sig") as f:
+                return Plan(**json.load(f))
+
+        if a.kv_source:
+            options["kv_source"] = read_source(a.kv_source)
+        if a.kv_sources:
+            if a.command != "search":
+                parser.error("--kv-sources requires search")
+            options["kv_sources"] = [read_source(path) for path in a.kv_sources]
+        options["reshard_startup_us"] = a.reshard_startup_us
         if a.dsa_fusion_mode:
             options["dsa_fusion_mode"] = a.dsa_fusion_mode
         if a.dsa_fusion is not None:
@@ -319,7 +333,7 @@ def main():
         parser.error(str(exc))
     if a.requests:
         print(json.dumps([asdict(r) for r in rows], indent=2))
-    elif a.json or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
+    elif a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,
                                requests=r.plan.requests, cards=r.plan.cards) for r in rows],
                          indent=2))

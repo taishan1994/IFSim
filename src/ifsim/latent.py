@@ -8,6 +8,25 @@ from .sparse import causal_count, gather, page_count, positions, rank_slice, spa
 from .schedule import Incompatible
 
 
+def sort_work(sort_rows, top, mode):
+    items = sort_rows*top
+    if mode == "bitonic":
+        levels = (top-1).bit_length()
+        padded_ids = 1 << levels
+        stages = levels*(levels+1)//2
+        exchanges = sort_rows*(padded_ids//2)*stages
+        # One compare and two selects. Scratch stays in CTA shared memory.
+        shared_sort = 4*padded_ids
+        sort = Work(3*exchanges, 8*items, scalar=True)
+        temporary, local = 0, 16*exchanges+8*items
+    else:
+        # Four 8-bit stable passes over uint32 IDs, alternating two buffers.
+        stages, shared_sort = 4, 4*256
+        sort = Work(stages*(4*items+255*sort_rows), 8*items*stages, scalar=True)
+        temporary, local = 4*items, stages*(16*items+8*256*sort_rows)
+    return sort, local, temporary, shared_sort, stages
+
+
 def latent_cost(model, batch, query, history, heads, hw, *, config=AttentionConfig(),
                 decode=False, block=1, kv_width=2, kv_group_size=None,
                 profile=None, scenario=None):
@@ -108,23 +127,9 @@ def latent_cost(model, batch, query, history, heads, hw, *, config=AttentionConf
         # Top-K emits score/ID pairs. Only truncated rows need their IDs reordered.
         sort_rows = batch*max(0, end-max(history, top)) if window > top and top > 1 else 0
         if sort_rows and config.dsa_sort != "presorted":
+            sort, local, temporary, shared_sort, stages = sort_work(sort_rows, top, config.dsa_sort)
             items = sort_rows*top
-            if config.dsa_sort == "bitonic":
-                levels = (top-1).bit_length()
-                padded_ids = 1 << levels
-                stages = levels*(levels+1)//2
-                exchanges = sort_rows*(padded_ids//2)*stages
-                # One compare and two selects. Scratch stays in CTA shared memory.
-                shared_sort = 4*padded_ids
-                check_shared(shared_sort)
-                sort = Work(3*exchanges, 8*items, scalar=True)
-                temporary, local = 0, 16*exchanges+8*items
-            else:
-                # Four 8-bit stable passes over uint32 IDs, alternating two buffers.
-                stages, shared_sort = 4, 4*256
-                check_shared(shared_sort)
-                sort = Work(stages*(4*items+255*sort_rows), 8*items*stages, scalar=True)
-                temporary, local = 4*items, stages*(16*items+8*256*sort_rows)
+            check_shared(shared_sort)
             price("index_sort", sort, sort.hbm_bytes, local, sort_items=items,
                   sort_ops=sort.flops, sort_bytes=sort.hbm_bytes, sort_stages=stages,
                   workspace_bytes=temporary, shared_per_cta=shared_sort)

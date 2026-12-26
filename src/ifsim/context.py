@@ -20,8 +20,6 @@ def validate_context(m, p, config):
     if m.latent or m.window:
         if not m.latent and (p.pcp > 1 or p.dcp > 1):
             raise Incompatible("windowed GQA requires independent CP groups")
-        if config.dsa_fusion != 1 or config.dsa_sort != "presorted" or config.gather_enabled:
-            raise Incompatible("sharded top-k requires presorted IDs without fusion or gather overrides")
 
 
 def split_dense(m, p):
