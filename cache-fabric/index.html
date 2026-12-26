@@ -14,7 +14,7 @@
         <link rel="prev" href="../prefix-cache/">
       
       
-        <link rel="next" href="../scenarios/">
+        <link rel="next" href="../agent-dag/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -718,6 +718,29 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agent-dag/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Agent DAG 与任务级联合搜索
+    
+  </span>
+  
+
+      </a>
     </li>
   
 
@@ -2459,13 +2482,14 @@
 
 
 <h1 id="agent">缓存链路仲裁与 Agent 多轮复用<a class="headerlink" href="#agent" title="Permanent link">&para;</a></h1>
+<p>多父汇合、工具耗时分布和预取收益，参见<a href="../agent-dag/">Agent DAG 与任务级联合搜索</a>。</p>
 <p>在 Qwen3.8-27B 的四请求示例里，最后一轮能匹配 1280 个 token，Planner 只读了 1024 个。剩下的一个块与新增输入一起计算，整条轨迹比全部复用少用 13.02 ms。要判断一个块值不值得读，需要同时知道它在哪、谁在占用链路、放弃它会多算多少，以及首 token 还剩多少时间。</p>
 <p>v1.15.1 在 <a href="../prefix-cache/">Prefix Cache</a> 上增加可选的 <code>topology</code>。传入空对象即可采用默认拓扑。省略它时沿用原有分层队列。以下数值均为纯理论推演，无需运行模型或采集性能数据。</p>
 <h2 id="1">1. 从请求树得到可复用块<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
 <p><code>Request.parent_id</code> 指向唯一父请求。子请求的 <code>prompt</code> 和 <code>token_ids</code> 只描述新增部分。父请求必须提供完整输入 ID 和与输出长度相等的 <code>generated_ids</code>，各轮共享同一 <code>cache_namespace</code>。令父轮为 p，新增输入为 U，输出序列为 Y，工具等待为 w，实际到达为 a。</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>X</mi><mi>i</mi></msub><mo>&#x0003D;</mo><msub><mi>X</mi><mi>p</mi></msub><mi>&#x02016;</mi><msub><mi>Y</mi><mi>p</mi></msub><mi>&#x02016;</mi><msub><mi>U</mi><mi>i</mi></msub><mo>&#x0002C;</mo><mspace width="2em" /><msub><mi>a</mi><mi>i</mi></msub><mo>&#x0003D;</mo><mo>max</mo><mo stretchy="false">&#x00028;</mo><msubsup><mi>a</mi><mi>i</mi><mrow><mi>i</mi><mi>n</mi><mi>p</mi><mi>u</mi><mi>t</mi></mrow></msubsup><mo>&#x0002C;</mo><msubsup><mi>t</mi><mi>p</mi><mrow><mi>e</mi><mi>n</mi><mi>d</mi></mrow></msubsup><mo>&#x0002B;</mo><msub><mi>w</mi><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
 
-<p>工具等待影响整段任务的耗时。子轮 TTFT 从实际到达开始计时，包括排队和回读。多个子轮可以并行，当前支持单父树，不能直接表达必须等待多个工具同时返回的汇合点。</p>
+<p>工具等待影响整段任务的耗时。子轮 TTFT 从实际到达开始计时，包括排队和回读。多个子轮可以并行，单父树使用 <code>parent_id</code>。从 v1.15.2 起，等待多个工具返回可使用 <code>parent_ids</code>，见<a href="../agent-dag/">多分支汇合</a>。</p>
 <p>父轮输入长度 L，输出 O，块宽 B。最后一个采样 token 还没有再次输入模型。子轮还需留至少一个位置计算 logits。因此父轮可发布块数和子轮可跳过块数分别受以下上界限制。</p>
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>N</mi><mi>p</mi></msub><mo>&#x0003D;</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x0230A;</mo><mfrac><mrow><msub><mi>L</mi><mi>p</mi></msub><mo>&#x0002B;</mo><msub><mi>O</mi><mi>p</mi></msub><mo>&#x02212;</mo><mn>1</mn></mrow><mrow><mi>B</mi></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x0230B;</mo></mrow><mo>&#x0002C;</mo><mspace width="2em" /><msub><mi>N</mi><mi>i</mi></msub><mo>&#x02264;</mo><mo>min</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msub><mi>N</mi><mi>p</mi></msub><mo>&#x0002C;</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x0230A;</mo><mfrac><mrow><msub><mi>L</mi><mi>i</mi></msub><mo>&#x02212;</mo><mn>1</mn></mrow><mrow><mi>B</mi></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x0230B;</mo></mrow><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
 
@@ -2742,13 +2766,13 @@ ifsim<span class="w"> </span>predict<span class="w"> </span>examples/qwen3.8-27b
         
         
           
-          <a href="../scenarios/" class="md-footer__link md-footer__link--next" aria-label="下一页: 专家、KV、PD 与投机解码">
+          <a href="../agent-dag/" class="md-footer__link md-footer__link--next" aria-label="下一页: Agent DAG 与任务级联合搜索">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                专家、KV、PD 与投机解码
+                Agent DAG 与任务级联合搜索
               </div>
             </div>
             <div class="md-footer__button md-icon">
