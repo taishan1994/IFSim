@@ -23,11 +23,26 @@ class Request:
     predicted_output: int | None = None
     token_ids: tuple[int, ...] | None = None
     cache_namespace: str = "default"
+    parent_id: str | None = None
+    think_ms: float = 0.
+    generated_ids: tuple[int, ...] | None = None
+    ttft_budget_ms: float | None = None
 
     def __post_init__(self):
         if self.predicted_output is not None:
             dimensions(predicted_output=self.predicted_output)
         dimensions(prompt=self.prompt, output=self.output)
+        if self.parent_id is not None and (not isinstance(self.parent_id, str) or not self.parent_id):
+            raise ValueError("invalid parent_id")
+        if not 0 <= self.think_ms < float("inf") or (self.think_ms and self.parent_id is None):
+            raise ValueError("think_ms needs a parent and a finite nonnegative delay")
+        if self.ttft_budget_ms is not None and not 0 < self.ttft_budget_ms < float("inf"):
+            raise ValueError("invalid request TTFT budget")
+        if self.generated_ids is not None:
+            if (not isinstance(self.generated_ids, (list, tuple)) or len(self.generated_ids) != self.output
+                    or any(type(x) is not int or x < 0 for x in self.generated_ids)):
+                raise ValueError("generated_ids must cover all sampled tokens")
+            object.__setattr__(self, "generated_ids", tuple(self.generated_ids))
         if not isinstance(self.cache_namespace, str) or not self.cache_namespace:
             raise ValueError("expected nonempty cache namespace")
         if self.token_ids is not None:
@@ -341,6 +356,8 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     if not isinstance(requests, (list, tuple)) or not requests:
         raise ValueError("requests must be a nonempty array")
     trace = [r if isinstance(r, Request) else Request(**r) for r in requests]
+    if any(r.parent_id or r.generated_ids is not None or r.ttft_budget_ms is not None for r in trace):
+        raise ValueError("agent traces and individual TTFT budgets require PD or prefix cache replay")
     if closed_loop and any(r.arrival_ms for r in trace):
         raise ValueError("closed_loop assigns arrival times; initial arrival_ms must be zero")
     if len({r.id for r in trace}) != len(trace):

@@ -1,5 +1,7 @@
 # 搜索部署方案
 
+要比较缓存拓扑、回读策略和热点复制的有效吞吐，参见[缓存链路仲裁与 Agent 多轮复用](cache-fabric.md)。
+
 按实算命中率、HBM 预留和延迟目标搜索缓存配置，参阅[Prefix Cache 复现实例](prefix-cache.md)。
 
 按 GPU 型号库存、每卡小时单价和总预算筛选方案，参阅[PD 有效吞吐搜索](pd-resources.md)。

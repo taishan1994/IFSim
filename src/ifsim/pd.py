@@ -14,6 +14,8 @@ from .graph_pool import GraphPool
 from .pd_resources import RoundClock, arbitrate
 from .reshard import reshard_kv
 from .prefix_cache import PrefixCacheConfig, PrefixStore
+from .joint_cache import JointStore, expand_turns
+from .cache_fabric import CacheFabric
 from .schedule import Incompatible
 from .theory import Topology
 
@@ -260,6 +262,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             raise ValueError("explicit PD arrivals cannot use synthetic concurrency")
     if not trace or len({r.id for r in trace}) != len(trace):
         raise ValueError("expected nonempty trace with unique IDs")
+    joint_cache = bool(cache and cache.topology)
+    if any(r.parent_id or r.generated_ids is not None for r in trace) and not joint_cache:
+        raise ValueError("turn chains and generated cache blocks require a cache topology")
+    trace, roots, children = expand_turns(trace)
     if any(r.prompt+r.output > model.context for r in trace):
         raise Incompatible("PD request exceeds model context")
     if options.get("kernel_details") and not cfg.trace:
@@ -295,9 +301,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         p_opts["reserve"] = options.get("reserve", 2.)+cache.hbm_bytes/2**30
         if p_opts["reserve"] >= src.gib:
             raise Incompatible("HBM prefix pool exceeds device memory")
+    share = cache.topology.dma_share if joint_cache and cfg.dma_share is None else cfg.dma_share
     p = Compute(model, replace(p_plan, dp=1), p_opts, src, cfg.prefill_topology,
-                cfg.layerwise or cfg.dma_share is not None)
-    d = p if unified else Compute(model, replace(plan, dp=1), options, device, topology, cfg.dma_share is not None)
+                cfg.layerwise or share is not None)
+    d = p if unified else Compute(model, replace(plan, dp=1), options, device, topology, share is not None)
     block = options.get("block", 1)
     budget = max_num_batched_tokens or model.context
     cap = min(prefill_chunk_size or model.context, budget)
@@ -315,8 +322,14 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     capacities = {"fabric": cfg.bandwidth_gbs*1e6}
     active = []
     timeline, reports = [], []
-    store = PrefixStore(cache, model, p.plan, src, options, trace,
-                        timeline if cfg.trace else None) if cache else None
+    store = fabric = None
+    if cache:
+        params = (cache, model, p.plan, src, options, trace, timeline if cfg.trace else None)
+        if joint_cache:
+            fabric = CacheFabric(cache, p, d, np, capacities, active, params[-1], unified)
+            store = JointStore(*params, fabric=fabric, workers=np, cap=cap, target=target_ttft_ms)
+        else:
+            store = PrefixStore(*params)
     pre_ms = dec_ms = 0.
     events, serial = [], count()
     waiting = deque()
@@ -331,8 +344,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     def push(at, kind, data):
         heappush(events, (at, next(serial), kind, data))
 
-    clients = iter(trace)
-    for _ in range(cfg.concurrency or len(trace)):
+    clients = iter(roots)
+    for _ in range(cfg.concurrency or len(roots)):
         req = next(clients)
         push(req.arrival_ms, "arrival", Job(req, req.arrival_ms))
 
@@ -434,7 +447,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             base = (len(prompts), held, len(p_live[i]), len(reserved),
                     len(d_live[k]) if k >= 0 else 0, ("write", k) in clocks, i, pr, k, dr)
             if cfg.route_policy == "cache_aware":
-                hits, ready = store.lookup(j.req, (i, pr), now)
+                if fabric:
+                    hits, ready = store.lookup(j.req, (i, pr), now, j.arrival)
+                else:
+                    hits, ready = store.lookup(j.req, (i, pr), now)
                 return (-len(hits), ready, *base)
             if cfg.route_policy == "round_robin":
                 return ((i*p.plan.ep+pr-admissions) % (np*p.plan.ep),
@@ -460,10 +476,11 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 
     def release(j):
         if j.first is not None and not j.pending:
-            if j.write_end > now+EPS:
-                push(j.write_end, "unpin", j)
-            else:
-                p_live[j.p].remove(j)
+            if not (fabric and j in store.held):
+                if j.write_end > now+EPS:
+                    push(j.write_end, "unpin", j)
+                else:
+                    p_live[j.p].remove(j)
             if store and not unified:
                 for e in j.pinned:
                     e.pins -= 1
@@ -474,17 +491,22 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if store and unified:
             for e in j.pinned:
                 e.pins -= 1
+        for child in children.get(r.id, ()):
+            arrival = max(child.arrival_ms, now+child.think_ms)
+            push(arrival, "arrival", Job(child, arrival))
         reports.append(dict(id=r.id, arrival_ms=j.arrival, p=j.p, d=j.d, pr=j.pr, dr=j.dr, queue_ms=j.start-j.arrival,
                             **(dict(cache_hit_tokens=j.hit, computed_prompt=r.prompt-j.hit,
                                     cache_tiers=dict(j.hit_tiers), cache_ready_ms=j.cache_ready,
                                     cache_fetch_ms=j.cache_ready-j.start) if store else {}),
+                            **(dict(cache_decision=store.decisions[r.id], parent_id=r.parent_id,
+                                    prompt_tokens=r.prompt) if fabric else {}),
                             ttft_ms=j.first-j.arrival, first_ms=j.first, kv_ready_ms=j.ready,
                             transfer_tail_ms=j.ready-j.first, payload_bytes=j.payload,
                             overlap_ms=j.overlap, decode_wait_ms=j.decode_wait,
                             first_gap_ms=j.first_gap, end_ms=now,
                             latency_ms=now-j.arrival, max_gap_ms=j.worst if r.output > 1 else None,
                             tpot_ms=(now-j.first)/(r.output-1) if r.output > 1 else None))
-        if j.d >= 0:
+        if j.d >= 0 and not (fabric and j in store.returning):
             d_live[j.d].remove(j)
         if cfg.concurrency:
             req = next(clients, None)
@@ -498,13 +520,19 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 capacities[key] = rate*1e6
                 demand[key] = 1.
         for route in info["flows"]:
+            if fabric:
+                fabric.connect(demand, ("read", j.p, route["src"]),
+                               ("write", j.d, route["dst"]-info["target_offset"]),
+                               route["bytes"]/info["bytes"])
             for key, dev in ((("read", j.p, route["src"]), src),
                              (("write", j.d, route["dst"]-info["target_offset"]), device)):
                 capacities[key] = dev.bandwidth*1e6
                 demand[key] = demand.get(key, 0.)+route["bytes"]/info["bytes"]
         active.append([j, info["bytes"], demand, end_token, layer])
 
-    while len(reports) < len(trace):
+    while len(reports) < len(trace) or (fabric and fabric.tasks):
+        if fabric:
+            store.settle(now, p_live, d_live)
         # Settle simultaneous completions before assigning newly released slots.
         while events and events[0][0] <= now+EPS:
             _, _, kind, data = heappop(events)
@@ -546,11 +574,17 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                         j.first_gap = gap
                     j.worst = max(j.worst, gap)
                     j.generated += 1
+                    if fabric and j.req.generated_ids:
+                        j.history = j.req.prompt+j.generated-1
+                        store.publish(j, now, clock.duration*store.width/clock.event["tokens"], decoded=True)
                     j.last = now
                     if j.generated == j.req.output:
                         finish(j)
         if events and events[0][0] <= now+EPS:
             continue
+        if fabric and cache.prefetch_policy == "slack" and len(waiting) > 1:
+            waiting = deque(sorted(waiting, key=lambda x: x.arrival+min(
+                x.req.ttft_budget_ms or inf, target_ttft_ms or inf)-store.suffix(x.req.prompt, 0, len(store.paths[x.req.id]) * store.width)))
         while waiting:
             choice = route(waiting[0])
             if choice is None:
@@ -561,7 +595,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             admissions += 1
             if store:
                 store.admit(j, now)
-                if j.cache_ready > now+EPS:
+                if not fabric and j.cache_ready > now+EPS:
                     push(j.cache_ready, "cache_ready", j)
             p_live[j.p].append(j)
             if j.d >= 0:
@@ -590,7 +624,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             if ("write", k) in clocks or (unified and (("read", k) in clocks or any(
                     x.first is None for x in p_live[k]))):
                 continue
-            batch = [j for j in live if j.ready is not None]
+            batch = [j for j in live if j.ready is not None and j.generated < j.req.output]
             if batch:
                 for job in batch:
                     if job.generated == 1:
@@ -598,12 +632,14 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 lanes = [Lane(j.req.id, j.req.prompt+j.generated-1, 1, True, True, 0) for j in batch]
                 launch(d, k, batch, lanes, False)
 
-        if len(reports) == len(trace):
+        if len(reports) == len(trace) and not (fabric and fabric.tasks):
             break
-        rates, samples = arbitrate(clocks, active, capacities, cfg.dma_share, fair_rates, cfg.trace)
-        spans = [x[1]/rate for x, rate in zip(active, rates)]
+        copies, startup = fabric.dispatch(now) if fabric else ([], inf)
+        flows = active+[t.flow for t in copies]
+        rates, samples = arbitrate(clocks, flows, capacities, share, fair_rates, cfg.trace or bool(fabric), unified)
+        spans = [x[1]/rate for x, rate in zip(flows, rates)]
         boundary = min(((c.limit-c.progress)/c.speed for c in clocks.values()), default=inf)
-        dt = min(boundary, min(spans, default=inf), events[0][0]-now if events else inf)
+        dt = min(startup, boundary, min(spans, default=inf), events[0][0]-now if events else inf)
         if not isfinite(dt) or dt < -EPS:
             raise RuntimeError("PD simulation stalled")
         if store:
@@ -614,6 +650,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                             store.stats["overlap_request_ms"] += dt
         for clock in clocks.values():
             clock.advance(dt)
+        if fabric:
+            fabric.advance(copies, flows, rates, now, dt, samples)
         if active:
             peak_flows = max(peak_flows, len(active))
             network_ms += dt
@@ -624,7 +662,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             if cfg.trace:
                 timeline.append(dict(kind="network", start_ms=now, end_ms=now+dt,
                                      ids=[x[0].req.id for x in active], end_tokens=[x[3] for x in active],
-                                     layers=[x[4] for x in active], hbm=samples, rates_gbs=[v/1e6 for v in rates]))
+                                     layers=[x[4] for x in active], hbm=samples, rates_gbs=[v/1e6 for v in rates[:len(active)]]))
         now += dt
         for i in reversed(range(len(active))):
             if spans[i] <= dt+EPS:
@@ -634,7 +672,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             else:
                 active[i][1] -= rates[i]*dt
 
-    elapsed = now-min(r.arrival_ms for r in trace)
+    completed = max(x["end_ms"] for x in reports)
+    elapsed = completed-min(r.arrival_ms for r in roots)
     metrics = {key: distribution(r[key] for r in reports) for key in
                ("ttft_ms", "tpot_ms", "first_gap_ms", "max_gap_ms", "queue_ms",
                 "latency_ms", "transfer_tail_ms", "decode_wait_ms")}
@@ -652,12 +691,22 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     if store:
         metrics["prefix_cache"] = store.report()
         metrics["unified"] = unified
+        if fabric:
+            metrics["prefix_cache"]["drain_ms"] = now-completed
+            metrics["dependent_turns"] = len(trace)-len(roots)
         if unified:
             metrics.update(prefill_utilization=pre_ms/(np*elapsed), decode_utilization=dec_ms/(np*elapsed))
 
+    deadlines = {r.id: min(r.ttft_budget_ms or inf, target_ttft_ms or inf) for r in trace}
+    if fabric:
+        for report in reports:
+            limit = deadlines[report["id"]]
+            report["ttft_budget_ms"] = None if limit == inf else limit
+            report["ttft_slack_ms"] = None if limit == inf else limit-report["ttft_ms"]
+
     def deadline(key, target):
-        misses = [r["id"] for r in reports if target is not None and r[key] is not None
-                  and r[key] > target+EPS]
+        misses = [r["id"] for r in reports if r[key] is not None
+                  and r[key] > (deadlines[r["id"]] if key=="ttft_ms" else target or inf)+EPS]
         return dict(met=not misses, target_ms=target, missed_ids=misses)
 
     tt = deadline("ttft_ms", target_ttft_ms)

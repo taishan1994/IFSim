@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 from math import isfinite
 
 from .core import dimensions, positive
+from .cache_fabric import CacheTopology
 from .reshard import reshard_kv
 from .schedule import Incompatible
 
@@ -24,9 +25,27 @@ class PrefixCacheConfig:
     shared_tokens: int = 0
     route_policy: str = "cache_aware"
     trace: bool = False
+    topology: CacheTopology | None = None
+    read_policy: str = "reuse"
+    prefetch_policy: str = "fifo"
+    replicate_after: int | None = None
+    max_replicas: int = 2
 
     def __post_init__(self):
-        dimensions(block_tokens=self.block_tokens)
+        dimensions(block_tokens=self.block_tokens, max_replicas=self.max_replicas)
+        if isinstance(self.topology, dict):
+            object.__setattr__(self, "topology", CacheTopology(**self.topology))
+        if self.topology is not None and not isinstance(self.topology, CacheTopology):
+            raise ValueError("invalid cache topology")
+        if self.replicate_after is not None:
+            dimensions(replicate_after=self.replicate_after)
+            if not self.sharing:
+                raise ValueError("replication requires sharing")
+        if self.read_policy not in ("reuse", "fastest", "deadline") or self.prefetch_policy not in ("fifo", "slack"):
+            raise ValueError("invalid cache schedule")
+        if self.topology is None and (self.replicate_after or self.read_policy != "reuse"
+                                      or self.prefetch_policy != "fifo"):
+            raise ValueError("joint cache policies require topology")
         for n in (self.hbm_bytes, self.dram_bytes, self.nvme_bytes, self.shared_tokens):
             if type(n) is not int or n < 0:
                 raise ValueError("cache sizes and shared_tokens must be nonnegative integers")

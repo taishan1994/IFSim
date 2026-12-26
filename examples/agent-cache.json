@@ -1,0 +1,10 @@
+{
+  "block_tokens": 256,
+  "hbm_bytes": 402653184,
+  "dram_bytes": 402653184,
+  "nvme_bytes": 1073741824,
+  "topology": {"gpus_per_node": 2, "pcie_gbs": 16, "rdma_gbs": 25, "engines": 2},
+  "replicate_after": 1,
+  "read_policy": "fastest",
+  "prefetch_policy": "slack"
+}

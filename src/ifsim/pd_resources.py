@@ -66,7 +66,7 @@ class RoundClock:
             self.unit.stalls[self.op] += lost
 
 
-def arbitrate(clocks, active, capacities, share, fair_rates, trace=False):
+def arbitrate(clocks, active, capacities, share, fair_rates, trace=False, unified=False):
     """Reserve compute's guaranteed fraction, then return unused DMA bandwidth."""
     touched = defaultdict(set)
     if share is not None:
@@ -76,7 +76,8 @@ def arbitrate(clocks, active, capacities, share, fair_rates, trace=False):
                     touched[key[:2]].add(key)
     residual = capacities.copy()
     for pair, clock in clocks.items():
-        clock.prepare(touched.get(pair), capacities, residual, share)
+        side, worker = pair
+        clock.prepare(touched.get(("read",worker) if unified else (side,worker)), capacities, residual, share)
     rates = fair_rates([x[2] for x in active], residual)
     usage = defaultdict(float)
     if touched:

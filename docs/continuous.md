@@ -1,5 +1,7 @@
 # Continuous Batching 与抢占
 
+要按父请求完成时间释放工具调用或后续对话，参见[缓存链路仲裁与 Agent 多轮复用](cache-fabric.md)。
+
 令请求携带 token ID，在到达时动态匹配已完成的前缀，参阅[多级缓存回放](prefix-cache.md)。
 
 Prefill 独立成池时，支持[按 EP 位置动态补位和跨池路由](pd-resources.md)。

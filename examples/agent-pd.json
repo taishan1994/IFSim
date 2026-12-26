@@ -1,0 +1,7 @@
+{
+  "prefill_device": "b200",
+  "prefill_instances": 2,
+  "decode_instances": 1,
+  "route_policy": "cache_aware",
+  "bandwidth_gbs": 50
+}
