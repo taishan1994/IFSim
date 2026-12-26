@@ -172,3 +172,7 @@ ifsim search examples/qwen3.8-27b --device b200 --cards 3 --batches 4 --prompt 5
 ## 5. 适用范围
 
 本页 pd_scaling 使用 DP=EP=1 的独立弹性实例，可配置固定 TP、PP 和上下文并行布局。两池各保留至少一个实例，库存上限预先划分。v1.15.6 起可改用 role_pool 按多 DP、多 EP 物理组切换角色。示例为短窗口协议与调度验证，没有运行 GPU、真实工具或线上服务。最大 QPS 仅对给定配置、样本和枚举范围成立。
+
+## 多次回放的比较
+
+需要每个随机种子都满足尾延迟、有效吞吐与成本限制时，参见[多种子约束](search.md#seed-scope)。

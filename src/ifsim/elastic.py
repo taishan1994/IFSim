@@ -8,14 +8,13 @@ from types import SimpleNamespace
 
 from .config import Plan
 from .continuous import Request, distribution
-from .core import positive
 from .joint_cache import unfinished
 from .pd import EPS, PDConfig, run_pd
 from .prefix_cache import Entry, PrefixCacheConfig
 from .reshard import reshard_kv
 from .schedule import Incompatible
 from .stochastic import AgentConfig
-from .traffic import PDScaling, Replay, TrafficConfig
+from .traffic import PDScaling, Replay, TrafficConfig, meets_limits, search_limits
 
 
 def namespace(tenant, original):
@@ -578,6 +577,16 @@ def simulate_pd(
             service=ctrl,
             **options,
         )
+        good = sum(x.get("met", False) for x in ctrl.reports)
+        stats["cost_per_good_request"] = stats["cost"] / good if good else None
+        completed = [
+            x
+            for x in ctrl.reports
+            if x["status"] == "completed" and cfg.warmup_ms <= x["arrival_ms"] < cfg.horizon
+        ]
+        stats["hit_rate"] = sum(x["cache_hit_tokens"] for x in completed) / max(
+            1, sum(x["prompt"] for x in completed)
+        )
         runs.append(stats)
         reports.extend(ctrl.node_reports)
         tasks.extend(ctrl.reports)
@@ -660,23 +669,9 @@ def search_open(
     if len({v.shared_tokens for v in caches}) > 1:
         raise ValueError("same prefix workload required")
     rates = opts.pop("qps_values", [cfg.qps])
-    if "max_cost_per_task" in opts:
-        if "max_cost_per_request" in opts:
-            raise ValueError("provide a single task cost bound")
-        opts["max_cost_per_request"] = opts.pop("max_cost_per_task")
-    if "min_task_success" in opts:
-        cfg = replace(cfg, min_success=max(cfg.min_success, opts.pop("min_task_success")))
-    if "task_tail_bound" in opts or "task_concurrencies" in opts:
-        raise ValueError("use open arrival rates and empirical tail constraints")
-    max_latency = opts.pop("max_task_ms", None)
-    if max_latency is not None:
-        positive(max_latency=max_latency)
+    cfg, caps = search_limits(opts, cfg)
     if max_cache_hbm_bytes is not None and (type(max_cache_hbm_bytes) is not int or max_cache_hbm_bytes < 0):
         raise ValueError("invalid prefix HBM bound")
-    caps = {k: opts.pop(k, None) for k in ("max_task_p95_ms", "max_task_p99_ms", "max_cost_per_request")}
-    for x in caps.values():
-        if x is not None:
-            positive(limit=x)
     if (objective == "cost" or caps["max_cost_per_request"]) and not (
         pd.prefill_hourly or pd.decode_hourly or cfg.gpu_hourly
     ):
@@ -742,22 +737,13 @@ def search_open(
                 except Incompatible:
                     continue
                 m = row.metrics
-                if not m["sustainable"] or m["hit_rate"] < (min_cache_hit_rate or 0):
-                    continue
-                if max_latency is not None and m["latency_ms"]["max"] > max_latency:
-                    continue
-                if any(
-                    caps[f"max_task_{key}_ms"] and m["latency_ms"][key] > caps[f"max_task_{key}_ms"]
-                    for key in ("p95", "p99")
-                ):
-                    continue
-                if caps["max_cost_per_request"] and m["cost_per_good_request"] > caps["max_cost_per_request"]:
+                if not meets_limits(m, cfg, caps, min_cache_hit_rate or 0):
                     continue
                 m["prefill_chunk_size"] = chunk
                 rows.append(row)
 
     def score(row):
-        m = row.metrics
+        m = row.metrics["search_metrics"]
         primary = {
             "sustainable_qps": -row.traffic.qps,
             "goodput": -m["good_qps"],

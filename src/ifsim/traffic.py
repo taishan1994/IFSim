@@ -104,6 +104,7 @@ class PDScaling:
 @dataclass(frozen=True)
 class RolePool:
     """One letter per physical group of DP workers."""
+
     initial: str = "H-"
     mode: str = "auto"
     min_active: int = 1
@@ -119,7 +120,9 @@ class RolePool:
     def __post_init__(self):
         if isinstance(self.mpc, dict):
             object.__setattr__(self, "mpc", MPCConfig(**self.mpc))
-        if self.mpc is not None and (not isinstance(self.mpc, MPCConfig) or self.mode=="static" or self.forecast_ms):
+        if self.mpc is not None and (
+            not isinstance(self.mpc, MPCConfig) or self.mode == "static" or self.forecast_ms
+        ):
             raise ValueError("mpc requires a dynamic mode and replaces forecast_ms")
         dimensions(min_active=self.min_active, split_at=self.split_at)
         PDScaling(warm_blocks=self.warm_blocks, migrate=self.migrate)
@@ -171,11 +174,16 @@ class TrafficConfig:
     trace: bool = False
     pd_scaling: PDScaling | None = None
     role_pool: RolePool | None = None
+    slo_scope: str = "pooled"
 
     def __post_init__(self):
+        if self.slo_scope not in ("pooled", "per_seed"):
+            raise ValueError("slo_scope requires pooled or per_seed")
         if isinstance(self.role_pool, dict):
             object.__setattr__(self, "role_pool", RolePool(**self.role_pool))
-        if self.role_pool is not None and (not isinstance(self.role_pool, RolePool) or self.pd_scaling is not None):
+        if self.role_pool is not None and (
+            not isinstance(self.role_pool, RolePool) or self.pd_scaling is not None
+        ):
             raise ValueError("role_pool requires RolePool and replaces pd_scaling")
         if isinstance(self.pd_scaling, dict):
             object.__setattr__(self, "pd_scaling", PDScaling(**self.pd_scaling))
@@ -586,6 +594,7 @@ class Replay:
                     violations.append("tenant:" + t.name)
         return {
             "seed": self.seed,
+            "latency_ms": distribution(x["latency_ms"] for x in cohort if x["status"] == "completed"),
             "arrivals": len(cohort),
             "offered_qps": len(cohort) / seconds,
             "counts": dict(counts),
@@ -703,6 +712,8 @@ def simulate(traffic, model, plan, device, topology, prompt, output, **options):
         unit.cache_window = options.get("sliding_window") or model.window or model.context
         replay = Replay(cfg, plan, unit, weights, shard, options, seed)
         runs.append(replay.run(cfg.generate(seed, prompt, output)))
+        good = sum(x.get("met", False) for x in replay.reports)
+        runs[-1]["cost_per_good_request"] = runs[-1]["cost"] / good if good else None
         reports.extend(replay.reports)
         timeline.extend(replay.timeline)
         peak = max(peak, unit.peak)
@@ -759,6 +770,60 @@ def simulate(traffic, model, plan, device, topology, prompt, output, **options):
     return TrafficResult(plan, cfg, cfg.max_replicas * plan.cards, True, m, reports, timeline)
 
 
+def search_limits(opts, cfg):
+    """Consume shared open-traffic constraints before passing options to predict."""
+    if "max_cost_per_task" in opts:
+        if "max_cost_per_request" in opts:
+            raise ValueError("provide a single task cost bound")
+        opts["max_cost_per_request"] = opts.pop("max_cost_per_task")
+    if "min_task_success" in opts:
+        minimum = opts.pop("min_task_success")
+        bounded(minimum, 1)
+        cfg = replace(cfg, min_success=max(cfg.min_success, minimum))
+    if "task_tail_bound" in opts or "task_concurrencies" in opts:
+        raise ValueError("use open arrival rates and empirical tail constraints")
+    limits = {
+        k: opts.pop(k, None)
+        for k in (
+            "max_cost_per_request",
+            "min_task_goodput",
+            "max_task_ms",
+            "max_task_p95_ms",
+            "max_task_p99_ms",
+        )
+    }
+    for k, v in limits.items():
+        if v is not None:
+            if k == "min_task_goodput":
+                bounded(v)
+            else:
+                positive(limit=v)
+    return cfg, limits
+
+
+def meets_limits(m, cfg, limits, min_hit=0):
+    """Keep the public pooled metrics intact, including for worst-seed ranking."""
+    if not m["sustainable"]:
+        return False
+    rows = m["runs"] if cfg.slo_scope == "per_seed" else [m]
+    for row in rows:
+        if row["good_qps"] < (limits["min_task_goodput"] or 0) or row.get("hit_rate", 0) < min_hit:
+            return False
+        if limits["max_cost_per_request"] and row["cost_per_good_request"] > limits["max_cost_per_request"]:
+            return False
+        for k, bound in (("max", "max_task_ms"), ("p95", "max_task_p95_ms"), ("p99", "max_task_p99_ms")):
+            if limits[bound] and row["latency_ms"][k] > limits[bound]:
+                return False
+    m["search_metrics"] = {
+        "slo_scope": cfg.slo_scope,
+        "good_qps": min(x["good_qps"] for x in rows),
+        "output_tps": min(x["output_tps"] for x in rows),
+        "cost_per_good_request": max(x["cost_per_good_request"] for x in rows),
+        "latency_ms": {k: max(x["latency_ms"][k] for x in rows) for k in ("max", "p95", "p99")},
+    }
+    return True
+
+
 def search_traffic(
     model,
     cards,
@@ -810,9 +875,8 @@ def search_traffic(
         raise TypeError("expected traffic config")
     rates = opts.pop("qps_values", None)
     replicas = opts.pop("replica_limits", None)
-    price = opts.pop("max_cost_per_request", None)
-    if price is not None:
-        positive(cost=price)
+    cfg, limits = search_limits(opts, cfg)
+    price = limits["max_cost_per_request"]
     if (price or objective == "cost") and not cfg.gpu_hourly:
         raise ValueError("cost search requires gpu_hourly")
     for key, value in (("target_ttft_ms", max_ttft_ms), ("target_tpot_ms", max_tpot_ms)):
@@ -847,11 +911,11 @@ def search_traffic(
             continue
         m = row.metrics
         m["prefill_chunk_size"] = chunk
-        if m["sustainable"] and (not price or m["cost_per_good_request"] <= price):
+        if meets_limits(m, cfg, limits):
             rows.append(row)
 
     def key(r):
-        m = r.metrics
+        m = r.metrics["search_metrics"]
         primary = {
             "sustainable_qps": -r.traffic.qps,
             "throughput": -m["output_tps"],
@@ -859,6 +923,6 @@ def search_traffic(
             "latency": m["latency_ms"]["p95"],
             "cost": m["cost_per_good_request"],
         }
-        return primary[objective], -m["good_qps"], m["cost"], r.cards
+        return primary[objective], -m["good_qps"], r.metrics["cost"], r.cards
 
     return sorted(rows, key=key)

@@ -110,4 +110,38 @@ print(best.plan if best else "无满足条件的方案")
 
 命令行用 `--max-ttft-ms` 和 `--max-tpot-ms` 设置约束。没有可行解时返回空数组（JSON）或提示，退出码 1。参数不合法时退出码 2。
 
+## 多种子约束 {#seed-scope}
+
+把不同突发样本合并后计算 P99，可能掩盖某次回放的长尾。v1.15.9 为单池开放流量、开放 PD 和 MPC 增加 `TrafficConfig.slo_scope`。两种模式都逐种子检查样本数、队列增长、损失率、任务和租户达标率。以下区别适用于搜索时追加的限制及排序。
+
+| 指标 | 默认 `pooled` | `per_seed` |
+| --- | --- | --- |
+| 任务最大延迟、P95、P99 | 合并各次测量窗内到达且最终完成的任务后计算 | 各种子分别计算，取最大值 |
+| 有效任务数/s、输出 token/s | 各种子的算术平均 | 取最小值 |
+| 单位达标成本 | 全部运行成本之和除以全部达标任务数 | 各种子分别计算，取最大值 |
+| PD 最低前缀命中率 | 汇总命中 token 与输入 token 后求比值 | 每个种子都须满足 |
+
+在 `tests/test_traffic_limits.py` 的小模型中，种子 0、1、2 的开放混合组 P99 分别约 0.00390、0.00754、0.00390 ms，合并后 P99 是 0.00497 ms。若上限为 0.006 ms，默认方式接受，逐种子方式拒绝。这里取最近秩分位数。逐种子检查只约束实际回放的样本，不能提供未观测流量的概率保证。
+
+```python
+from ifsim import Model, TrafficConfig, Tenant, Length, search
+
+model = Model(128, 2, 8, 2, 16, 256, 512, 4096)
+cfg = TrafficConfig(qps=1000, arrivals="poisson", duration_ms=100,
+                    warmup_ms=0, seeds=[0, 1, 2], gpu_hourly=3,
+                    tenants=[Tenant("a", output=Length(1, 50, 1.1))],
+                    slo_scope="per_seed")
+rows = search(model, 1, batches=[4], prompt=32, output=4, traffic=cfg,
+              max_task_p99_ms=0.01, min_task_goodput=500, objective="cost")
+print(rows[0].metrics["search_metrics"])
+```
+
+CLI 可通过 `--slo-scope per_seed` 覆盖流量 JSON。以下示例沿用单个种子的 Qwen 对照文件，在 JSON 的 `seeds` 填入多个不同整数即可比较两种筛选口径。
+
+```bash
+ifsim search examples/qwen3.8-27b --device b200 --cards 3 --batches 2 --prompt 512 --output 4 --traffic examples/role-traffic.json --pd examples/role-pd.json --prefix-cache examples/role-cache.json --pool-policies examples/mpc-policies.json --objective cost --limit 10 --slo-scope per_seed --min-task-goodput 55 --max-ttft-ms 150 --max-tpot-ms 80
+```
+
+`metrics.runs` 保留每个种子的延迟分布、有效吞吐和单位成本。`metrics.search_metrics` 是搜索实际采用的统计，顶层 `metrics.latency_ms` 仍保留合并样本。开放流量可设置 `min_task_goodput`、`min_task_success`、`max_task_ms`、`max_task_p95_ms`、`max_task_p99_ms`，成本上限 `max_cost_per_task` 与 `max_cost_per_request` 二选一。
+
 [搜索源码](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py)

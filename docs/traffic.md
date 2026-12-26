@@ -170,3 +170,7 @@ ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 4 --traffic 
 - `predict` 与 `analyze` 接受 `traffic` 对象或配置字典。设置 `trace=true` 可以检查 warm、start、ready、round 和 stop 事件，按种子与请求 ID 关联调度结果。
 - `search` 用 `qps_values`、`replica_limits`、`batches` 和 `chunk_sizes` 组合候选。卡数限制按每实例卡数乘最大实例数检查。目标 `sustainable_qps` 优先最大目标到达率，其次优先达标完成吞吐和低成本。也可使用 `goodput`、`throughput`、`latency`、`cost`。
 - 此版本使用独立同构实例，实例内支持固定 TP、PP 和上下文并行布局，要求 DP=EP=1。这里描述单池入口。从 v1.15.5 起，同时传入 traffic 和 pd 可联合回放 Agent 与前缀缓存。冷启动采用流水带宽上限，未计文件系统缓存、反序列化、网络抖动及加载对其他实例推理的主机资源影响。
+
+## 多次回放的比较
+
+需要每个随机种子都满足尾延迟、有效吞吐与成本限制时，参见[多种子约束](search.md#seed-scope)。

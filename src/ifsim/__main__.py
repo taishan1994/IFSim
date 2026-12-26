@@ -134,6 +134,7 @@ def main():
     parser.add_argument("--exact-decode", action="store_true")
     parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
     parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
+    parser.add_argument("--slo-scope",choices=["pooled","per_seed"],help="open traffic search aggregation")
     parser.add_argument("--traffic",help="open-loop TrafficConfig JSON file")
     parser.add_argument("--qps-values",type=float,nargs="+")
     parser.add_argument("--replica-limits",type=int,nargs="+")
@@ -272,6 +273,10 @@ def main():
                 options["traffic"]=json.load(f)
             if not isinstance(options["traffic"],dict):
                 parser.error("--traffic expects an object")
+        if a.slo_scope:
+            if a.command!="search" or not a.traffic:
+                parser.error("--slo-scope requires search --traffic")
+            options["traffic"]["slo_scope"]=a.slo_scope
         for key in ("qps_values","replica_limits","max_cost_per_request"):
             if getattr(a,key) is not None:
                 if a.command!="search" or not a.traffic:
@@ -285,8 +290,8 @@ def main():
         for key in ("max_task_ms","max_cost_per_task","min_task_goodput","max_task_p95_ms",
                     "max_task_p99_ms","min_task_success","task_concurrencies","task_tail_bound"):
             if getattr(a,key) is not None:
-                if a.command != "search" or not (a.prefix_cache or a.cache_configs or (a.traffic and a.pd)):
-                    parser.error("task constraints require cache search")
+                if a.command != "search" or not (a.prefix_cache or a.cache_configs or a.traffic):
+                    parser.error("task constraints require cache or traffic search")
                 options[key] = getattr(a,key)
         if a.prefix_cache:
             with open(a.prefix_cache, encoding="utf-8-sig") as f:
