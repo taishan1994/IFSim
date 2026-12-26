@@ -9,6 +9,7 @@ from random import Random
 from .config import Plan
 from .continuous import Job, Request, distribution
 from .core import dimensions, positive
+from .mpc import MPCConfig
 from .pd import Compute
 from .schedule import Incompatible
 
@@ -113,8 +114,13 @@ class RolePool:
     utilization: float = 0.8
     warm_blocks: int = 0
     migrate: bool = True
+    mpc: MPCConfig | None = None
 
     def __post_init__(self):
+        if isinstance(self.mpc, dict):
+            object.__setattr__(self, "mpc", MPCConfig(**self.mpc))
+        if self.mpc is not None and (not isinstance(self.mpc, MPCConfig) or self.mode=="static" or self.forecast_ms):
+            raise ValueError("mpc requires a dynamic mode and replaces forecast_ms")
         dimensions(min_active=self.min_active, split_at=self.split_at)
         PDScaling(warm_blocks=self.warm_blocks, migrate=self.migrate)
         if not isinstance(self.initial, str) or set(self.initial) - set("PDH-"):

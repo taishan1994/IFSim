@@ -356,6 +356,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         heappush(events, (at, next(serial), kind, data))
 
     if service:
+        service.slo = target_ttft_ms, target_tpot_ms
         service.bind(cfg, graph, store, p_live, d_live, clocks, slots, timeline, options)
     clients = iter(roots)
     for _ in range(agent_slots or cfg.concurrency or len(roots)):

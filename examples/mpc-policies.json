@@ -1,0 +1,42 @@
+[
+  {
+    "initial": "HHH",
+    "switch_ms": 2,
+    "mpc": {
+      "windows": 1,
+      "risk": 0,
+      "season": 6,
+      "prior_qps": 60
+    }
+  },
+  {
+    "initial": "HHH",
+    "switch_ms": 2,
+    "mpc": {
+      "windows": 4,
+      "risk": 0,
+      "season": 6,
+      "prior_qps": 60
+    }
+  },
+  {
+    "initial": "HHH",
+    "switch_ms": 2,
+    "mpc": {
+      "windows": 4,
+      "risk": 1,
+      "season": 6,
+      "prior_qps": 60
+    }
+  },
+  {
+    "initial": "HHH",
+    "switch_ms": 2,
+    "mpc": {
+      "windows": 4,
+      "risk": 2,
+      "season": 6,
+      "prior_qps": 60
+    }
+  }
+]

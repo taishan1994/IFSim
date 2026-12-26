@@ -60,6 +60,7 @@ nav:
       - 开放流量、弹性部署与可持续 QPS: traffic.md
       - 开放流量下的弹性 PD 与 Agent 调度: open-pd.md
       - GPU 角色切换与混合部署: role-pool.md
+      - 历史流量预测与多窗口 MPC 调度: mpc.md
       - 专家、KV、PD 与投机解码: scenarios.md
   - 部署分析:
       - 模型、硬件与精度: config.md

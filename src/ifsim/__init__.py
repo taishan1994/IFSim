@@ -5,6 +5,7 @@ from .execution import ExecutionProfile, Tile, Scenario, PROFILES, gemm_candidat
 from .cuda import CudaConfig
 from .serving import ServingConfig
 from .continuous import Request, ContinuousResult
+from .mpc import MPCConfig
 from .traffic import RolePool, PDScaling, TrafficConfig, Tenant, Length, TrafficResult
 from .stochastic import AgentConfig, Step, Tool
 from .systems import SYSTEMS, System
@@ -41,7 +42,7 @@ from .kernels import (
 )
 
 __all__ = [
-    "RolePool", "PDScaling", "OpenPDResult", "TrafficConfig", "Tenant", "Length", "TrafficResult",
+    "MPCConfig", "RolePool", "PDScaling", "OpenPDResult", "TrafficConfig", "Tenant", "Length", "TrafficResult",
     "AgentConfig", "Step", "Tool", "CacheTopology", "PrefixCacheConfig", "RadixTree",
     "PDConfig", "PDResult",
     "MoEConfig", "expert_routes",

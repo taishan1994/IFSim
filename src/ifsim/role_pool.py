@@ -7,6 +7,7 @@ from math import ceil, inf
 from .config import DEVICES, Plan
 from .elastic import Gateway
 from .joint_cache import unfinished
+from .mpc import ControlModel, OnlineForecast, State, actions
 from .pd import EPS
 from .schedule import Incompatible
 from .traffic import PDScaling
@@ -65,6 +66,11 @@ class RoleGateway(Gateway):
         self.cards = self.pd.prefill_plan.cards
         self.pending = {}
         self.history = []
+        if c.mpc:
+            self.forecaster = OnlineForecast(c.mpc, self.cfg.scale_interval_ms)
+            self.observations = Counter()
+            self.decisions = []
+            self.control = None
         self.ready.clear()
         for g, r in enumerate(self.roles):
             self.enable(g, r)
@@ -113,6 +119,52 @@ class RoleGateway(Gateway):
             side = "D"
         return super().available(side, i, j, live)
 
+    def arrive(self, j):
+        if self.pool.mpc:
+            window = int((j.arrival + EPS) / self.cfg.scale_interval_ms)
+            self.observations[window] += 1
+        super().arrive(j)
+
+    def plan_windows(self, waiting, forecast):
+        c = self.pool.mpc
+        dt = self.cfg.scale_interval_ms
+        if self.control is None:
+            first, step = self.solo(self.shape[0])
+            weight = sum(self.weights["P"]) * self.dp
+            rate = min(self.cfg.storage_gbs, self.cfg.host_gbs * self.dp, self.f.t.pcie_gbs) * 1e6
+            load = weight / rate
+            cold = self.cfg.startup_ms + load
+            warm = c.drain_ms + self.pool.switch_ms + load * (1 - self.pool.reuse_fraction)
+            self.control = ControlModel(
+                c,
+                tuple(actions(self.pool)),
+                dt,
+                self.cards,
+                self.dp * self.pool.utilization,
+                cold,
+                warm,
+                first,
+                step,
+                step * (self.shape[1] - 1),
+                *self.slo,
+            )
+        windows = []
+        for h, pred in enumerate(forecast):
+            span = min(dt, self.cfg.horizon - self.now - h * dt)
+            if span <= EPS:
+                break
+            windows.append((span, pred["upper"] * span / dt))
+        p, d, _ = self.demand(waiting)
+        current = "".join(r * self.roles.count(r) for r in "PDH")
+        decision = self.control.solve(State(current, p, d), windows)
+        decision.update(at_ms=self.now, source=current, forecast=forecast[: len(windows)], p_ms=p, d_ms=d)
+        self.decisions.append(decision)
+        target = decision["path"][0]["roles"]
+        self.event(
+            "mpc", source=current, target=target, feasible=decision["feasible"], net_gain=decision["net_gain"]
+        )
+        self.apply_roles(target, waiting, p, d, windows[0][1])
+
     def demand(self, waiting):
         p = d = 0.0
         jobs = dict.fromkeys(waiting)
@@ -141,8 +193,16 @@ class RoleGateway(Gateway):
     def scale(self, waiting):
         c = self.pool
         self.tick = self.now + self.cfg.scale_interval_ms
+        if c.mpc and EPS < self.now <= self.cfg.horizon + EPS:
+            t = self.forecaster.t
+            self.forecaster.close(self.observations.pop(t, 0))
         if self.now + EPS >= self.cfg.horizon or c.mode == "static":
             self.tick = inf
+            return
+        if c.mpc:
+            forecast = self.forecaster.predict()
+            if not self.pending and self.now + EPS >= self.hold:
+                self.plan_windows(waiting, forecast)
             return
         if self.pending or self.now + EPS < self.hold:
             return
@@ -162,7 +222,10 @@ class RoleGateway(Gateway):
             wanted = "P" * k + "D" * (n - k)
         else:
             wanted = "H" * n
-        need = Counter(wanted + "-" * (len(self.roles) - n))
+        self.apply_roles(wanted, waiting, p, d, count)
+
+    def apply_roles(self, wanted, waiting, p, d, count):
+        need = Counter(wanted + "-" * (len(self.roles) - len(wanted)))
         # Preserve groups already in the required role, preferring busy ones.
         changed = []
 
@@ -309,5 +372,11 @@ class RoleGateway(Gateway):
 
     def result(self, *args):
         result = super().result(*args)
+        if self.pool.mpc:
+            result.update(
+                mpc_decisions=self.decisions,
+                forecast_errors=self.forecaster.metrics(),
+                mpc_infeasible=sum(not x["feasible"] for x in self.decisions),
+            )
         result.update(role_history=self.history, final_roles="".join(self.roles))
         return result

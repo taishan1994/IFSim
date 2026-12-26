@@ -1,5 +1,7 @@
 # 开放流量下的弹性 PD 与 Agent 调度
 
+使用历史到达量预测未来负载并比较多窗角色序列，参见[历史流量预测与多窗口 MPC 调度](mpc.md)。
+
 在同一批 GPU 上切换 P、D 和混合实例，参见[固定库存下的弹性 PD 与混合部署](role-pool.md)。
 
 v1.15.5 将 [开放流量](traffic.md)、[PD 分离](pd-resources.md)、[分层缓存](cache-fabric.md) 和 [Agent DAG](agent-dag.md) 接入同一个事件时钟。三张 B200 的示例中，1P＋2D 可以在 80 QPS 通过队列与请求达标检查，但任务 P99 为 169.78 ms。加上 P99 ≤ 150 ms 等约束后，候选中最大可持续目标到达率降为 **60 QPS**。
