@@ -151,9 +151,11 @@ class Topology:
             remote = (ranks-local)/(ranks-1)
         else:
             ranks, stride = plan.tp, tp_stride
-            if name == "cp_output_gather":
+            if name == "pcp_output_gather":
+                ranks, stride = plan.pcp, cp_stride*plan.cp
+            elif name == "cp_output_gather":
                 ranks, stride = plan.prefill_ranks, cp_stride
-            elif name in ("dcp_query_gather", "dcp_history_gather", "dcp_partial_gather"):
+            elif name in ("dcp_query_gather", "dcp_history_gather", "dcp_partial_gather", "dcp_topk_gather"):
                 ranks = plan.dcp
             elif name in ("cp_partial_gather", "cp_topk_gather"):
                 ranks, stride = plan.cp, cp_stride

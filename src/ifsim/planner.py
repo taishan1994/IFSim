@@ -9,7 +9,7 @@ from math import ceil, log2
 from .sparse import FUSION_MODES, causal_count
 from .moe import MoEConfig, grouped_cost
 from .latent import latent_cost
-from .attention import AttentionConfig, attention_cost
+from .attention import AttentionConfig, attention_cost, local_splits, nested_workspace
 from .hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
 from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from .continuous import simulate
@@ -97,7 +97,7 @@ def cache_conversion(op, m, p, seq, decode, group, history=0):
         if decode:
             seq = min(seq, m.window)
     if op.name == "cache_store" or (op.name == "attention" and not decode):
-        writes = vectors*(1 if decode else ceil(seq/p.cp))
+        writes = vectors*(1 if decode else ceil(seq/p.kv_ranks))
         if op.name == "attention":
             reads = vectors*(min(history, m.window-1) if m.window else history)
     elif op.name == "latent_read":
@@ -145,12 +145,26 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
             # Logical page table entries are not shared even for shared KV payloads.
             entries = blocks+(p.batch-1)*(prefix//page_span)
             cache += entries*attention_config.page_bytes
-        if not lanes and attention_config.backend == "split_kv":
+        if lanes is None and attention_config.backend == "split_kv":
             def workspace(batch, length):
                 span = min(length, m.window or length)
                 if m.index_top:
                     span = min(span, m.index_top)
-                splits = min(attention_config.splits or 4, ceil(span/attention_config.kv_tile))
+                if p.kv_ranks > 1:
+                    owned = ceil(min(length, m.window or length)/p.kv_ranks)
+                    candidates = min(owned, m.index_top)
+                    if m.index_top:
+                        owned = (ceil(span/p.kv_ranks) if attention_config.dsa_layout in ("scattered", "recent")
+                                 else candidates)
+                    bh = batch*(m.heads//p.tp)*p.dcp
+                    scratch = nested_workspace(bh, m.latent or m.dim, p.kv_ranks,
+                                               local_splits(attention_config, owned), p.dcp)
+                    if m.latent and p.dcp > 1:
+                        scratch += 2*bh*m.rope
+                    if m.index_top:
+                        scratch = max(scratch, 8*batch*(p.kv_ranks*candidates+span))
+                    return scratch
+                splits = local_splits(attention_config, span)
                 return batch*(m.heads//p.tp)*splits*((m.latent or m.dim)+2)*4 if splits > 1 else 0
             attention_workspace = max(attention_workspace,
                                       workspace(p.batch, seq+output-1) if output > 1 else 0,
@@ -186,7 +200,7 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
         scratch = max(scratch, 2*t*(2*h+m.experts)+moe_workspace)
     if not decoding and m.latent and (lanes or len(rounds) > 1 or rounds[0].history):
         def expanded_rows(q, history):
-            return q+(min(history, m.window-1) if m.window else history)
+            return ceil((q+(min(history, m.window-1) if m.window else history))/p.cp)
         expanded = (sum(expanded_rows(x.query, x.history) for x in lanes if not x.decode) if lanes
                     else p.batch*max(expanded_rows(r.query, r.history) for r in rounds))
         # Historical latent rows are expanded again for each prefill chunk.
@@ -199,18 +213,25 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
         if lanes:
             scores = sum(x.query*(x.history+x.query) for x in lanes)
         index_bytes = 4*scores
-        if m.window or (attention_config and attention_config.backend != "ideal"):
-            def index_space(q, history):
+        if p.context_parallel or m.window or (attention_config and attention_config.backend != "ideal"):
+            def index_space(q, history, decode=False):
                 window = m.window or history+q
+                if p.context_parallel:
+                    owners = p.kv_ranks if decode else p.cp
+                    queries = q if decode else ceil(q/p.pcp)
+                    local = ceil(min(window, history+q)/owners)
+                    # Bound all rows by the last visible span. With multiple
+                    # owners candidate IDs are included in the gather workspace.
+                    return queries*(4*local+(8*min(local, m.index_top) if owners == 1 else 0))
                 valid = causal_count(history, q, window)
                 selected = causal_count(history, q, min(window, m.index_top))
                 return 4*valid+8*selected
             if lanes:
-                index_bytes = sum(index_space(x.query, x.history) for x in lanes)
+                index_bytes = sum(index_space(x.query, x.history, x.decode) for x in lanes)
             else:
                 index_bytes = max(p.batch*index_space(r.query, r.history) for r in rounds)
-                index_bytes = max(index_bytes, bg*index_space(1, max(0, background_length-1)),
-                                  p.batch*index_space(1, seq+output-2) if output > 1 else 0)
+                index_bytes = max(index_bytes, bg*index_space(1, max(0, background_length-1), True),
+                                  p.batch*index_space(1, seq+output-2, True) if output > 1 else 0)
         scratch = max(scratch, index_bytes+2*t*(2*h+m.index_heads*m.index_dim))
     if gdn_count:
         # Two FP32 chunk matrices plus transformed K and V for all padded chunks.
@@ -298,7 +319,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     if requests is None and (ep_policy != "least_loaded" or moe and (moe.hot_schedule or moe.hot_stride)):
         raise ValueError("EP request scheduling and dynamic hotspots require requests")
     cp = plan.context_parallel
-    validate_context(model, plan, attn, serving)
+    validate_context(model, plan, attn)
     auto = cp_algorithm == "auto"
     if auto and requests is None:
         raise Incompatible("automatic CP layouts require requests")
@@ -313,7 +334,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise Incompatible("handoff requires GDN layers")
     position_shards = cp and bool(model.latent or model.window)
     if position_shards and (cp_algorithm != "ring" or ring_overlap):
-        raise Incompatible("replicated Q with position shards has no prefill ring")
+        raise Incompatible("position-sharded attention uses the default layout without ring overlap")
     if cp_algorithm not in ALGORITHMS or not 0 <= ring_overlap <= 1:
         raise ValueError("invalid cp_algorithm or ring_overlap outside [0, 1]")
     if plan.prefill_ranks == 1 and (cp_algorithm != "ring" or ring_overlap):
@@ -339,7 +360,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     if cp:
         factors = factors or Scenario()
         execution = execution or dict(mode=performance_model)
-        execution["context"] = dict(cp=plan.cp, pcp=plan.pcp, dcp=plan.dcp,
+        execution["context"] = dict(physical_lanes=plan.tp*plan.prefill_ranks,
+                                    kv_copies=plan.tp*plan.prefill_ranks//plan.kv_ranks,
+                                    cp=plan.cp, pcp=plan.pcp, dcp=plan.dcp,
                                     prefill_ranks=plan.prefill_ranks, kv_ranks=plan.kv_ranks,
                                     shard_dense=handoff or split_dense(model, plan), page_span=block*plan.kv_ranks,
                                     prefill="kv_shard" if position_shards else cp_algorithm if plan.prefill_ranks > 1 else "local", ring_overlap=ring_overlap,
@@ -584,6 +607,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                         work["ring_hidden_ms"] += count*hidden
                         work["ring_exposed_ms"] += count*(raw-hidden)
                     if stats:
+                        if stats.get("splits", 1) > 1:
+                            work["attention_local_partials"] += count*stats["splits"]
                         if "layout" in stats:
                             work["cp_pair_imbalance_max"] = max(work["cp_pair_imbalance_max"], stats["layout"]["imbalance"])
                         for field in ("pairs", "padded_pairs", "kv_tiles", "scalar_ops",
@@ -594,7 +619,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                                                 stats.get("workspace_bytes", 0))
                     if kernel.link_bytes:
                         work[name+"_bytes"] += count*kernel.link_bytes
-                    add(replace(op, name=name, work=kernel), count, custom=estimate, info=stats, exposed=exposed)
+                    shape = op.shape
+                    if decoding and stats and attn.backend == "split_kv" and "splits" in stats:
+                        shape = (stats["splits"],)
+                    add(replace(op, name=name, shape=shape, work=kernel), count,
+                        custom=estimate, info=stats, exposed=exposed)
                 return
             if m.latent:
                 kernels = cost_latent(m, b, 1 if decoding else n, n-1 if decoding else offset,
@@ -1073,9 +1102,18 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 return min(n, m.window or n)
 
             valid = rows(job.context)
-            pages = ceil(valid/block)
+            # Each logical page spans one physical page per KV owner.
+            span = block*p.kv_ranks
+            pages = ceil(valid/span)
+            lanes = p.tp*p.prefill_ranks
+            copies = lanes//p.kv_ranks
+            first = job.context-valid
+            shard_rows = [len(range(first+(r-first) % p.kv_ranks, job.context, p.kv_ranks))
+                          for r in range(p.kv_ranks)]
+            critical_rows = max(shard_rows)
+            stage_totals = []
             resident = [j for j in queue if j.context]+[job]
-            required = sum(ceil(rows(j.planned_context if preemption == "none" else j.context)/block)
+            required = sum(ceil(rows(j.planned_context if preemption == "none" else j.context)/span)
                            for j in resident)
             if max_cache_pages is not None and required > max_cache_pages:
                 return None
@@ -1091,27 +1129,29 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 table = entry if depth > gdn else 0
                 tables += table
                 recurrent += state
-                payload += valid*stride+state
-                stage_bytes.append((valid*stride+state, pages*table))
+                payload += critical_rows*stride+state
+                stage_bytes.append((critical_rows*stride+state, pages*table))
+                stage_totals.append(valid*stride*copies+state*lanes)
                 cache = required*(block*stride+table)+len(resident)*state
                 pool = pools[replica].reserved[dst*p.pp+len(peaks)] if pooled else 0
                 peaks.append(Memory(weights, cache, 0, reserve*GIB, graph_pool=pool))
             peak = max(peaks, key=lambda x: x.total)
             if peak.total > device.gib*GIB:
                 return None
-            # TP is contiguous, followed by EP, PP, then DP. Aligned groups
-            # give the same local/remote classification for every PP stage.
-            src_gpu = (job.replica*p.pp*p.ep+job.source)*p.tp
-            dst_gpu = (replica*p.pp*p.ep+dst)*p.tp
+            # The destination preserves TP/CP/PCP ownership. DCP reuses TP.
+            src_gpu = (job.replica*p.pp*p.ep+job.source)*lanes
+            dst_gpu = (replica*p.pp*p.ep+dst)*lanes
             remote = bool(topology and src_gpu//topology.per_node != dst_gpu//topology.per_node)
             rate = topology.network_rate(p) if remote else base.link
             link_ms = 1000*payload/rate
             hbm_ms = 1000*(2*payload+pages*tables)/base.hbm
-            return dict(rows=valid, pages=pages, bytes=payload*p.tp, inter_node=remote,
+            return dict(rows=valid, pages=pages, bytes=sum(stage_totals), inter_node=remote,
+                        shard_rows=shard_rows, physical_lanes=lanes, kv_copies=copies,
+                        stage_total_bytes=stage_totals, critical_bytes=payload,
                         stage_bytes=stage_bytes, rate_Bps=rate, startup_ms=serving.startup_us/1000,
-                        state_bytes=recurrent*p.tp, kv_bytes=(payload-recurrent)*p.tp,
+                        state_bytes=recurrent*lanes, kv_bytes=sum(stage_totals)-recurrent*lanes,
                         destination_pages=required, destination_peak_bytes=peak.total,
-                        pinned_pages=ceil(rows(job.planned_context)/block) if preemption == "none" else pages,
+                        pinned_pages=ceil(rows(job.planned_context)/span) if preemption == "none" else pages,
                         destination_stage=vars(peak), link_ms=link_ms, hbm_ms=hbm_ms,
                         ms=serving.startup_us/1000+link_ms+hbm_ms)
 
@@ -1159,7 +1199,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         execution["sm_totals"] = {k: pre_work[k]+(output-1)*dec_work[k]
                                   for k in ("cta_blocks", "cta_waves", "sm_preemptions", "sm_delay_ms", "checkpoint_traffic")}
         execution["sm_totals"]["checkpoint_bytes"] = max(pre_work["checkpoint_bytes"], dec_work["checkpoint_bytes"])
-    if cp and not pooled and dec_work["attention_workspace_bytes"] > pre_work["attention_workspace_bytes"]:
+    if (cp and not pooled and attn.backend != "split_kv"
+            and dec_work["attention_workspace_bytes"] > pre_work["attention_workspace_bytes"]):
         extra = dec_work["attention_workspace_bytes"]-pre_work["attention_workspace_bytes"]
         stages = [replace(s, activation=s.activation+extra) if depth > gdn else s
                   for s, (_, depth, _, gdn, _) in zip(stages, layout)]

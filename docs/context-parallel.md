@@ -2,6 +2,8 @@
 
 **同一请求可以由多张卡共同处理。** Prefill 切分查询位置，Decode 切分历史 KV。两者收益不同。下面用 Qwen3-8B 和 Qwen3.8-27B 对照，追踪每卡的计算、通信和显存如何进入 TTFT 与 TPOT。
 
+[分片 KV 迁移、嵌套 Split-KV 与 MLA 并行](sharded-kv.md)提供跨副本复制和分层 Softmax 归约的推导与算例。
+
 ## 先选并行维度
 
 | 参数 | Prefill | Decode | 是否增加物理卡 |
@@ -20,7 +22,7 @@ $$
 N=TP\cdot PP\cdot DP\cdot EP\cdot P,\quad R=B\cdot DP\cdot EP
 $$
 
-B 是本地批量。CP 组内各卡共同服务同一批请求，吞吐分子不会乘 P。DCP 必须整除 TP 和每个 KV 头的 TP 副本数。以 4 个 KV 头、TP=8 为例，每头有 2 个副本，允许 DCP=2。TP=4 时每头仅有一个副本，不能使用这一方案。
+B 是本地批量。CP 组内各卡共同服务同一批请求，吞吐分子不会乘 P。DCP 必须整除 TP。普通 MHA 和 GQA 还要求 DCP 整除每个 KV 头的 TP 副本数。MLA 和 DSA 在 TP 组内共享压缩历史。以 4 个 KV 头、TP=8 为例，每头有 2 个副本，允许 DCP=2。TP=4 时每头仅有一个副本，不能使用这一方案。
 
 ## 调用通用 Planner
 
@@ -187,7 +189,7 @@ Python 对应固定参数 `cp_algorithm`、`ring_overlap`，搜索参数 `cp_alg
 
 ## MLA、DSA 和滑动窗口
 
-对这些模型使用独立 CP 组。保持默认算法参数，报告显示 `prefill=kv_shard`。查询在各卡复制，位置 i 归 i mod CP 所有。每行可见区间为 [max(0,i+1−W), i]。每个所有者按实际可见行数累计工作，取最大的卡计价，窗口外不驻留。此路径不使用 Prefill 环、PCP 或 DCP。
+本节先以独立 CP 组为例。保持默认算法参数，报告显示 `prefill=kv_shard`。查询在各卡复制，位置 i 归 i mod CP 所有。每行可见区间为 [max(0,i+1−W), i]。每个所有者按实际可见行数累计工作，取最大的卡计价，窗口外不驻留。MLA 和 DSA 可进一步结合 [PCP 与 DCP](sharded-kv.md)。
 
 - MLA 的 Prefill 重建行数为每请求 ceil((min(a,W−1)+n)/CP)，每对位置的 FLOP 为 2 × 本地头数 × (nope + rope + value)。Decode 改为 2 × 本地头数 × (2 × latent + rope)，合并向量宽度从 value 变为 latent，合并后再展开 V。
 - DSA 先给本地可见索引打分。若某行可见 L 个位置，每卡最多提交 c=min(TopK,ceil(L/CP)) 个候选，每个 FP32 分数和 ID 合计 8 字节。每卡发送 8c(CP−1) 字节，再从 CP × c 项中选全局 Top-K。具体布局按位置归属统计，scattered 用均衡近似。暂限预排序、无跨查询融合和额外随机访问惩罚。
@@ -249,5 +251,5 @@ CLI 对应 `--cp-algorithm auto --cp-chunk-sizes 32 64`，配合 `--requests` �
 ## 适用范围
 
 - 支持全局 MHA、GQA 和 Gated GQA。混合 GDN 与 MoE 默认采用保守路径，保留完整的非注意力计算及状态，按 `cp_output_gather` 计入输出还原。混合模型还可显式选择 handoff。未模拟 CP 与专家路由融合。
-- 嵌套单卡 Split-KV、分片请求的跨 EP 或 DP 迁移暂不组合使用。固定计划给出不兼容原因，搜索跳过该组合。
-- 默认同步环、通信与计算串行，可显式指定逐步重叠比例、无额外网络启动延迟。未计采样后 Token 广播、链路拥塞或跨流隐藏。实际收益取决于实现、拓扑和负载，不能把表中数值视为实测性能。
+- 分片 KV 支持跨 EP 和 DP 迁移，源端和目的端必须保持相同的并行维度与分片布局。
+- 默认同步环、通信与计算串行，可显式指定逐步重叠比例。环模型不另计网络启动延迟。未计采样后 Token 广播、链路拥塞或跨流隐藏。实际收益取决于实现、拓扑和负载，不能把表中数值视为实测性能。

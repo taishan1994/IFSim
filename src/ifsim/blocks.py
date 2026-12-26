@@ -91,7 +91,7 @@ def mla(m, p, seq, decode, width, kv, history=0):
     if m.index_top:
         yield from dsa(m, b, q, length, width, kv)
     limit = min(length, m.index_top or length)
-    yield Op("cache_store", Work(hbm_bytes=b*((q+p.cp-1)//p.cp)*(r+m.rope+m.index_dim)*kv))
+    yield Op("cache_store", Work(hbm_bytes=b*((q+p.kv_ranks-1)//p.kv_ranks)*(r+m.rope+m.index_dim)*kv))
     if decode:
         yield linear("absorb_q", t*heads, m.nope, r, width, heads, heads)
         flops = 2*b*heads*limit*(2*r+m.rope)

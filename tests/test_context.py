@@ -145,7 +145,7 @@ class ContextTests(unittest.TestCase):
         with self.assertRaises(Incompatible):
             predict(M, Plan(pcp=2), sliding_window=5)
         with self.assertRaises(Incompatible):
-            predict(M, Plan(cp=2), attention_backend="split_kv")
+            predict(M, Plan(cp=2, dcp=2), attention_backend="split_kv")
         self.assertEqual(search(M, 2, dcp_sizes=[2]), [])
 
     def test_flash_ctas(self):

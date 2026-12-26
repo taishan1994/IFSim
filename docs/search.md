@@ -1,5 +1,7 @@
 # 搜索部署方案
 
+结合 CP、PCP 或 DCP 部署时，参阅[分片迁移、嵌套 Split-KV 和 MLA 计算实例](sharded-kv.md)。
+
 [上下文并行搜索](context-parallel.md)通过 `--cp-sizes`、`--pcp-sizes`、`--dcp-sizes` 联合枚举。默认三者均为 1，DCP 不额外占用卡数。可用 `--cp-algorithms`、`--ring-overlaps`、`--rank-orders` 对比布局、重叠比例和卡位排布。
 
 [跨 DP 调度、KV 迁移与异步复制](dp-migration.md)用两张 B200 上的 Qwen3.8-27B 复算状态传输、重叠时间和吞吐。

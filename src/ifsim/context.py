@@ -1,7 +1,7 @@
 """Context-parallel critical path. All volumes are per critical rank."""
 from math import ceil
 
-from .attention import _floor_sum, split_reduction
+from .attention import _floor_sum, local_splits, nested_workspace, split_reduction
 from .blocks import kv_heads
 from .context_layout import layout
 from .core import Work
@@ -9,23 +9,19 @@ from .execution import _cost
 from .schedule import Incompatible
 
 
-def validate_context(m, p, config, serving):
+def validate_context(m, p, config):
     if not p.context_parallel:
         return
-    copies = max(1, p.tp//m.kv_heads)
+    copies = p.tp if m.latent else max(1, p.tp//m.kv_heads)
     if p.tp % p.dcp or copies % p.dcp:
         raise Incompatible("DCP must divide TP and its replication factor per KV head")
     if m.layers == m.gdn_layers:
         raise Incompatible("context parallelism requires attention layers")
     if m.latent or m.window:
-        if p.pcp > 1 or p.dcp > 1:
-            raise Incompatible("window and latent attention use independent CP groups")
+        if not m.latent and (p.pcp > 1 or p.dcp > 1):
+            raise Incompatible("windowed GQA requires independent CP groups")
         if config.dsa_fusion != 1 or config.dsa_sort != "presorted" or config.gather_enabled:
             raise Incompatible("sharded top-k requires presorted IDs without fusion or gather overrides")
-    if config.backend == "split_kv":
-        raise Incompatible("nested local Split-KV and context parallelism are not modeled")
-    if serving and (serving.migration != "off" or serving.dp_migration != "off"):
-        raise Incompatible("migration of context-sharded requests is not modeled")
 
 
 def split_dense(m, p):
@@ -66,6 +62,7 @@ def context_ops(m, p, b, query, history, decode, kv, scale_group, config, block,
     ulysses = not decode and algorithm == "ulysses"
     sequence_heads = h
     shape = None
+    splits = 1
     ops = []
     workspace = 0
 
@@ -83,7 +80,8 @@ def context_ops(m, p, b, query, history, decode, kv, scale_group, config, block,
         past = ceil(history/shards)
         writes = 0  # separate cache_store op
         partial = 4*b*h*(d+2) if shards > 1 else 0
-        workspace = partial*shards + (2*b*h*d if p.dcp > 1 else 0)
+        splits = local_splits(config, pairs)
+        workspace = nested_workspace(b*h, d, shards, splits, p.dcp)
         ranks = 1
     else:
         shape = layout(query, history, ring, algorithm,
@@ -132,18 +130,18 @@ def context_ops(m, p, b, query, history, decode, kv, scale_group, config, block,
     compulsory = reads + (b*query*local_row if ring > 1 and not decode else 0)
     streamed = bh*(loads-int(decode))*local_row/g if tiled else compulsory
     page_bytes = page_reads*cfg.page_bytes
-    fixed = 2*bh*q*d+(partial or 2*bh*q*d)+b*writes*row+page_bytes
+    fixed = 2*bh*q*d*splits+(partial*splits or 2*bh*q*d)+b*writes*row+page_bytes
     traffic = fixed+compulsory+(1-scenario.l2_reuse)*max(0, streamed-compulsory)
     if not tiled and not updates:
         # On the first row some stripes may still be causally empty.
         updates = (q-1)*ranks+min(ranks, history+1+(query-1) % ranks)
-    merges = bh*(updates-q)
+    merges = bh*(updates-q*splits)
     scalar = 4*logical+(d+3)*merges+(0 if partial else bh*q*d)
     conversion = 2*b*g*d*(past+2*(0 if decode else q)) if scale_group else 0
     core = Work(4*d*padded, traffic, auxiliary_ops=conversion,
                 special=(("exp", logical+merges), ("reciprocal", 0 if partial else bh*q)))
     stats = dict(backend=cfg.backend, decode=decode, batch=b, query=query, history=history,
-                 local_query=q, pairs=logical, padded_pairs=padded, scalar_ops=scalar,
+                 local_query=q, splits=splits, pairs=logical, padded_pairs=padded, scalar_ops=scalar,
                  kv_tiles=bh*tiles, online_updates=bh*updates, history_read_bytes=reads, page_lookups=page_reads,
                  kv_load_bytes=streamed, page_bytes=page_bytes, ring_steps=ranks-1, kv_ranks=shards,
                  kv_scale_bytes=4*b*g*ceil(d/scale_group)*(past+writes) if scale_group else 0)
@@ -154,7 +152,7 @@ def context_ops(m, p, b, query, history, decode, kv, scale_group, config, block,
         shared = 2*d*(qt+2*kt)
         if profile and shared > min(profile.smem_per_cta, profile.smem_per_sm):
             raise Incompatible("context attention tile exceeds shared memory per CTA")
-        ctas = bh*ceil(q/qt)
+        ctas = bh*ceil(q/qt)*splits
         if decode:
             parallel = min(1, ctas/(cfg.saturation_ctas or (profile.sms if profile else 1)))
         stats.update(ctas=ctas, shared_per_cta=shared, parallel_fraction=parallel)
@@ -162,6 +160,8 @@ def context_ops(m, p, b, query, history, decode, kv, scale_group, config, block,
                      fixed+max(compulsory, streamed), 8*bh*d*loads,
                      scalar_ops=scalar, parallel=parallel)
     ops.append(("attention", core, stats, estimate))
+    if splits > 1:
+        ops.append(("split_kv_reduce", split_reduction(bh, splits, d, normalize=False), None, None))
     if partial:
         # Two all-gathers concatenate disjoint states. No second normalization.
         send("dcp_partial_gather", partial*(p.dcp-1))

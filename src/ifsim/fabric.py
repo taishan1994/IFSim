@@ -50,15 +50,15 @@ class Fabric:
 
     def group(self, dp, rank, stage):
         p = self.p
-        return ((dp*p.pp+stage)*p.ep+rank)*p.tp
+        return ((dp*p.pp+stage)*p.ep+rank)*p.tp*p.prefill_ranks
 
     def port(self, gpu, remote, direction):
-        # All TP lanes carry identical shards. One GPU represents the group;
+        # One GPU represents the most heavily loaded TP/CP/PCP lane;
         # node injection is charged for all co-located lanes.
         if not remote:
             return {f"local-{direction}/{gpu}": 1}
         topo = self.topology
-        share = self.topology.network_rate(self.p)*min(self.p.tp, topo.per_node)/(topo.node_gbs*1e9)
+        share = self.topology.network_rate(self.p)*min(self.p.tp*self.p.prefill_ranks, topo.per_node)/(topo.node_gbs*1e9)
         return {f"nic-{direction}/{gpu}": 1,
                 f"node-{direction}/{gpu//topo.per_node}": share}
 
@@ -73,8 +73,10 @@ class Fabric:
             b = self.group(event["destination_dp"], event["destination"], stage)
             remote = event["inter_node"]
             ports = self.port(a, remote, "tx") | self.port(b, remote, "rx")
+            volume = (event["stage_total_bytes"][stage] if "stage_total_bytes" in event
+                      else payload*self.p.tp)
             result.extend([("read", 1000*payload/self.hw.hbm, {f"hbm/{a}": 1}, 0),
-                           ("link", 1000*payload/event["rate_Bps"], ports, payload*self.p.tp),
+                           ("link", 1000*payload/event["rate_Bps"], ports, volume),
                            ("write", 1000*(payload+table)/self.hw.hbm, {f"hbm/{b}": 1}, 0)])
         return result
 

@@ -1,5 +1,7 @@
 # FlashAttention、PagedAttention 与 Split-KV
 
+结合 CP、PCP 或 DCP 部署时，参阅[分片迁移、嵌套 Split-KV 和 MLA 计算实例](sharded-kv.md)。
+
 单卡 B200、Qwen3.8-27B、BF16、1 个请求、输入 8192、输出 1024。在下文的硬件假设下，从 PagedAttention 改成 8 分区，整模型 TPOT 从 **8.0802 ms 降到 7.1966 ms**。如果一个 CTA 就能充分利用设备，结论反过来。应先看 Decode 的并行度假设，再选分区数。
 
 ## 选择计算路径

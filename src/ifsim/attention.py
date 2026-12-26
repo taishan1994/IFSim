@@ -83,17 +83,30 @@ class AttentionCost:
         return self.estimate["us"] + self.reduce_estimate["us"]
 
 
-def split_reduction(bh, splits, dim):
+def split_reduction(bh, splits, dim, *, normalize=True):
     scratch = bh*splits*(dim+2)*4 if splits > 1 else 0
-    output = 2*bh*dim
+    output = 2*bh*dim if normalize else 4*bh*(dim+2)
     # Each partial writes an FP32 numerator vector, max and denominator.
-    # Merge via a global max, exp weights, weighted sums and one final division.
+    # An intermediate merge keeps FP32 (max, sum, numerator) for the next level.
     reduce = Work()
     if scratch:
-        reduce = Work(bh*((splits-1)+splits+(2*splits-1)*(dim+1)+dim),
+        reduce = Work(bh*((splits-1)+splits+(2*splits-1)*(dim+1)+dim*normalize),
                       scratch+output, scalar=True,
-                      special=(("exp", bh*splits), ("reciprocal", bh)))
+                      special=(("exp", bh*splits), ("reciprocal", bh*normalize)))
     return reduce
+
+
+def local_splits(config, rows):
+    """Partition local KV tiles, without launching empty partitions."""
+    if config.backend != "split_kv":
+        return 1
+    return max(1, min(config.splits or 4, ceil(rows/config.kv_tile)))
+
+
+def nested_workspace(bh, dim, shards, splits, dcp):
+    # After local merge, reuse the temporary buffer for remote partials.
+    partial = 4*bh*(dim+2)
+    return partial*max(shards, splits+1 if splits > 1 else 0)+(2*bh*dim if dcp > 1 else 0)
 
 
 def _floor_sum(n, k):
@@ -135,7 +148,7 @@ def attention_cost(batch, query, history, heads, kv_heads, dim, hw, *,
 
     pairs = triangle(end)-triangle(history)
     valid = min(end, window)
-    splits = min(config.splits or 4, ceil(valid/kt)) if decode and config.backend == "split_kv" else 1
+    splits = local_splits(config, valid) if decode else 1
     # Each range carries one query tile and its union of visible K positions.
     if decode:
         ranges = ((0, 1, end-valid+i*valid//splits, end-valid+(i+1)*valid//splits)

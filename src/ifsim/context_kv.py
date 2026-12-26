@@ -1,7 +1,7 @@
-"""Replicated queries against position-sharded MLA, sparse and window caches."""
+"""Position-sharded MLA, sparse and window caches, with optional query stripes."""
 from math import ceil, log2
 
-from .attention import split_reduction
+from .attention import local_splits, nested_workspace, split_reduction
 from .blocks import kv_heads
 from .core import Work
 from .execution import _cost
@@ -21,14 +21,21 @@ def subset_counts(end, window, top, ranks, layout, sinks):
 
 def sharded_ops(m, p, b, q, a, decode, cfg, block, width, group, hw, profile, scenario):
     """Price the busiest KV owner. All ranks retain Q and receive the final output."""
-    k, heads = p.cp, m.heads//p.tp
+    # Prefill reconstructs TP-local KV heads, so gather latent history within
+    # each DCP group first. Decode shares projected Q instead, leaving KV local.
+    dcp = p.dcp if decode else 1
+    k, heads = p.cp*dcp, m.heads//p.tp*dcp
+    pcp = 1 if decode else p.pcp
+    full_query = q
     end, window = a+q, m.window or a+q
+    q = ceil(full_query/pcp)
+    first = end-(q-1)*pcp
     hist = min(a, window-1)
     top = m.index_top
     pairs = [0]*k
     scores = choices = final = padded = 0
     qt = 1 if decode else cfg.q_tile
-    for pos in range(a+1, end+1):
+    for pos in range(first, end+1, pcp):
         length = min(pos, window)
         scores += ceil(length/k)
         choices += min(ceil(length/k), top)
@@ -36,17 +43,29 @@ def sharded_ops(m, p, b, q, a, decode, cfg, block, width, group, hw, profile, sc
         counts = subset_counts(pos, window, top, k, cfg.dsa_layout, cfg.dsa_sinks)
         for rank, count in enumerate(counts):
             pairs[rank] += count
-        if cfg.backend != "ideal" and ((pos-a) % qt == 0 or pos == end):
-            span = min(qt, (pos-a-1) % qt+1)
-            union = min(length+span-1, pos)
+        if cfg.backend != "ideal" and (((pos-first)//pcp+1) % qt == 0 or pos == end):
+            span = (pos-first)//pcp % qt+1
+            union = min(length+(span-1)*pcp, pos)
             visible = min(ceil(union/k), top*span) if top else ceil(union/k)
+            if decode:
+                visible = max(counts)
             padded += qt*ceil(visible/cfg.kv_tile)*cfg.kv_tile
     selected = max(pairs)
     bh = b*heads
+
     def row(d):
         return d*width+(2*ceil(d/group) if group else 0)
 
     out = {}
+
+    def gather(prefix, unit):
+        steps = []
+        if dcp > 1:
+            steps.append(("dcp_"+prefix, Work(link_bytes=unit*(dcp-1)), None, None))
+        if p.cp > 1:
+            steps.append(("cp_"+prefix, Work(link_bytes=unit*dcp*(p.cp-1)), None, None))
+        return steps
+
     if top:
         key_read = b*ceil(hist/k)*row(m.index_dim)
         score = Work(2*b*scores*m.index_heads*m.index_dim,
@@ -54,46 +73,90 @@ def sharded_ops(m, p, b, q, a, decode, cfg, block, width, group, hw, profile, sc
         out["index_score"] = [("index_score", score, dict(index_candidates=b*scores,
                                 history_read_bytes=key_read), None)]
         candidates = b*choices
-        exchange = 8*candidates*(k-1)
+        exchange = gather("topk_gather", 8*candidates)
         out["index_topk"] = [
             ("index_topk", Work(b*scores*ceil(log2(top+1)), 4*b*scores+8*candidates, scalar=True), None, None),
-            ("cp_topk_gather", Work(link_bytes=exchange), None, None),
-            ("cp_topk_merge", Work(k*candidates*ceil(log2(top+1)), 8*(k*candidates+b*final), scalar=True),
-             dict(index_selected=b*final, workspace_bytes=8*(k*candidates+b*final)), None)]
+            *exchange]
+        if k > 1:
+            out["index_topk"].append(("cp_topk_merge", Work(k*candidates*ceil(log2(top+1)),
+                                      8*(k*candidates+b*final), scalar=True),
+                                      dict(index_selected=b*final, workspace_bytes=8*(k*candidates+b*final)), None))
+        else:
+            out["index_score"][0][2]["index_selected"] = b*final
 
     if m.latent:
         name = "mla_decode" if decode else "mla_prefill"
         dq = m.rope+(m.latent if decode else m.nope)
         dv = m.latent if decode else m.value
-        read = b*max(subset_counts(a, max(0, window-1), max(0, top-1), k,
-                                   cfg.dsa_layout, cfg.dsa_sinks))*row(m.latent+m.rope) if (
-            decode and hist and top != 1) else 0
+        read = 0
+        if decode:
+            # The newest selected position is on chip. Remove that exact row,
+            # including when selected positions span several disjoint bands.
+            if top and cfg.dsa_layout == "scattered":
+                prior = ceil((min(top, end, window)-1)/k)
+            else:
+                prior = max(n-int(i == a % k) for i, n in enumerate(pairs))
+            read = b*prior*row(m.latent+m.rope)
         if not decode and hist:
             size = b*ceil(hist/k)*row(m.latent+m.rope)
             out["latent_read"] = [("latent_read", Work(hbm_bytes=size),
                                    dict(history_read_bytes=size), None)]
-        loads = read if decode else 2*bh*ceil((hist+q)/k)*(dq+dv)
+        loads = read if decode else 2*bh*ceil((hist+full_query)/k)*(dq+dv)
     else:
         name, dq, dv = "attention", m.dim, m.dim
         size = 2*b*kv_heads(m,p)*row(m.dim)
         read = ceil(hist/k)*size
         loads = read+(0 if decode else 2*ceil(q/k)*size)
+    splits = local_splits(cfg, selected) if decode else 1
     partial = 4*bh*q*(dv+2)
-    pages = b*ceil((hist+q)/(block*k)) if cfg.paged else 0
-    traffic = loads+2*bh*q*dq+partial+pages*cfg.page_bytes
-    core = Work(2*bh*(padded or selected)*(dq+dv), traffic, special=(("exp", bh*selected),))
+    pages = b*ceil((hist+full_query)/(block*p.kv_ranks)) if cfg.paged else 0
+    traffic = loads+2*bh*q*dq*splits+(partial*splits if k > 1 else 2*bh*q*dv)+pages*cfg.page_bytes
+    local_output = 2*bh*q*dv
+    workspace = partial*k if k > 1 else 0
+    if decode:
+        workspace = nested_workspace(bh, dv, k, splits, dcp)
+        if dcp > 1:
+            workspace += 2*bh*(dq-dv)
+    if pcp > 1:
+        workspace = max(workspace, local_output*pcp)
+    history_buffer = 0
+    if not decode and hist and p.dcp > 1:
+        latent_row = row(m.latent+m.rope)+row(m.index_dim)
+        piece = b*ceil(hist/p.kv_ranks)*latent_row
+        history_buffer = piece*p.dcp
+        first_op = "index_score" if top else "latent_read"
+        out[first_op].insert(0, ("dcp_history_gather", Work(link_bytes=piece*(p.dcp-1)), None, None))
+        if top and k > 1:
+            out["index_topk"][-1][2]["workspace_bytes"] += history_buffer
+    core = Work(2*bh*(padded or selected)*(dq+dv), traffic,
+                special=(("exp", bh*selected), ("reciprocal", bh*q if k == 1 else 0)))
+    scalar = 4*bh*selected+(bh*q*dv if k == 1 else 0)
     stats = dict(backend=cfg.backend, pairs=bh*selected, padded_pairs=bh*(padded or selected),
+                 kv_tiles=bh*padded//(qt*cfg.kv_tile), scalar_ops=scalar,
                  kv_load_bytes=loads, page_lookups=pages, page_bytes=pages*cfg.page_bytes,
-                 history_read_bytes=read, workspace_bytes=partial*k, kv_ranks=k,
-                 rank_pairs=pairs, query=q, history=a, decode=decode)
+                 history_read_bytes=read, workspace_bytes=workspace+history_buffer, kv_ranks=k,
+                 local_query=q, splits=splits, query_groups=pcp, cache_shards=p.kv_ranks,
+                 rank_pairs=pairs, query=full_query, history=a, decode=decode)
+    parallel = 1
     if cfg.backend != "ideal":
         shared = 2*(qt*dq+cfg.kv_tile*(dq+dv))
         if profile and shared > min(profile.smem_per_cta, profile.smem_per_sm):
             raise Incompatible("sharded attention tile exceeds shared memory per CTA")
-        stats.update(ctas=bh*ceil(q/qt), shared_per_cta=shared)
+        ctas = bh*ceil(q/qt)*splits
+        if decode:
+            parallel = min(1, ctas/(cfg.saturation_ctas or (profile.sms if profile else 1)))
+        stats.update(ctas=ctas, shared_per_cta=shared, parallel_fraction=parallel)
     estimate = _cost(core, hw, profile, scenario, core.flops, traffic, traffic, 0,
-                     scalar_ops=4*bh*selected)
-    out[name] = [(name, core, stats, estimate),
-                 ("cp_partial_gather", Work(link_bytes=partial*(k-1)), None, None),
-                 ("cp_softmax_merge", split_reduction(bh*q, k, dv), None, None)]
+                     scalar_ops=scalar, parallel=parallel)
+    ops = out[name] = []
+    if dcp > 1:
+        ops.append(("dcp_query_gather", Work(link_bytes=2*b*(heads//dcp)*dq*(dcp-1)), None, None))
+    ops.append((name, core, stats, estimate))
+    if splits > 1:
+        ops.append(("split_kv_reduce", split_reduction(bh, splits, dv, normalize=False), None, None))
+    if k > 1:
+        ops.extend(gather("partial_gather", partial))
+        ops.append(("cp_softmax_merge", split_reduction(bh*q, k, dv), None, None))
+    if pcp > 1:
+        ops.append(("pcp_output_gather", Work(link_bytes=local_output*(pcp-1)), None, None))
     return out
