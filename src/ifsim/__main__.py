@@ -11,6 +11,7 @@ from .config import DEVICES, WIDTH, Device, Model, Plan
 from .execution import PROFILES, Scenario
 from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
 from .planner import GIB, predict, search
+from .pd import ROUTES
 from .analysis import analyze, max_batch
 from .theory import Topology
 from .systems import ALIASES, SYSTEMS
@@ -134,6 +135,9 @@ def main():
     parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
     parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
     parser.add_argument("--pd", help="heterogeneous P/D pool configuration JSON file")
+    parser.add_argument("--pd-prefill-batches", type=int, nargs="+")
+    parser.add_argument("--pd-prefill-plans", nargs="+", help="P instance Plan JSON files")
+    parser.add_argument("--pd-routings", choices=ROUTES, nargs="+")
     parser.add_argument("--pd-concurrencies", type=int, nargs="+", help="closed-loop client counts for PD search")
     parser.add_argument("--kv-sources", nargs="+", help="search source Plan JSON files")
     parser.add_argument("--kv-source", help="JSON file with source Plan dimensions for cached tokens")
@@ -168,7 +172,7 @@ def main():
     parser.add_argument("--batches", type=int, nargs="+")
     parser.add_argument("--max-ttft-ms", type=float)
     parser.add_argument("--max-tpot-ms", type=float)
-    parser.add_argument("--objective", choices=["throughput", "latency"])
+    parser.add_argument("--objective", choices=["throughput", "latency", "goodput"])
     parser.add_argument("--limit", type=int)
     parser.add_argument("--requests", help="JSON arrival trace, batch sets per-replica slots")
     parser.add_argument("--scheduling-policy", choices=["fcfs", "priority"], default="fcfs")
@@ -245,8 +249,18 @@ def main():
                 options["pd"] = json.load(f)
             if not isinstance(options["pd"], dict):
                 parser.error("--pd expects a JSON object")
-        if a.pd_concurrencies and (not a.pd or a.command != "search"):
-            parser.error("--pd-concurrencies needs search --pd")
+        if (a.pd_concurrencies or a.pd_prefill_batches or a.pd_prefill_plans or a.pd_routings or a.objective == "goodput") and (
+                not a.pd or a.command != "search"):
+            parser.error("PD search options require search --pd")
+        if a.pd_prefill_batches and a.pd_prefill_plans:
+            parser.error("choose either --pd-prefill-batches or --pd-prefill-plans")
+        if a.pd_prefill_batches:
+            base = Plan(**options["pd"].get("prefill_plan", {}))
+            options["pd_prefill_plans"] = [replace(base, batch=b) for b in a.pd_prefill_batches]
+        if a.pd_prefill_plans:
+            options["pd_prefill_plans"] = [read_source(path) for path in a.pd_prefill_plans]
+        if a.pd_routings:
+            options["pd_routings"] = a.pd_routings
         if a.kv_source:
             options["kv_source"] = read_source(a.kv_source)
         if a.kv_sources:

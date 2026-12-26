@@ -11,11 +11,14 @@ from .continuous import Lane, Request, distribution
 from .core import dimensions, positive
 from .cuda import CudaConfig, price_round
 from .graph_pool import GraphPool
+from .pd_resources import RoundClock, arbitrate
 from .reshard import reshard_kv
 from .schedule import Incompatible
 from .theory import Topology
 
 ROUND_ENGINE = object()
+KERNEL_ENGINE = object()
+ROUTES = ("least_loaded", "round_robin", "earliest_finish")
 EPS = 1e-10
 
 
@@ -30,7 +33,7 @@ class PDConfig:
     receive_gbs: float | None = None
     startup_us: float = 0.
     pipeline: bool = True
-    source_slots: int = 2
+    source_slots: int | None = None
     request_count: int = 1
     concurrency: int | None = None
     prefill_topology: Topology | None = None
@@ -38,6 +41,14 @@ class PDConfig:
     prefill_card_limit: int | None = None
     decode_card_limit: int | None = None
     trace: bool = False
+    layerwise: bool = False
+    dma_share: float | None = None
+    route_policy: str = "least_loaded"
+    inventory: dict | None = None
+    prefill_hourly: float = 0.
+    decode_hourly: float = 0.
+    budget_per_hour: float | None = None
+    allow_unused: bool = False
 
     def __post_init__(self):
         for key, typ in (("prefill_plan", Plan), ("prefill_topology", Topology),
@@ -50,8 +61,8 @@ class PDConfig:
             elif not isinstance(value, typ) and not (key == "prefill_topology" and value is None):
                 raise ValueError("invalid "+key)
         dimensions(prefill_instances=self.prefill_instances, decode_instances=self.decode_instances,
-                   request_count=self.request_count, source_slots=self.source_slots)
-        for key in ("concurrency", "prefill_card_limit", "decode_card_limit"):
+                   request_count=self.request_count)
+        for key in ("source_slots", "concurrency", "prefill_card_limit", "decode_card_limit"):
             if getattr(self, key) is not None:
                 dimensions(**{key: getattr(self, key)})
         for rate in (self.bandwidth_gbs, self.send_gbs, self.receive_gbs):
@@ -61,8 +72,23 @@ class PDConfig:
             raise ValueError("invalid PD network parameters")
         if type(self.pipeline) is not bool or type(self.trace) is not bool:
             raise ValueError("pipeline and trace must be boolean")
-        if self.prefill_plan.batch != 1 or self.prefill_plan.dp != 1 or self.prefill_plan.ep != 1:
-            raise ValueError("one P instance consumes one prompt at a time with DP=EP=1")
+        if type(self.layerwise) is not bool or type(self.allow_unused) is not bool:
+            raise ValueError("layerwise and allow_unused must be boolean")
+        if self.layerwise and not self.pipeline:
+            raise ValueError("layerwise requires pipeline")
+        if self.route_policy not in ROUTES:
+            raise ValueError("unknown PD route policy")
+        if self.dma_share is not None and not 0 < self.dma_share < 1:
+            raise ValueError("dma_share must lie strictly between 0 and 1")
+        for rate in (self.prefill_hourly, self.decode_hourly):
+            if not 0 <= rate < inf:
+                raise ValueError("invalid hourly device cost")
+        if self.budget_per_hour is not None:
+            positive(budget=self.budget_per_hour, p=self.prefill_hourly, d=self.decode_hourly)
+        if self.inventory is not None:
+            if not isinstance(self.inventory, dict) or any(
+                    name not in DEVICES or type(n) is not int or n < 0 for name, n in self.inventory.items()):
+                raise ValueError("inventory requires built-in devices and nonnegative counts")
 
 
 @dataclass
@@ -90,6 +116,8 @@ class PDResult:
 class Job:
     req: Request
     arrival: float
+    pr: int = 0
+    dr: int = 0
     p: int = -1
     d: int = -1
     start: float = 0.
@@ -128,24 +156,26 @@ def fair_rates(demands, capacities):
 
 class Compute:
     """Share the continuous Planner's round evaluator, keeping CUDA state per worker."""
-    def __init__(self, model, plan, options, device, topology):
+    def __init__(self, model, plan, options, device, topology, detailed):
         from .planner import predict
         self.plan = plan
+        self.depth = model.layers
+        self.stalls = defaultdict(float)
         self.device = device
         self.cuda = options.get("cuda")
         if isinstance(self.cuda, dict):
             self.cuda = CudaConfig(**self.cuda)
         self.graphs = defaultdict(set)
-        self.pools = defaultdict(lambda: GraphPool(self.cuda, plan.pp, 1, device.gib*2**30))
+        self.pools = defaultdict(lambda: GraphPool(self.cuda, plan.pp, plan.ep, device.gib*2**30))
         self.steps = defaultdict(int)
         self.peak = 0
         self.busy = 0.
         self.algorithm = options.get("cp_algorithm", "ring")
         self.evaluate = predict(model, plan, device=device, topology=topology,
-                                requests=ROUND_ENGINE, **options)
+                                requests=KERNEL_ENGINE if detailed else ROUND_ENGINE, **options)
         # Identical lane shapes share numerical costs, never live CUDA or routing state.
         self.cached = None
-        if not self.cuda and not options.get("moe") and not options.get("kernel_details"):
+        if not detailed and plan.ep == 1 and not self.cuda and not options.get("moe") and not options.get("kernel_details"):
             @lru_cache(maxsize=4096)
             def cached(shapes, pages, paused):
                 group = [Lane(str(i), *shape, 0) for i, shape in enumerate(shapes)]
@@ -155,10 +185,10 @@ class Compute:
                 return {k: bill[k] for k in ("ms", "peak_bytes", "tokens", "ops_ms")}
             self.cached = cached
 
-    def price(self, worker, lanes, pages, paused):
-        parts = [(lanes, pages, paused)]
+    def price(self, worker, parts):
         self.steps[worker] += 1
         if self.cached:
+            lanes, pages, paused = parts[0]
             cost = self.cached(tuple((x.history, x.query, x.decode, x.emit) for x in lanes), pages, paused)
         else:
             cost = self.evaluate(parts, self.steps[worker], self.algorithm)
@@ -184,8 +214,6 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     cfg = PDConfig(**pd) if isinstance(pd, dict) else pd
     if not isinstance(cfg, PDConfig):
         raise ValueError("expected PDConfig or dict")
-    if plan.dp != 1 or plan.ep != 1:
-        raise Incompatible("use instance counts instead of DP/EP inside PD workers")
     if sliding_window is not None:
         if type(sliding_window) is not int or sliding_window < 0:
             raise ValueError("invalid sliding window")
@@ -220,25 +248,43 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     if cfg.concurrency and cfg.concurrency > len(trace):
         raise ValueError("concurrency exceeds request_count")
     p_plan = cfg.prefill_plan
+    if not model.experts and max(p_plan.ep, plan.ep) > 1:
+        raise Incompatible("EP requires a routed model")
     np, nd = cfg.prefill_instances, cfg.decode_instances
     if ((cfg.prefill_card_limit and np*p_plan.cards > cfg.prefill_card_limit) or
             (cfg.decode_card_limit and nd*plan.cards > cfg.decode_card_limit)):
         raise Incompatible("PD instance count exceeds inventory")
     src = DEVICES[cfg.prefill_device] if isinstance(cfg.prefill_device, str) else cfg.prefill_device
     p_opts = dict(options, execution_profile=cfg.prefill_profile)
-    p = Compute(model, p_plan, p_opts, src, cfg.prefill_topology)
-    d = Compute(model, plan, options, device, topology)
+    p_cards, d_cards = np*p_plan.cards, nd*plan.cards
+    hourly = p_cards*cfg.prefill_hourly+d_cards*cfg.decode_hourly
+    if cfg.budget_per_hour is not None and hourly > cfg.budget_per_hour+EPS:
+        raise Incompatible("PD hourly budget exceeded")
+    if cfg.inventory is not None:
+        available = defaultdict(int)
+        for name, n in cfg.inventory.items():
+            available[DEVICES[name]] += n
+        available[src] -= p_cards
+        available[device] -= d_cards
+        if min(available.values()) < 0:
+            raise Incompatible("PD device inventory exceeded")
+    np *= p_plan.dp
+    nd *= plan.dp
+    p = Compute(model, replace(p_plan, dp=1), p_opts, src, cfg.prefill_topology,
+                cfg.layerwise or cfg.dma_share is not None)
+    d = Compute(model, replace(plan, dp=1), options, device, topology, cfg.dma_share is not None)
     block = options.get("block", 1)
     budget = max_num_batched_tokens or model.context
     cap = min(prefill_chunk_size or model.context, budget)
     slots = min(plan.batch, budget)
+    source_slots = cfg.source_slots or max(2, p.plan.batch)
     window = model.window or model.context
 
     @lru_cache(maxsize=1024)
-    def transfer(start, end, final):
-        return reshard_kv(model, p_plan, plan, end, row_start=start, include_state=final,
+    def transfer(start, end, final, pr, dr, layer):
+        return reshard_kv(model, p.plan, d.plan, end, row_start=start, include_state=final, layer=layer,
                           kv_dtype=options.get("kv_dtype", "bf16"), kv_group_size=options.get("kv_group_size"),
-                          device=src, block=block, startup_us=cfg.startup_us, routes=[(0, 0, 1)])
+                          device=src, block=block, startup_us=cfg.startup_us, routes=[(pr, dr, 1)])
 
     # A flow is one request chunk, split across its physical endpoints.
     capacities = {"fabric": cfg.bandwidth_gbs*1e6}
@@ -247,7 +293,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     events, serial = [], count()
     waiting = deque()
     p_live, d_live = [[] for _ in range(np)], [[] for _ in range(nd)]
-    p_busy, d_busy = [False]*np, [False]*nd
+    clocks = {}
+    admissions = 0
+    max_p_batch = 0
     now = 0.
     peak_flows = total_bytes = 0
     network_ms = contested_ms = 0.
@@ -264,22 +312,108 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         return sum(ceil(min(window, j.req.prompt+(0 if prefill else j.req.output-1))/
                         (block*layout.kv_ranks)) for j in jobs)
 
-    def compute(unit, worker, jobs, lanes, live, prefill):
-        reserved = pages(live, unit.plan, prefill)
-        bill = unit.price(worker, lanes, reserved, len(live)-len(lanes))
-        end = now+bill["ms"]
+    def launch(unit, worker, jobs, lanes, prefill):
+        live = (p_live if prefill else d_live)[worker]
+        attr = "pr" if prefill else "dr"
+        parts = []
+        for rank in range(unit.plan.ep):
+            local = [j for j in live if getattr(j, attr) == rank]
+            group = [x for j, x in zip(jobs, lanes) if getattr(j, attr) == rank]
+            parts.append((group, pages(local, unit.plan, prefill), len(local)-len(group)))
+        bill = unit.price(worker, parts)
+        event = dict(kind="prefill" if prefill else "decode", worker=worker,
+                     start_ms=now, isolated_ms=bill["ms"], ids=[j.req.id for j in jobs],
+                     queries=[x.query for x in lanes], ep_tokens=[sum(x.query for x in a) for a, _, _ in parts],
+                     tokens=bill["tokens"], reserved_pages=sum(x[1] for x in parts),
+                     ops_ms=bill["ops_ms"], kernels=bill.get("kernels"), cuda=bill.get("cuda"))
         if cfg.trace:
-            timeline.append(dict(kind="prefill" if prefill else "decode", worker=worker,
-                                 start_ms=now, end_ms=end, ids=[j.req.id for j in jobs],
-                                 tokens=bill["tokens"], reserved_pages=reserved, ops_ms=bill["ops_ms"],
-                                 kernels=bill.get("kernels"), cuda=bill.get("cuda")))
-        return end
+            timeline.append(event)
+        key = ("read" if prefill else "write", worker)
+        clocks[key] = RoundClock(unit, worker, jobs, lanes, bill, event, prefill and cfg.layerwise)
 
-    def launch_p(j):
-        q = min(cap, j.req.prompt-j.history)
-        lane = Lane(j.req.id, j.history, q, False, j.history+q == j.req.prompt, 0)
-        end = compute(p, j.p, [j], [lane], p_live[j.p], True)
-        push(end, "chunk", (j, q))
+    def send(j, lane, layer):
+        nonlocal total_bytes
+        if j.req.output == 1 or not (cfg.pipeline or lane.emit):
+            return
+        lo = max(lane.history if cfg.pipeline else 0, j.req.prompt-window)
+        end = lane.history+lane.query
+        if lo >= end:
+            return
+        info = transfer(lo, end, lane.emit, j.pr, j.dr, layer)
+        if not info["bytes"]:
+            return
+        j.pending += 1
+        j.payload += info["bytes"]
+        total_bytes += info["bytes"]
+        push(now+info["startup_ms"], "network", (j, info, end, layer))
+        if cfg.trace:
+            timeline.append(dict(kind="send", id=j.req.id, p=j.p, d=j.d, pr=j.pr, dr=j.dr,
+                                 layer=layer, start_ms=now, payload_start_ms=now+info["startup_ms"],
+                                 start_token=lo, end_token=end, bytes=info["bytes"]))
+
+    @lru_cache(maxsize=512)
+    def solo(prompt_length):
+        # Isolated service estimates only. Do not advance live graph or routing state.
+        def estimate(unit, lane):
+            count = ceil(min(window, lane.history+lane.query)/(block*unit.plan.kv_ranks))
+            parts = [([lane], count, 0)]+[([], 0, 0)]*(unit.plan.ep-1)
+            cost = unit.evaluate(parts, 1, unit.algorithm)
+            if not cost:
+                raise Incompatible("PD isolated forecast out of memory")
+            return cost["ms"]
+        first = sum(estimate(p, Lane("p", a, min(cap, prompt_length-a), False, a+cap >= prompt_length, 0))
+                    for a in range(0, prompt_length, cap))
+        step = estimate(d, Lane("d", prompt_length, 1, True, True, 0))
+        return first, step
+
+    def route(j):
+        # A P worker admits new prompts at chunk boundaries. D reserves slots at admission.
+        senders, receivers = [], []
+        for i, live in enumerate(p_live):
+            if ("read", i) in clocks:
+                continue
+            for rank in range(p.plan.ep):
+                retained = [x for x in live if x.pr == rank]
+                prompts = [x for x in retained if x.first is None]
+                if (len(prompts) < min(p.plan.batch, budget)
+                        and len(retained) < source_slots):
+                    senders.append((i, rank, prompts, len(retained)))
+        if not senders:
+            return None
+        if j.req.output == 1:
+            receivers.append((-1, 0, []))
+        else:
+            for k, live in enumerate(d_live):
+                for rank in range(d.plan.ep):
+                    reserved = [x for x in live if x.dr == rank]
+                    if len(reserved) < slots:
+                        receivers.append((k, rank, reserved))
+        if not receivers:
+            return None
+
+        def score(pair):
+            (i, pr, prompts, held), (k, dr, reserved) = pair
+            base = (len(prompts), held, len(p_live[i]), len(reserved),
+                    len(d_live[k]) if k >= 0 else 0, ("write", k) in clocks, i, pr, k, dr)
+            if cfg.route_policy == "round_robin":
+                return ((i*p.plan.ep+pr-admissions) % (np*p.plan.ep),
+                        (k*d.plan.ep+dr-admissions) % (nd*d.plan.ep), *base)
+            if cfg.route_policy == "least_loaded" or k < 0:
+                return base
+            first, step = solo(j.req.prompt)
+            queued_p = sum(solo(x.req.prompt)[0]*(1-x.history/x.req.prompt) for x in p_live[i]
+                           if x.first is None)
+            queued_d = sum(solo(x.req.prompt)[1]*max(0, (x.req.predicted_output or x.req.output)-
+                           max(1, x.generated)) for x in d_live[k])
+            info = transfer(0, j.req.prompt, True, pr, dr, None)
+            ahead = sum(f[1] for f in active if f[0].p == i or f[0].d == k)
+            rate = min(cfg.bandwidth_gbs, cfg.send_gbs or inf, cfg.receive_gbs or inf)
+            move = (info["bytes"]+ahead)/(rate*1e6)+info["startup_ms"]
+            tail = step*((j.req.predicted_output or j.req.output)-1)
+            return (max(first+queued_p+move, queued_d)+tail, queued_d, *base)
+
+        (i, pr, _, _), (k, dr, _) = min(product(senders, receivers), key=score)
+        return i, pr, k, dr
 
     def release(j):
         if j.first is not None and not j.pending:
@@ -288,7 +422,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 
     def finish(j):
         r = j.req
-        reports.append(dict(id=r.id, arrival_ms=j.arrival, p=j.p, d=j.d, queue_ms=j.start-j.arrival,
+        reports.append(dict(id=r.id, arrival_ms=j.arrival, p=j.p, d=j.d, pr=j.pr, dr=j.dr, queue_ms=j.start-j.arrival,
                             ttft_ms=j.first-j.arrival, first_ms=j.first, kv_ready_ms=j.ready,
                             transfer_tail_ms=j.ready-j.first, payload_bytes=j.payload,
                             overlap_ms=j.overlap, decode_wait_ms=j.decode_wait,
@@ -302,7 +436,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             if req:
                 push(now, "arrival", Job(req, now))
 
-    def start_flow(j, info, end_token):
+    def start_flow(j, info, end_token, layer):
         demand = {"fabric": 1.}
         for key, rate in ((("tx", j.p), cfg.send_gbs), (("rx", j.d), cfg.receive_gbs)):
             if rate:
@@ -310,10 +444,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 demand[key] = 1.
         for route in info["flows"]:
             for key, dev in ((("read", j.p, route["src"]), src),
-                             (("write", j.d, route["dst"]), device)):
+                             (("write", j.d, route["dst"]-info["target_offset"]), device)):
                 capacities[key] = dev.bandwidth*1e6
                 demand[key] = demand.get(key, 0.)+route["bytes"]/info["bytes"]
-        active.append([j, info["bytes"], demand, end_token])
+        active.append([j, info["bytes"], demand, end_token, layer])
 
     while len(reports) < len(trace):
         # Settle simultaneous completions before assigning newly released slots.
@@ -323,43 +457,27 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 waiting.append(data)
             elif kind == "network":
                 start_flow(*data)
-            elif kind == "chunk":
-                j, q = data
-                start = j.history
-                j.history += q
-                final = j.history == j.req.prompt
-                if final:
-                    p_busy[j.p] = False
-                    j.first = j.last = now
-                    j.generated = 1
-                if j.req.output == 1:
-                    if final:
+        for key, clock in list(clocks.items()):
+            while clock.layers and clock.progress+EPS >= clock.layers[-1][1]:
+                layer, _ = clock.layers.pop()
+                for j, lane in zip(clock.jobs, clock.lanes):
+                    send(j, lane, layer)
+            if clock.progress+EPS < clock.duration:
+                continue
+            del clocks[key]
+            clock.event.update(end_ms=now, hbm_stall_ms=clock.delay)
+            for j, lane in zip(clock.jobs, clock.lanes):
+                if clock.unit is p:
+                    if not cfg.layerwise:
+                        send(j, lane, None)
+                    j.history += lane.query
+                    if lane.emit:
+                        j.first = j.last = now
+                        j.generated = 1
                         release(j)
-                        finish(j)
-                    else:
-                        launch_p(j)
-                    continue
-                if cfg.pipeline or final:
-                    lo = max(start if cfg.pipeline else 0, j.req.prompt-window)
-                    if lo < j.history:
-                        info = transfer(lo, j.history, final)
-                        if info["bytes"]:
-                            j.pending += 1
-                            j.payload += info["bytes"]
-                            total_bytes += info["bytes"]
-                            push(now+info["startup_ms"], "network", (j, info, j.history))
-                            if cfg.trace:
-                                timeline.append(dict(kind="send", id=j.req.id, p=j.p, d=j.d,
-                                                     start_ms=now, payload_start_ms=now+info["startup_ms"],
-                                                     start_token=lo, end_token=j.history, bytes=info["bytes"]))
-                if final:
-                    release(j)
+                        if j.req.output == 1:
+                            finish(j)
                 else:
-                    launch_p(j)
-            else:
-                worker, batch = data
-                d_busy[worker] = False
-                for j in batch:
                     gap = now-j.last
                     if j.generated == 1:
                         j.first_gap = gap
@@ -368,45 +486,56 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                     j.last = now
                     if j.generated == j.req.output:
                         finish(j)
-
+        if events and events[0][0] <= now+EPS:
+            continue
         while waiting:
-            i = min((x for x in range(np) if not p_busy[x] and len(p_live[x]) < cfg.source_slots),
-                    key=lambda x: len(p_live[x]), default=None)
-            if i is None:
+            choice = route(waiting[0])
+            if choice is None:
                 break
-            k = -1
-            if waiting[0].req.output > 1:
-                k = min(range(nd), key=lambda x: (len(d_live[x]), d_busy[x]))
-                if len(d_live[k]) >= slots:
-                    break
             j = waiting.popleft()
-            j.p, j.d, j.start = i, k, now
-            p_live[i].append(j)
-            p_busy[i] = True
-            if k >= 0:
-                d_live[k].append(j)
-            launch_p(j)
+            j.p, j.pr, j.d, j.dr = choice
+            j.start = now
+            admissions += 1
+            p_live[j.p].append(j)
+            if j.d >= 0:
+                d_live[j.d].append(j)
 
-        for k in range(nd):
-            if d_busy[k]:
+        for i, live in enumerate(p_live):
+            if ("read", i) in clocks:
                 continue
-            batch = [j for j in d_live[k] if j.ready is not None]
+            batch, lanes = [], []
+            for rank in range(p.plan.ep):
+                prompts = [j for j in live if j.pr == rank and j.first is None]
+                remaining = budget
+                for n, j in enumerate(prompts):
+                    q = min(cap, j.req.prompt-j.history, remaining//(len(prompts)-n))
+                    remaining -= q
+                    batch.append(j)
+                    lanes.append(Lane(j.req.id, j.history, q, False, j.history+q == j.req.prompt, 0))
+            if batch:
+                max_p_batch = max(max_p_batch, len(batch))
+                launch(p, i, batch, lanes, True)
+        for k, live in enumerate(d_live):
+            if ("write", k) in clocks:
+                continue
+            batch = [j for j in live if j.ready is not None]
             if batch:
                 for job in batch:
                     if job.generated == 1:
                         job.decode_wait = now-job.ready
                 lanes = [Lane(j.req.id, j.req.prompt+j.generated-1, 1, True, True, 0) for j in batch]
-                end = compute(d, k, batch, lanes, d_live[k], False)
-                d_busy[k] = True
-                push(end, "decode", (k, batch))
+                launch(d, k, batch, lanes, False)
 
         if len(reports) == len(trace):
             break
-        rates = fair_rates([x[2] for x in active], capacities)
+        rates, samples = arbitrate(clocks, active, capacities, cfg.dma_share, fair_rates, cfg.trace)
         spans = [x[1]/rate for x, rate in zip(active, rates)]
-        dt = min(min(spans, default=inf), events[0][0]-now if events else inf)
-        if not isfinite(dt):
+        boundary = min(((c.limit-c.progress)/c.speed for c in clocks.values()), default=inf)
+        dt = min(boundary, min(spans, default=inf), events[0][0]-now if events else inf)
+        if not isfinite(dt) or dt < -EPS:
             raise RuntimeError("PD simulation stalled")
+        for clock in clocks.values():
+            clock.advance(dt)
         if active:
             peak_flows = max(peak_flows, len(active))
             network_ms += dt
@@ -417,7 +546,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             if cfg.trace:
                 timeline.append(dict(kind="network", start_ms=now, end_ms=now+dt,
                                      ids=[x[0].req.id for x in active], end_tokens=[x[3] for x in active],
-                                     rates_gbs=[v/1e6 for v in rates]))
+                                     layers=[x[4] for x in active], hbm=samples, rates_gbs=[v/1e6 for v in rates]))
         now += dt
         for i in reversed(range(len(active))):
             if spans[i] <= dt+EPS:
@@ -436,7 +565,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                    network_ms=network_ms, concurrent_ms=contested_ms, peak_flows=peak_flows,
                    fabric_utilization=total_bytes/(elapsed*capacities["fabric"]),
                    overlap_request_ms=sum(r["overlap_ms"] for r in reports),
-                   prefill_cards=np*p_plan.cards, decode_cards=nd*plan.cards,
+                   prefill_cards=p_cards, decode_cards=d_cards, hourly_cost=hourly,
+                   run_cost=hourly*elapsed/3.6e6, max_prefill_batch=max_p_batch,
+                   prefill_stalls_ms=dict(p.stalls), decode_stalls_ms=dict(d.stalls),
+                   hbm_stall_ms=sum(p.stalls.values())+sum(d.stalls.values()),
                    decode_device=asdict(device))
 
     def deadline(key, target):
@@ -447,7 +579,13 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     tt = deadline("ttft_ms", target_ttft_ms)
     tp = deadline("max_gap_ms", target_tpot_ms)
     joint = sorted(set(tt["missed_ids"]+tp["missed_ids"]))
-    return PDResult(plan, cfg, np*p_plan.cards+nd*plan.cards, elapsed,
+    missed = set(joint)
+    good = sum(r.output for r in trace if r.id not in missed)
+    metrics["goodput_tps"] = good*1000/elapsed
+    metrics["good_tokens"] = good
+    metrics["source_slots"] = source_slots
+    metrics["cost_per_million_good_tokens"] = hourly*elapsed/3.6/good if good else None
+    return PDResult(plan, cfg, p_cards+d_cards, elapsed,
                     sum(r.prompt for r in trace)*1000/elapsed, sum(r.output for r in trace)*1000/elapsed,
                     len(trace)*1000/elapsed, metrics["ttft_ms"]["mean"],
                     metrics["tpot_ms"]["mean"] if metrics["tpot_ms"] else None,
@@ -457,7 +595,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 
 def search_pd(model, cards, pd, batches, pd_concurrencies, kwargs, objective,
               max_ttft_ms, max_tpot_ms, tp_sizes, pp_sizes, cp_sizes, pcp_sizes,
-              dcp_sizes, chunk_sizes, kv_split_sizes, dsa_fusion_sizes, dsa_fusion_modes, **other):
+              dcp_sizes, chunk_sizes, kv_split_sizes, dsa_fusion_sizes, dsa_fusion_modes,
+              dp_sizes, ep_sizes, pd_prefill_plans, pd_routings, **other):
     from .planner import predict
     cfg = PDConfig(**pd) if isinstance(pd, dict) else pd
     if not isinstance(cfg, PDConfig):
@@ -473,7 +612,7 @@ def search_pd(model, cards, pd, batches, pd_concurrencies, kwargs, objective,
             positive(limit=limit)
             args[name] = min(args.get(name) or inf, limit)
     axes = []
-    for values in (tp_sizes, pp_sizes, cp_sizes, pcp_sizes, dcp_sizes, batches):
+    for values in (tp_sizes, pp_sizes, dp_sizes, ep_sizes, cp_sizes, pcp_sizes, dcp_sizes, batches):
         if values is None:
             values = [1]
         if not values:
@@ -492,23 +631,37 @@ def search_pd(model, cards, pd, batches, pd_concurrencies, kwargs, objective,
             if not values or args.get(key) is not None:
                 raise ValueError("provide fixed or nonempty sweep for "+key)
             varying[key] = list(dict.fromkeys(values))
+    if pd_prefill_plans is not None and not pd_prefill_plans:
+        raise ValueError("empty prefill plans")
+    if pd_routings is not None and not pd_routings:
+        raise ValueError("empty routing candidates")
+    plans = [Plan(**v) if isinstance(v, dict) else v for v in (pd_prefill_plans or [cfg.prefill_plan])]
+    if not all(isinstance(v, Plan) for v in plans):
+        raise ValueError("expected prefill Plans")
+    axes.append(list(dict.fromkeys(plans)))
+    axes.append(list(dict.fromkeys(pd_routings or [cfg.route_policy])))
     rows = []
-    for tp, pp, cp, pcp, dcp, batch, concurrency in product(*axes):
-        target = Plan(tp=tp, pp=pp, cp=cp, pcp=pcp, dcp=dcp, batch=batch)
-        for np in range(1, cards//cfg.prefill_plan.cards+1):
-            nd, rem = divmod(cards-np*cfg.prefill_plan.cards, target.cards)
-            if rem or nd < 1:
+    for tp, pp, dp, ep, cp, pcp, dcp, batch, concurrency, source, policy in product(*axes):
+        target = Plan(tp, pp, dp, ep, batch, cp, pcp, dcp)
+        for np in range(1, cards//source.cards+1):
+            nd, rem = divmod(cards-np*source.cards, target.cards)
+            if nd < 1 or (rem and not cfg.allow_unused):
                 continue
-            config = replace(cfg, prefill_instances=np, decode_instances=nd, concurrency=concurrency)
-            for combo in product(*varying.values()):
+            for workers, combo in product(range(1 if cfg.allow_unused else nd, nd+1),
+                                          product(*varying.values())):
+                config = replace(cfg, prefill_plan=source, route_policy=policy,
+                                 prefill_instances=np, decode_instances=workers, concurrency=concurrency)
                 try:
                     opts = dict(args, **dict(zip(varying, combo)))
                     r = predict(model, target, pd=config, **opts)
                 except Incompatible:
                     continue
-                if r.joint_slo["met"]:
+                if r.joint_slo["met"] or (objective == "goodput" and r.metrics["goodput_tps"] > 0):
                     r.metrics["search_options"] = dict(zip(varying, combo))
                     rows.append(r)
+    if objective == "goodput":
+        return sorted(rows, key=lambda r: (-r.metrics["goodput_tps"], r.metrics["hourly_cost"],
+                                            r.cards, r.ttft_ms))
     if objective == "latency":
         return sorted(rows, key=lambda r: (r.metrics["latency_ms"]["mean"], -r.output_tps))
     return sorted(rows, key=lambda r: (-r.output_tps, r.ttft_ms))

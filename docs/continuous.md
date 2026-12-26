@@ -1,5 +1,7 @@
 # Continuous Batching 与抢占
 
+Prefill 独立成池时，支持[按 EP 位置动态补位和跨池路由](pd-resources.md)。
+
 P、D 使用独立设备池时，参阅[跨池异步传输与 Decode 持续补位](pd.md)。
 
 设置 [动态分块目标](dynamic.md) 后，Planner 优先保证驻留 Decode 的输出间隔。本页的固定分块例子不设置该参数。

@@ -14,7 +14,7 @@ from .hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
 from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from .continuous import simulate
 from .reshard import reshard_kv
-from .pd import ROUND_ENGINE, run_pd, search_pd
+from .pd import ROUND_ENGINE, KERNEL_ENGINE, run_pd, search_pd
 from .context_kv import sharded_ops
 from .context_layout import ALGORITHMS, hidden_ms
 from .context import context_ops, split_dense, validate_context
@@ -1058,7 +1058,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         def evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm):
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
-            program = Program() if cuda else None
+            program = Program() if cuda or requests is KERNEL_ENGINE else None
             if lanes:
                 times, work, selected = phase(t, False, segment, lanes, sources, step,
                                               stages if not stages else None, rank, program, algorithm)
@@ -1134,7 +1134,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                       hot_fraction=fraction, hot_offset=offset, stages=stages))
             return result
 
-        if requests is ROUND_ENGINE:
+        if requests is ROUND_ENGINE or requests is KERNEL_ENGINE:
             return fixed_round
 
         def transfer(job, dst, queue, replica=None):
@@ -1299,15 +1299,16 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            inflight_limits=None, contention_modes=None, cuda_graph_modes=None, copy_stream_counts=None,
            dma_engine_counts=None, arbitrations=None, priorities=None,
            tp_sizes=None, pp_sizes=None, rank_orders=None, cp_algorithms=None, ring_overlaps=None, cp_sizes=None, pcp_sizes=None, dcp_sizes=None,
-           graph_pools=None, sm_preemption_modes=None, preempt_sm_counts=None, pd=None, pd_concurrencies=None, **kwargs):
-    """Use exactly cards devices. Reject any individual deadline miss for enabled targets."""
+           graph_pools=None, sm_preemption_modes=None, preempt_sm_counts=None, pd=None, pd_concurrencies=None,
+           pd_prefill_plans=None, pd_routings=None, **kwargs):
+    """Use exactly cards by default. PD may allow spare cards and optimize SLO goodput."""
     dimensions(cards=cards)
-    if objective not in ("throughput", "latency"):
-        raise ValueError("objective must be throughput or latency")
+    if objective not in ("throughput", "latency") and not (pd is not None and objective == "goodput"):
+        raise ValueError("use throughput, latency or PD goodput")
     if pd is not None:
         return search_pd(**locals())
-    if pd_concurrencies is not None:
-        raise ValueError("pd_concurrencies requires pd")
+    if any(x is not None for x in (pd_concurrencies, pd_prefill_plans, pd_routings)):
+        raise ValueError("PD search axes require pd")
     batches = sorted(set(batches))
     for b in batches:
         dimensions(batch=b)

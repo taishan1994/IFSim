@@ -1,5 +1,7 @@
 # 异构 PD 分离与吞吐搜索
 
+从单请求分块扩展到 P 端多请求、DP 和 EP 时，参阅[逐层传输、内核 HBM 争用及固定预算下的有效吞吐](pd-resources.md)。
+
 在 4 张卡、16 个请求的 Qwen3.8-27B 算例中，要求每个请求 TTFT ≤ 2 s，每次输出间隔 ≤ 30 ms。**本次枚举中满足约束且输出吞吐最高的方案是 1 张 B200 做 Prefill、3 张 H200 做 Decode，每个 D 实例最多驻留 4 个请求，闭环并发 8。** 输入吞吐 27,950.65 token/s，输出吞吐 436.73 token/s。
 
 2P + 2D 可以达到 521.51 token/s，但有一次输出间隔达到 30.72 ms。只看平均 TPOT 会选中这个违约方案。下文用相同理论模型解释每个请求如何从 P 移交给 D，以及这两个约束怎样改变搜索结果。
@@ -100,7 +102,7 @@ $$
 
 ## 3. 在双约束下搜索 P/D 配比
 
-固定总卡数 N，每个 P 实例占用 cₚ 张卡，每个 D 实例占用 cᴅ 张卡。枚举两端正整数实例数量和候选并发，卡数需恰好用完。各型号库存可用 `prefill_card_limit` 和 `decode_card_limit` 分别设上限。
+固定总卡数 N，每个 P 实例占用 cₚ 张卡，每个 D 实例占用 cᴅ 张卡。枚举两端正整数实例数量和候选并发，默认恰好使用全部卡。配置 `allow_unused=true` 时可让部分卡闲置。各型号库存可用 `prefill_card_limit` 和 `decode_card_limit` 分别设上限。
 
 $$
 n_P c_P+n_D c_D=N,\qquad n_P,n_D\ge 1
@@ -163,7 +165,7 @@ print(r.joint_slo, r.metrics["max_gap_ms"])
 ## 5. 参数和适用边界
 
 - `predict` 和 `analyze` 使用配置中的 `prefill_instances`、`decode_instances`。在 `search` 中由总卡数推导配比。P 布局固定在 `prefill_plan`，D 使用常规 Plan 和设备参数。可枚举 D 的 TP、PP、CP、PCP、DCP，分块大小、Split-KV 及 DSA 融合选项。
-- 每实例内部 DP=EP=1。P 每次处理一条提示，分块不会混入其他请求。D 的 batch 是单实例驻留上限，受 `max_num_batched_tokens` 限制。外层并发用 `concurrency` 或 `pd_concurrencies`。没有并发限制时，合成请求同时到达。
+- 本页示例使用 DP=EP=1，P 每次处理一条提示。多 DP、EP 和 P 端动态合批见[进阶模型](pd-resources.md)。D 的 batch 是每个副本每个 EP 位置的驻留上限，受 `max_num_batched_tokens` 限制。外层并发用 `concurrency` 或 `pd_concurrencies`。没有并发限制时，合成请求同时到达。
 - 两池模型和精度相同，设备、池内拓扑和执行配置可不同。`prefill_topology` 和 `prefill_profile` 作用于 P，常规 `topology` 与 `execution_profile` 作用于 D。硬件感知模式下，缺少内置执行配置的设备需提供对应参数。
-- 传输按流式读、发、写的带宽瓶颈计价，计算与 DMA 可并行。只在传输流之间共享 HBM 和网络带宽。尚未扣除同时执行的计算内核所占 HBM，也未模拟链路重传、有限 DMA 队列、页表重建耗时、跨精度转换或预测式抢占。分块完成后才开始发送该块，没有按层提前发送。
+- 传输按流式读、发、写的带宽瓶颈计价，计算与 DMA 可并行。本页使用默认分块发送，只有传输流之间共享 HBM。可以[开启逐层发送与计算争用](pd-resources.md)。尚未模拟链路重传、有限 DMA 队列、页表重建耗时、跨精度转换或预测式抢占。
 - 该路径与[已有前缀同步导入](kv-reshard.md)分别使用。固定时长的稳态上限仍可用[简化分离公式](scenarios.md)估算。本文数值均为纯理论场景推演，未使用 GPU 实测数据。

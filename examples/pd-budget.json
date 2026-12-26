@@ -1,0 +1,16 @@
+{
+  "prefill_device": "b200",
+  "prefill_plan": {"batch": 2},
+  "inventory": {"b200": 2, "h200": 3},
+  "prefill_hourly": 4,
+  "decode_hourly": 2.5,
+  "budget_per_hour": 11.5,
+  "allow_unused": true,
+  "request_count": 8,
+  "layerwise": true,
+  "dma_share": 0.5,
+  "bandwidth_gbs": 50,
+  "send_gbs": 40,
+  "receive_gbs": 40,
+  "startup_us": 2
+}

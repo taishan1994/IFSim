@@ -127,12 +127,12 @@ class PDTests(unittest.TestCase):
 
     def test_invalid(self):
         for kwargs in [dict(bandwidth_gbs=0), dict(source_slots=0), dict(prefill_device="bad"),
-                       dict(prefill_plan=Plan(batch=2)), dict(startup_us=-1)]:
+                       dict(layerwise=True, pipeline=False), dict(startup_us=-1)]:
             with self.assertRaises(ValueError):
                 PDConfig(**kwargs)
         with self.assertRaises(ValueError):
             predict(M, pd=replace(BASE, concurrency=1), requests=[Request("x", 1, 1)])
         with self.assertRaises(Incompatible):
-            predict(M, Plan(dp=2), pd=BASE)
+            predict(M, Plan(ep=2), pd=BASE)
         with self.assertRaises(ValueError):
             predict(M, pd=BASE, cached_tokens=8)

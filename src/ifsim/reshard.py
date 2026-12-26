@@ -42,7 +42,7 @@ def _stage(layer, plan, depth):
 
 def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topology=None,
                kv_dtype="bf16", kv_group_size=None, block=1, page_bytes=0,
-               startup_us=0., routes=None, row_start=0, include_state=True):
+               startup_us=0., routes=None, row_start=0, include_state=True, layer=None):
     """One synchronous import. Routes are (source group, target group, requests)."""
     from .planner import validate
 
@@ -67,9 +67,11 @@ def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topolog
     start = max(row_start, tokens-model.window) if model.window else row_start
     intersections = position_counts(start, tokens, source.kv_ranks, target.kv_ranks)
     depth = model.layers
+    if layer is not None and (type(layer) is not int or not 0 <= layer < depth):
+        raise ValueError("invalid KV layer")
     stages = Counter((_stage(i, source, depth), _stage(i, target, depth),
                       bool(model.layer_types and model.layer_types[i] == "linear_attention"))
-                     for i in range(depth))
+                     for i in (range(depth) if layer is None else [layer]))
     state = (4*model.value_heads*model.key_dim*model.value_dim+
              2*model.conv_kernel*(2*model.key_heads*model.key_dim+model.value_heads*model.value_dim))
     src_groups, dst_groups = source.dp*source.ep, target.dp*target.ep
