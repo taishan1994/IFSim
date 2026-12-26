@@ -517,6 +517,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../kv-reshard/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    异构 KV 重分片与分布式 DSA
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2344,6 +2367,7 @@
 
 
 <h1 id="dp-kv">跨 DP 调度、KV 迁移与异步复制<a class="headerlink" href="#dp-kv" title="Permanent link">&para;</a></h1>
+<p>从不同并行布局的外部源池同步导入前缀，见<a href="../kv-reshard/">异构 KV 重分片</a>。</p>
 <p>结合 CP、PCP 或 DCP 部署时，参阅<a href="../sharded-kv/">分片迁移、嵌套 Split-KV 和 MLA 计算实例</a>。</p>
 <p><strong>迁移有两个不同的时间问题。被移动的请求必须等状态完整到达，其他请求可以在复制期间继续运行。</strong> 因此，即使复制时间全部和计算重叠，某个请求的下一次输出仍可能变慢。IFSim 用同一条事件时间线计算 TTFT、逐次输出间隔、TPOT 和整批吞吐。</p>
 <h2 id="1-b200-qwen38-27b">1. 两张 B200 上的 Qwen3.8-27B<a class="headerlink" href="#1-b200-qwen38-27b" title="Permanent link">&para;</a></h2>
