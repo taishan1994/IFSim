@@ -42,6 +42,9 @@ class JointStore(PrefixStore):
             self.weights[rank] = weights
         self.suffix = lru_cache(maxsize=2048)(self._suffix)
         self.future = Counter()
+        self.online = "online" in (cfg.policy, cfg.prefetch_policy)
+        self.history = {}
+        self.observed = 0
         self.warming = {}
         if cfg.policy == "future" or cfg.prefetch_policy == "future":
             for r in trace:
@@ -51,19 +54,31 @@ class JointStore(PrefixStore):
         return self.paths[r.id][: (r.prompt - 1) // self.width]
 
     def benefit(self, entry):
+        if self.online:
+            return self.probability(entry.node) * self.cfg.history_horizon * entry.cost
         # Offline upper bound: avoid one block of recompute per remaining reference.
         return self.future[entry.node] * entry.cost
 
+    def probability(self, node):
+        score, last = self.history.get(node, (0.0, 0))
+        return score * (1 - self.cfg.history_alpha) ** (self.observed - last)
+
     def victim(self, entries):
-        if self.cfg.policy == "future":
+        if self.cfg.policy in ("future", "online"):
             return min(entries, key=lambda e: (self.benefit(e), e.stamp))
         return super().victim(entries)
 
-    def prefetch_turn(self, job, now):
+    def prefetch_turn(self, job, now, parent=None):
         """Spend known tool slack warming one site's contiguous prefix before admission."""
         if not self.limit[0]:
             return
-        path = self.usable(job.req)
+        if self.online:
+            # Only the observed parent prefix and declared post-tool think time are known.
+            path = self.usable(parent)
+            window = job.req.think_ms
+        else:
+            path = self.usable(job.req)
+            window = job.arrival - now
 
         def matches(site):
             blocks = self.sites[site]
@@ -81,7 +96,7 @@ class JointStore(PrefixStore):
             prior = unfinished(self.pending.get(e, ()))
             delay = self.fabric.estimate(self.fabric.forecast(now), 0.0, prior, stages, self.size)
             # Hide at most the remaining tool interval. Do not warm a net loss.
-            gain = self.benefit(e) - max(0.0, delay - (job.arrival - now))
+            gain = self.benefit(e) - max(0.0, delay - window)
             if gain <= 0:
                 break
             hot = [v for v in blocks.values() if not v.tier]
@@ -98,12 +113,12 @@ class JointStore(PrefixStore):
                 delay = self.fabric.estimate(
                     self.fabric.forecast(now), delay, (), self.stages(site, 0, e.tier), self.size
                 )
-                gain = self.benefit(e) - max(0.0, delay - (job.arrival - now))
+                gain = self.benefit(e) - max(0.0, delay - window)
                 if self.benefit(victim) >= gain:
                     break
             tier = e.tier
             ready = self.fabric.submit(
-                job, "prefetch", node, self.size, stages, prior, now, job.arrival - delay
+                job, "prefetch", node, self.size, stages, prior, now, now + window - delay
             )
             e.tier = 0
             e.pins += 1
@@ -123,7 +138,7 @@ class JointStore(PrefixStore):
                     self.stages(site, 0, tier),
                     ready,
                     now,
-                    job.arrival - delay,
+                    now + window - delay,
                 )
                 victim.tier = tier
                 victim.pins += 1
@@ -208,6 +223,10 @@ class JointStore(PrefixStore):
         return hits, now + wait
 
     def admit(self, job, now):
+        if self.online:
+            self.observed += 1
+            for node in self.usable(job.req):
+                self.history[node] = (self.probability(node) + self.cfg.history_alpha, self.observed)
         if self.future:
             self.future.subtract(self.usable(job.req))
         site = (job.p, job.pr)
@@ -217,7 +236,7 @@ class JointStore(PrefixStore):
         job.cache_ready = now
         chosen = (
             self.suffix(job.req.prompt, job.hit, len(self.paths[job.req.id]) * self.width)
-            if (self.cfg.prefetch_policy in ("slack", "future") or self.cfg.read_policy != "reuse")
+            if (self.cfg.prefetch_policy in ("slack", "future", "online") or self.cfg.read_policy != "reuse")
             else None
         )
         if chosen == inf:
@@ -375,7 +394,11 @@ class JointStore(PrefixStore):
                 self.stats["promotions"] += 1
             else:
                 before = set(blocks.values()) if len(blocks) >= sum(self.limit) else set()
-                incoming = Entry(node, 0, self.clock + 1, cost_ms) if self.cfg.policy == "future" else None
+                incoming = (
+                    Entry(node, 0, self.clock + 1, cost_ms)
+                    if self.cfg.policy in ("future", "online")
+                    else None
+                )
                 if self.reserve(site, node, now, incoming) is None:
                     self.stats["rejected_blocks"] += stop - i
                     break
@@ -407,6 +430,8 @@ class JointStore(PrefixStore):
     def report(self):
         self.stats.update(self.fabric.stats)
         result = super().report()
+        if self.online:
+            result.update(history_requests=self.observed, history_blocks=len(self.history))
         result.update(
             {
                 k: self.stats[k]

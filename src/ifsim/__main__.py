@@ -134,6 +134,12 @@ def main():
     parser.add_argument("--exact-decode", action="store_true")
     parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
     parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
+    parser.add_argument("--agent", help="seeded AgentConfig JSON file")
+    parser.add_argument("--task-tail-bound", choices=["estimate", "upper95"])
+    parser.add_argument("--task-concurrencies", type=int, nargs="+")
+    parser.add_argument("--max-task-p95-ms", type=float)
+    parser.add_argument("--max-task-p99-ms", type=float)
+    parser.add_argument("--min-task-success", type=float)
     parser.add_argument("--prefix-cache", help="prefix cache configuration JSON object")
     parser.add_argument("--cache-configs", help="JSON array of prefix cache search candidates")
     parser.add_argument("--min-cache-hit-rate", type=float)
@@ -176,7 +182,7 @@ def main():
     parser.add_argument("--batches", type=int, nargs="+")
     parser.add_argument("--max-ttft-ms", type=float)
     parser.add_argument("--max-tpot-ms", type=float)
-    parser.add_argument("--objective", choices=["throughput", "latency", "goodput", "task_goodput", "task_latency", "task_cost"])
+    parser.add_argument("--objective", choices=["throughput", "latency", "goodput", "task_goodput", "task_latency", "task_cost", "task_concurrency"])
     parser.add_argument("--max-task-ms", type=float)
     parser.add_argument("--max-cost-per-task", type=float)
     parser.add_argument("--min-task-goodput", type=float)
@@ -251,7 +257,13 @@ def main():
             with open(path, encoding="utf-8-sig") as f:
                 return Plan(**json.load(f))
 
-        for key in ("max_task_ms","max_cost_per_task","min_task_goodput"):
+        if a.agent:
+            with open(a.agent, encoding="utf-8-sig") as f:
+                options["agent"] = json.load(f)
+            if not isinstance(options["agent"],dict):
+                parser.error("--agent expects an object")
+        for key in ("max_task_ms","max_cost_per_task","min_task_goodput","max_task_p95_ms",
+                    "max_task_p99_ms","min_task_success","task_concurrencies","task_tail_bound"):
             if getattr(a,key) is not None:
                 if a.command != "search" or not (a.prefix_cache or a.cache_configs):
                     parser.error("task constraints require cache search")

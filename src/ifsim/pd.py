@@ -220,7 +220,7 @@ class Compute:
 
 def run_pd(model, plan, pd, device, topology, prompt, output, requests,
            target_ttft_ms, target_tpot_ms, prefill_chunk_size, max_num_batched_tokens,
-           sliding_window, prefix_cache=None, **options):
+           sliding_window, prefix_cache=None, agent=None, agent_slots=None, tool_info=None, **options):
     cache = PrefixCacheConfig(**prefix_cache) if isinstance(prefix_cache, dict) else prefix_cache
     if cache is not None and not isinstance(cache, PrefixCacheConfig):
         raise ValueError("expected PrefixCacheConfig")
@@ -266,7 +266,12 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     joint_cache = bool(cache and cache.topology)
     if any(r.needs_graph for r in trace) and not joint_cache:
         raise ValueError("turn chains and generated cache blocks require a cache topology")
+    if agent_slots and not joint_cache:
+        raise ValueError("agent requires topology")
     graph = AgentGraph(trace)
+    graph.tool_info = tool_info or {}
+    pending_nodes = {nodes[0].id:len(nodes) for nodes in graph.members.values()}
+    owners = {r.id:nodes[0].id for nodes in graph.members.values() for r in nodes}
     trace, roots = graph.trace, graph.roots
     if any(r.prompt+r.output > model.context for r in trace):
         raise Incompatible("PD request exceeds model context")
@@ -347,7 +352,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         heappush(events, (at, next(serial), kind, data))
 
     clients = iter(roots)
-    for _ in range(cfg.concurrency or len(roots)):
+    for _ in range(agent_slots or cfg.concurrency or len(roots)):
         req = next(clients)
         push(req.arrival_ms, "arrival", Job(req, req.arrival_ms))
 
@@ -497,10 +502,16 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             for k in graph.edges[r.id]:
                 if graph.nodes[k].tool_delays:
                     push(now+graph.delays[r.id,k], "tool_return", (r.id,k,now))
+                for name, attempts in graph.tool_info.get(k, {}).get("attempts", {}).items():
+                    for index, attempt in enumerate(attempts):
+                        timeline.append(dict(kind="tool_attempt", id=k, parent_id=r.id, tool=name,
+                                             attempt=index+1, status=attempt["status"], cost=attempt["cost"],
+                                             start_ms=now+attempt["start_ms"], end_ms=now+attempt["end_ms"]))
         for child, arrival in graph.complete(r.id, now):
             successor = Job(child, arrival)
-            if fabric and arrival > now and cache.prefetch_policy == "future":
-                store.prefetch_turn(successor, now)
+            if fabric and ((arrival > now and cache.prefetch_policy == "future") or
+                           (child.think_ms > 0 and cache.prefetch_policy == "online")):
+                store.prefetch_turn(successor, now, r)
             push(arrival, "arrival", successor)
         reports.append(dict(id=r.id, arrival_ms=j.arrival, p=j.p, d=j.d, pr=j.pr, dr=j.dr, queue_ms=j.start-j.arrival,
                             **(dict(cache_hit_tokens=j.hit, computed_prompt=r.prompt-j.hit,
@@ -516,7 +527,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                             tpot_ms=(now-j.first)/(r.output-1) if r.output > 1 else None))
         if j.d >= 0 and not (fabric and j in store.returning):
             d_live[j.d].remove(j)
-        if cfg.concurrency:
+        pending_nodes[owners[r.id]] -= 1
+        if cfg.concurrency or (agent_slots and not pending_nodes[owners[r.id]]):
             req = next(clients, None)
             if req:
                 push(now, "arrival", Job(req, now))
@@ -593,7 +605,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                         finish(j)
         if events and events[0][0] <= now+EPS:
             continue
-        if fabric and cache.prefetch_policy in ("slack", "future") and len(waiting) > 1:
+        if fabric and cache.prefetch_policy in ("slack", "future","online") and len(waiting) > 1:
             waiting = deque(sorted(waiting, key=lambda x: x.arrival+min(
                 x.req.ttft_budget_ms or inf, target_ttft_ms or inf)-store.suffix(x.req.prompt, 0, len(store.paths[x.req.id]) * store.width)))
         while waiting:
@@ -812,7 +824,7 @@ def search_pd(model, cards, pd, batches, pd_concurrencies, kwargs, objective,
                     r = predict(model, target, pd=config, prefix_cache=cache, **opts)
                 except Incompatible:
                     continue
-                if (r.metrics["good_tasks"] > 0 if objective.startswith("task_") else
+                if (r.metrics.get("monte_carlo", r.metrics)["good_tasks"] > 0 if objective.startswith("task_") else
                         r.joint_slo["met"] or (objective == "goodput" and r.metrics["goodput_tps"] > 0)):
                     r.metrics["search_options"] = dict(zip(varying, combo))
                     rows.append(r)

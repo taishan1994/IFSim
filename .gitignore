@@ -6,3 +6,4 @@ build/
 dist/
 /examples/agent-turns.generated.json
 /examples/dag-*.generated.json
+/examples/mc-*.generated.json

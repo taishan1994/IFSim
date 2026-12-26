@@ -1,5 +1,7 @@
 # Prefix Cache 与多级缓存搜索
 
+只根据历史访问估计未来复用次数，参见[Agent 随机仿真与尾延迟搜索](agent-mc.md)。
+
 利用剩余请求估计淘汰和提前回读的价值，参见[Agent DAG 与任务级联合搜索](agent-dag.md)。
 
 要把历史输出纳入前缀，并让缓存流量和 PD 共享带宽，参见[缓存链路仲裁与 Agent 多轮复用](cache-fabric.md)。

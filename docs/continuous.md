@@ -1,5 +1,7 @@
 # Continuous Batching 与抢占
 
+用完整工作流作为闭环并发单位，参见[Agent 随机仿真与尾延迟搜索](agent-mc.md)。
+
 包含工具调用和截断历史的请求图，参见[Agent DAG 与任务级联合搜索](agent-dag.md)。
 
 要按父请求完成时间释放工具调用或后续对话，参见[缓存链路仲裁与 Agent 多轮复用](cache-fabric.md)。

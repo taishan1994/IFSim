@@ -1,5 +1,7 @@
 # TTFT 与 TPOT 双约束调度
 
+同时约束任务尾延迟和达标率，参见[Agent 随机仿真与尾延迟搜索](agent-mc.md)。
+
 将单轮 TTFT 和 TPOT 约束扩展到整条工作流，参见[Agent DAG 与任务级联合搜索](agent-dag.md)。
 
 要用请求级 TTFT 预算调整预取队列，参见[缓存链路仲裁与 Agent 多轮复用](cache-fabric.md)。

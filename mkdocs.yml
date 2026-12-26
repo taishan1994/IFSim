@@ -56,6 +56,7 @@ nav:
       - Prefix Cache 与多级缓存搜索: prefix-cache.md
       - 缓存链路仲裁与 Agent 多轮复用: cache-fabric.md
       - Agent DAG 与任务级联合搜索: agent-dag.md
+      - Agent 随机仿真与尾延迟搜索: agent-mc.md
       - 专家、KV、PD 与投机解码: scenarios.md
   - 部署分析:
       - 模型、硬件与精度: config.md

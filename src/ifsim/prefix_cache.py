@@ -1,6 +1,7 @@
 """Block radix index and deterministic, finite prefix stores for event replay."""
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from itertools import product
 from math import isfinite
 
 from .core import dimensions, positive
@@ -31,6 +32,8 @@ class PrefixCacheConfig:
     replicate_after: int | None = None
     max_replicas: int = 2
     gpu_hourly: float = 0.
+    history_alpha: float = 0.25
+    history_horizon: int = 8
 
     def __post_init__(self):
         dimensions(block_tokens=self.block_tokens, max_replicas=self.max_replicas)
@@ -42,9 +45,9 @@ class PrefixCacheConfig:
             dimensions(replicate_after=self.replicate_after)
             if not self.sharing:
                 raise ValueError("replication requires sharing")
-        if self.read_policy not in ("reuse", "fastest", "deadline") or self.prefetch_policy not in ("fifo", "slack", "future"):
+        if self.read_policy not in ("reuse", "fastest", "deadline") or self.prefetch_policy not in ("fifo", "slack", "future", "online"):
             raise ValueError("invalid cache schedule")
-        if self.topology is None and (self.policy == "future" or self.replicate_after or self.read_policy != "reuse"
+        if self.topology is None and (self.policy in ("online","future") or self.replicate_after or self.read_policy != "reuse"
                                       or self.prefetch_policy != "fifo"):
             raise ValueError("joint cache policies require topology")
         for n in (self.hbm_bytes, self.dram_bytes, self.nvme_bytes, self.shared_tokens):
@@ -55,12 +58,17 @@ class PrefixCacheConfig:
             raise ValueError("invalid cache startup")
         if self.route_policy not in ("least_loaded", "round_robin", "cache_aware"):
             raise ValueError("invalid single-pool cache route policy")
-        if self.prefetch_policy == "future" and not self.prefetch:
+        dimensions(history_horizon=self.history_horizon)
+        if not 0 < self.history_alpha <= 1:
+            raise ValueError("invalid history_alpha")
+        if {self.policy,self.prefetch_policy} == {"online","future"}:
+            raise ValueError("online and offline lookahead cannot be combined")
+        if self.prefetch_policy in ("online","future") and not self.prefetch:
             raise ValueError("future prefetch requires prefetch=True")
         if not isfinite(self.gpu_hourly) or self.gpu_hourly < 0:
             raise ValueError("invalid GPU hourly cost")
-        if self.policy not in ("lru", "lfu", "cost", "future"):
-            raise ValueError("cache policy must be lru, lfu, cost or future")
+        if self.policy not in ("lru", "lfu", "cost", "future","online"):
+            raise ValueError("cache policy must be lru, lfu, cost, online or future")
         if any(type(flag) is not bool for flag in (self.sharing, self.prefetch, self.trace)):
             raise ValueError("cache flags must be boolean")
 
@@ -306,9 +314,30 @@ class PrefixStore:
 
 def search_cache(prefix_cache, cache_configs, min_cache_hit_rate, max_cache_hbm_bytes, objective, **options):
     from .pd import search_pd
-    tasks = objective in ("task_goodput", "task_cost", "task_latency")
+    from .stochastic import AgentConfig
+    tasks = objective in ("task_goodput", "task_cost", "task_latency", "task_concurrency")
     args = options["kwargs"] = dict(options["kwargs"])
-    limits = {k: args.pop(k, None) for k in ("max_task_ms", "max_cost_per_task", "min_task_goodput")}
+    sweep = args.pop("task_concurrencies", None)
+    tail = args.pop("task_tail_bound", "estimate")
+    agent = args.get("agent")
+    if isinstance(agent,dict):
+        agent = AgentConfig(**agent)
+    if agent is not None and (not tasks or not isinstance(agent, AgentConfig)):
+        raise ValueError("agent search requires a task objective and AgentConfig")
+    if (objective=="task_concurrency" or sweep is not None) and agent is None:
+        raise ValueError("task concurrency requires agent")
+    if tail not in ("estimate", "upper95") or (tail == "upper95" and
+            (agent is None or len(agent.seeds)<2 or agent.bootstrap_samples<40)):
+        raise ValueError("upper95 requires multiple Agent seeds and at least 40 bootstrap samples")
+    if sweep is not None and not sweep:
+        raise ValueError("empty task concurrency sweep")
+    for c in sweep or ():
+        dimensions(concurrency=c)
+    variants = [replace(agent, concurrency=c) for c in dict.fromkeys(sweep)] if sweep else [agent]
+    limits = {k: args.pop(k, None) for k in ("max_task_ms", "max_cost_per_task", "min_task_goodput",
+                                              "max_task_p95_ms", "max_task_p99_ms","min_task_success")}
+    if limits["min_task_success"] is not None and limits["min_task_success"]>1:
+        raise ValueError("invalid success target")
     for value in limits.values():
         if value is not None:
             positive(limit=value)
@@ -331,25 +360,35 @@ def search_cache(prefix_cache, cache_configs, min_cache_hit_rate, max_cache_hbm_
     if len({c.shared_tokens for c in configs}) > 1:
         raise ValueError("compare cache candidates on the same prefix workload")
     rows = []
-    for cfg in dict.fromkeys(configs):
+    for cfg, variant in product(dict.fromkeys(configs), variants):
+        if variant is not None:
+            args["agent"] = variant
         if max_cache_hbm_bytes is not None and cfg.hbm_bytes > max_cache_hbm_bytes:
             continue
         for r in search_pd(prefix_cache=cfg, objective=objective, **options):
+            m = r.metrics.get("monte_carlo",r.metrics)
             if tasks:
-                m = r.metrics
-                if (objective == "task_cost" or limits["max_cost_per_task"]) and not m["hourly_cost"]:
+                if (objective == "task_cost" or limits["max_cost_per_task"]) and not r.metrics["hourly_cost"]:
                     raise ValueError("task cost search requires GPU pricing")
-                if (limits["max_task_ms"] and m["task_latency_ms"]["max"] > limits["max_task_ms"]
+                p95, p99 = (m["ci95"][q+"_ms"][1] if tail == "upper95" else m["task_latency_ms"][q]
+                            for q in ("p95","p99"))
+                r.metrics["search_options"].update(task_tail_bound=tail,checked_p95_ms=p95,checked_p99_ms=p99)
+                if (limits["max_task_p95_ms"] and p95>limits["max_task_p95_ms"]
+                        or limits["max_task_p99_ms"] and p99>limits["max_task_p99_ms"]
+                        or m["good_tasks"]/m["task_count"] < (limits["min_task_success"] or 0)
+                        or limits["max_task_ms"] and m["task_latency_ms"]["max"] > limits["max_task_ms"]
                         or limits["max_cost_per_task"] and m["cost_per_good_task"] > limits["max_cost_per_task"]
                         or m["task_goodput_rps"] < (limits["min_task_goodput"] or 0)):
                     continue
-            if r.metrics["prefix_cache"]["hit_rate"] >= (min_cache_hit_rate or 0):
+            if m.get("hit_rate",r.metrics["prefix_cache"]["hit_rate"]) >= (min_cache_hit_rate or 0):
                 rows.append(r)
 
     def rank(r):
         if tasks:
-            m = r.metrics
+            m = r.metrics.get("monte_carlo",r.metrics)
             rate, cost, latency = -m["task_goodput_rps"], m["cost_per_good_task"], m["task_latency_ms"]["p95"]
+            if objective == "task_concurrency":
+                return -m["concurrency"],rate,cost,latency
             if objective == "task_cost":
                 return cost, rate, latency
             if objective == "task_latency":

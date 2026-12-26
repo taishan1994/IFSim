@@ -16,6 +16,7 @@ class AgentGraph:
         self.returns = defaultdict(dict)
         self.meta = {}
         self.delays = {}
+        self.tool_info = {}
         degree = {}
         groups = {r.id: r.id for r in requests}
 
@@ -94,12 +95,24 @@ class AgentGraph:
     def summarize(self, reports, missed, elapsed, cost):
         rows = {x["id"]: x for x in reports}
         tasks = []
+        stats = defaultdict(int)
+        for k, group in self.tool_info.items():
+            rows[k]["tool_group"] = group
+            stats["failed_groups"] += int(not group["success"])
+            for attempts in group["attempts"].values():
+                stats["retries"] += len(attempts) - 1
+                for a in attempts:
+                    stats[a["status"]] += 1
+                    stats["busy_ms"] += a["end_ms"] - a["start_ms"]
+                    stats["cost"] += a["cost"]
+        cost += stats["cost"]
         for nodes in self.members.values():
             ids = [r.id for r in nodes]
             start = min(rows[r.id]["arrival_ms"] for r in nodes if not r.parents)
             end = max(rows[k]["end_ms"] for k in ids)
             budget = min((r.task_budget_ms for r in nodes if r.task_budget_ms), default=None)
             failed = sorted(missed.intersection(ids))
+            errors = [k for k in ids if self.tool_info.get(k, {}).get("failed_task")]
             over = budget is not None and end - start > budget + 1e-10
             leaves = [r for r in nodes if not self.edges[r.id]]
             for k in ids:
@@ -114,13 +127,16 @@ class AgentGraph:
                     "budget_ms": budget,
                     "deadline_missed": over,
                     "missed_ids": failed,
-                    "met": not failed and not over,
+                    "failed_tools": errors,
+                    "met": not failed and not over and not errors,
                     "final_tokens": sum(r.output for r in leaves),
                 }
             )
         good = [t for t in tasks if t["met"]]
         return {
             "tasks": tasks,
+            "tool_stats": dict(stats),
+            "tool_cost": stats["cost"],
             "task_count": len(tasks),
             "good_tasks": len(good),
             "task_latency_ms": distribution(t["latency_ms"] for t in tasks),
