@@ -5,6 +5,7 @@ from .execution import ExecutionProfile, Tile, Scenario, PROFILES, gemm_candidat
 from .cuda import CudaConfig
 from .serving import ServingConfig
 from .continuous import Request, ContinuousResult
+from .traffic import TrafficConfig, Tenant, Length, TrafficResult
 from .stochastic import AgentConfig, Step, Tool
 from .systems import SYSTEMS, System
 from .precision import PRESETS, Quantization, quantize, dequantize, quantized_linear
@@ -39,6 +40,7 @@ from .kernels import (
 )
 
 __all__ = [
+    "TrafficConfig", "Tenant", "Length", "TrafficResult",
     "AgentConfig", "Step", "Tool", "CacheTopology", "PrefixCacheConfig", "RadixTree",
     "PDConfig", "PDResult",
     "MoEConfig", "expert_routes",

@@ -134,6 +134,10 @@ def main():
     parser.add_argument("--exact-decode", action="store_true")
     parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
     parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
+    parser.add_argument("--traffic",help="open-loop TrafficConfig JSON file")
+    parser.add_argument("--qps-values",type=float,nargs="+")
+    parser.add_argument("--replica-limits",type=int,nargs="+")
+    parser.add_argument("--max-cost-per-request",type=float)
     parser.add_argument("--agent", help="seeded AgentConfig JSON file")
     parser.add_argument("--task-tail-bound", choices=["estimate", "upper95"])
     parser.add_argument("--task-concurrencies", type=int, nargs="+")
@@ -182,7 +186,7 @@ def main():
     parser.add_argument("--batches", type=int, nargs="+")
     parser.add_argument("--max-ttft-ms", type=float)
     parser.add_argument("--max-tpot-ms", type=float)
-    parser.add_argument("--objective", choices=["throughput", "latency", "goodput", "task_goodput", "task_latency", "task_cost", "task_concurrency"])
+    parser.add_argument("--objective", choices=["throughput", "latency", "goodput", "task_goodput", "task_latency", "task_cost", "task_concurrency", "sustainable_qps", "cost"])
     parser.add_argument("--max-task-ms", type=float)
     parser.add_argument("--max-cost-per-task", type=float)
     parser.add_argument("--min-task-goodput", type=float)
@@ -257,6 +261,16 @@ def main():
             with open(path, encoding="utf-8-sig") as f:
                 return Plan(**json.load(f))
 
+        if a.traffic:
+            with open(a.traffic,encoding="utf-8-sig") as f:
+                options["traffic"]=json.load(f)
+            if not isinstance(options["traffic"],dict):
+                parser.error("--traffic expects an object")
+        for key in ("qps_values","replica_limits","max_cost_per_request"):
+            if getattr(a,key) is not None:
+                if a.command!="search" or not a.traffic:
+                    parser.error("traffic search options require search --traffic")
+                options[key]=getattr(a,key)
         if a.agent:
             with open(a.agent, encoding="utf-8-sig") as f:
                 options["agent"] = json.load(f)
@@ -288,7 +302,7 @@ def main():
                 options["pd"] = json.load(f)
             if not isinstance(options["pd"], dict):
                 parser.error("--pd expects a JSON object")
-        if (a.pd_concurrencies or a.pd_prefill_batches or a.pd_prefill_plans or a.pd_routings or a.objective == "goodput") and (
+        if (a.pd_concurrencies or a.pd_prefill_batches or a.pd_prefill_plans or a.pd_routings or (a.objective == "goodput" and not a.traffic)) and (
                 not (a.pd or a.prefix_cache or a.cache_configs) or a.command != "search"):
             parser.error("PD search options require search --pd")
         if a.pd_prefill_batches and a.pd_prefill_plans:
@@ -386,14 +400,14 @@ def main():
             plan = Plan(*(1 if x is None else x for x in fixed))
             if a.command == "analyze":
                 report = analyze(model, plan, overlap_fraction=a.overlap or 0, **options)
-                if not a.requests and not a.pd and not a.prefix_cache:
+                if not a.traffic and not a.requests and not a.pd and not a.prefix_cache:
                     report["max_local_batch_capped_65536"] = max_batch(model, plan, **options)
                 print(json.dumps(report, indent=2))
                 return 0 if report["prediction"]["fits"] else 1
             rows = [predict(model, plan, **options)]
     except (ValueError, KeyError, OSError, TypeError) as exc:
         parser.error(str(exc))
-    if a.requests or a.pd or a.prefix_cache or a.cache_configs:
+    if a.traffic or a.requests or a.pd or a.prefix_cache or a.cache_configs:
         print(json.dumps([asdict(r) for r in rows], indent=2))
     elif a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,

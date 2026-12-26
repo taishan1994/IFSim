@@ -1,5 +1,7 @@
 # Continuous Batching 与抢占
 
+如需加入多租户排队、过载保护与弹性部署，参见[开放流量、弹性部署与可持续 QPS](traffic.md)。
+
 用完整工作流作为闭环并发单位，参见[Agent 随机仿真与尾延迟搜索](agent-mc.md)。
 
 包含工具调用和截断历史的请求图，参见[Agent DAG 与任务级联合搜索](agent-dag.md)。

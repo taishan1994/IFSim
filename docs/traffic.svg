@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 536" role="img" aria-label="B200 到达率和有效完成吞吐对照图">
+<rect width="960" height="536" fill="#f9fbfe" rx="16"/>
+<g font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16" fill="#24354b">
+<text x="34" y="36" font-size="21" font-weight="bold">Qwen3.8-27B · B200　有效完成吞吐（请求/秒）</text>
+<text x="670" y="36">● 全部种子通过　○ 未通过</text>
+<path d="M82 454H882" stroke="#d0dbe8"/><text x="68" y="460" text-anchor="end">0</text>
+<path d="M82 381.2H882" stroke="#d0dbe8"/><text x="68" y="387.2" text-anchor="end">40</text>
+<path d="M82 308.4H882" stroke="#d0dbe8"/><text x="68" y="314.4" text-anchor="end">80</text>
+<path d="M82 235.6H882" stroke="#d0dbe8"/><text x="68" y="241.6" text-anchor="end">120</text>
+<path d="M82 162.8H882" stroke="#d0dbe8"/><text x="68" y="168.8" text-anchor="end">160</text>
+<path d="M82 90H882" stroke="#d0dbe8"/><text x="68" y="96" text-anchor="end">200</text>
+<text x="82" y="482" text-anchor="middle">40</text>
+<text x="182" y="482" text-anchor="middle">60</text>
+<text x="282" y="482" text-anchor="middle">80</text>
+<text x="382" y="482" text-anchor="middle">100</text>
+<text x="482" y="482" text-anchor="middle">120</text>
+<text x="582" y="482" text-anchor="middle">140</text>
+<text x="682" y="482" text-anchor="middle">160</text>
+<text x="782" y="482" text-anchor="middle">180</text>
+<text x="882" y="482" text-anchor="middle">200</text>
+<path d="M600 67h32" stroke="#008573" stroke-width="4"/><text x="643" y="73">突发 · 弹性 1–2 卡</text><polyline fill="none" points="82,380.29 182,348.24 282,313.86 382,276.75 482,236.31 582,201.22 682,167.86 782,132.06 882,102.74" stroke="#008573" stroke-width="3"/>
+<circle cx="82" cy="380.29" r="5" stroke="#008573" fill="#008573" stroke-width="2"/>
+<circle cx="182" cy="348.24" r="5" stroke="#008573" fill="#008573" stroke-width="2"/>
+<circle cx="282" cy="313.86" r="5" stroke="#008573" fill="#008573" stroke-width="2"/>
+<circle cx="382" cy="276.75" r="5" stroke="#008573" fill="#008573" stroke-width="2"/>
+<circle cx="482" cy="236.31" r="5" stroke="#008573" fill="#008573" stroke-width="2"/>
+<circle cx="582" cy="201.22" r="5" stroke="#008573" fill="#008573" stroke-width="2"/>
+<circle cx="682" cy="167.86" r="5" stroke="#008573" fill="#008573" stroke-width="2"/>
+<circle cx="782" cy="132.06" r="5" stroke="#008573" fill="white" stroke-width="2"/>
+<circle cx="882" cy="102.74" r="5" stroke="#008573" fill="white" stroke-width="2"/>
+<path d="M90 67h32" stroke="#265ad4" stroke-width="4"/><text x="133" y="73">泊松 · 固定 1 卡</text><polyline fill="none" points="82,380.19 182,348.14 282,313.46 382,277.06 482,236.41 582,202.33 682,178.57 782,203.55 882,327.71" stroke="#265ad4" stroke-width="3"/>
+<circle cx="82" cy="380.19" r="5" stroke="#265ad4" fill="#265ad4" stroke-width="2"/>
+<circle cx="182" cy="348.14" r="5" stroke="#265ad4" fill="#265ad4" stroke-width="2"/>
+<circle cx="282" cy="313.46" r="5" stroke="#265ad4" fill="#265ad4" stroke-width="2"/>
+<circle cx="382" cy="277.06" r="5" stroke="#265ad4" fill="#265ad4" stroke-width="2"/>
+<circle cx="482" cy="236.41" r="5" stroke="#265ad4" fill="#265ad4" stroke-width="2"/>
+<circle cx="582" cy="202.33" r="5" stroke="#265ad4" fill="#265ad4" stroke-width="2"/>
+<circle cx="682" cy="178.57" r="5" stroke="#265ad4" fill="white" stroke-width="2"/>
+<circle cx="782" cy="203.55" r="5" stroke="#265ad4" fill="white" stroke-width="2"/>
+<circle cx="882" cy="327.71" r="5" stroke="#265ad4" fill="white" stroke-width="2"/>
+<path d="M345 67h32" stroke="#c95014" stroke-width="4"/><text x="388" y="73">突发 · 固定 1 卡</text><polyline fill="none" points="82,380.29 182,348.24 282,315.88 382,286.05 482,278.67 582,270.38 682,279.99 782,277.76 882,293.54" stroke="#c95014" stroke-width="3"/>
+<circle cx="82" cy="380.29" r="5" stroke="#c95014" fill="#c95014" stroke-width="2"/>
+<circle cx="182" cy="348.24" r="5" stroke="#c95014" fill="#c95014" stroke-width="2"/>
+<circle cx="282" cy="315.88" r="5" stroke="#c95014" fill="#c95014" stroke-width="2"/>
+<circle cx="382" cy="286.05" r="5" stroke="#c95014" fill="white" stroke-width="2"/>
+<circle cx="482" cy="278.67" r="5" stroke="#c95014" fill="white" stroke-width="2"/>
+<circle cx="582" cy="270.38" r="5" stroke="#c95014" fill="white" stroke-width="2"/>
+<circle cx="682" cy="279.99" r="5" stroke="#c95014" fill="white" stroke-width="2"/>
+<circle cx="782" cy="277.76" r="5" stroke="#c95014" fill="white" stroke-width="2"/>
+<circle cx="882" cy="293.54" r="5" stroke="#c95014" fill="white" stroke-width="2"/>
+<text x="480" y="518" text-anchor="middle">目标到达率（QPS）</text></g></svg>

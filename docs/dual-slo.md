@@ -1,5 +1,7 @@
 # TTFT 与 TPOT 双约束调度
 
+如需按到达请求计算达标率，并检查积压增长，参见[开放流量、弹性部署与可持续 QPS](traffic.md)。
+
 同时约束任务尾延迟和达标率，参见[Agent 随机仿真与尾延迟搜索](agent-mc.md)。
 
 将单轮 TTFT 和 TPOT 约束扩展到整条工作流，参见[Agent DAG 与任务级联合搜索](agent-dag.md)。

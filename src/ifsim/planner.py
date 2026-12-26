@@ -16,6 +16,7 @@ from .continuous import simulate
 from .reshard import reshard_kv
 from .prefix_cache import search_cache
 from .stochastic import simulate as simulate_agent
+from .traffic import simulate as simulate_traffic, search_traffic
 from .pd import ROUND_ENGINE, KERNEL_ENGINE, run_pd, search_pd
 from .context_kv import sharded_ops
 from .context_layout import ALGORITHMS, hidden_ms
@@ -266,7 +267,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             kv_splits=None, page_entry_bytes=4, attention_saturation_ctas=None,
             dsa_layout="scattered", dsa_fusion=1, dsa_sinks=4, sliding_window=None,
             dsa_sort="presorted", dsa_transaction_bytes=0, dsa_gather_latency_ns=0,
-            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None):
+            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None, traffic=None):
     """Estimate serial chunk rounds followed by decode.
 
     Batch is the foreground count per replica. An optional background cohort
@@ -280,6 +281,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     With pd, plan and device describe a Decode instance. PDConfig defines the
     Prefill plan, worker counts, arrivals and shared transfer resources.
     """
+    if traffic is not None:
+        return simulate_traffic(**locals())
+    del traffic
     if agent is not None:
         return simulate_agent(**locals())
     if pd is not None or prefix_cache is not None:
@@ -1308,6 +1312,8 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            min_cache_hit_rate=None, max_cache_hbm_bytes=None, **kwargs):
     """Use exactly cards by default. PD may allow spare cards and optimize SLO goodput."""
     dimensions(cards=cards)
+    if kwargs.get("traffic") is not None:
+        return search_traffic(**locals())
     if prefix_cache is not None or cache_configs is not None:
         return search_cache(**locals())
     if min_cache_hit_rate is not None or max_cache_hbm_bytes is not None:
