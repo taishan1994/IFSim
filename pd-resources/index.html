@@ -746,6 +746,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../cache-fabric/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    缓存链路仲裁与 Agent 多轮复用
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../scenarios/" class="md-nav__link">
         
   
@@ -2514,6 +2537,7 @@
 
 
 <h1 id="pd">PD 动态合批、逐层传输与预算搜索<a class="headerlink" href="#pd" title="Permanent link">&para;</a></h1>
+<p>要加入 NVMe 回读、主动复制和跨节点 PCIe 争用，参见<a href="../cache-fabric/">缓存链路仲裁与 Agent 多轮复用</a>。</p>
 <p>有多轮对话或重复系统提示时，可继续用<a href="../prefix-cache/">前缀感知路由与多级缓存</a>联合搜索显存和有效吞吐。</p>
 <p>在 <a href="../pd/">PD 基础模型</a>上，本页回答三个部署问题。P 端一次接纳几个请求合适？哪些 KV 可以在整个 Prefill 完成前发送？在卡数、每小时成本和延迟目标同时受限时，哪个配置真正产出了最多达标 token？</p>
 <p>下文使用仓库中的 Qwen3.8-27B 配置。<strong>库存为 2 张 B200 和 3 张 H200，假设预算为每小时 11.5 个计价单位。24 组可支付的候选里，最高有效吞吐为 261.33 token/s，使用 2 张 B200 做 P、1 张 H200 做 D。</strong> 剩余两张 H200 闲置。价格、网络参数和争用比例是场景假设，所有时间由算子模型和事件回放计算。</p>
@@ -2781,7 +2805,7 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
 <p>Python 用 <code>pd_prefill_plans</code> 枚举 P 端完整 Plan，CLI 也可用 <code>--pd-prefill-plans</code> 传入各布局的 JSON 文件。D 端沿用 <code>tp_sizes</code>、<code>pp_sizes</code>、<code>dp_sizes</code>、<code>ep_sizes</code>、<code>cp_sizes</code>、<code>pcp_sizes</code> 和 <code>dcp_sizes</code>。<code>pd_routings</code> 与 <code>pd_concurrencies</code> 分别枚举路由和闭环客户端数。</p>
 <h2 id="7">7. 理论边界<a class="headerlink" href="#7" title="Permanent link">&para;</a></h2>
 <ul>
-<li>每层的提交点是该层执行完成，尚未提前到 KV 投影刚完成的时刻。模型未模拟有限 DMA 队列、重传或跨精度转换。</li>
+<li>每层的提交点是该层执行完成，尚未提前到 KV 投影刚完成的时刻。基础 PD 模型未模拟有限 DMA 队列、重传或跨精度转换。</li>
 <li>HBM 需求使用内核平均字节速率。多 EP 下采用组内关键执行路径，按当前 PP 段映射到参与传输的端点。不同卡在同一层内部的指令级差异没有单独展开。</li>
 <li>实例卡型和两端价格由用户指定。成本只按配置使用的 GPU 卡时计算，不含闲置库存、网络或电费。搜索结果是给定工作负载和候选集合内的最优值，不能直接当作真实集群测量结果。</li>
 </ul>

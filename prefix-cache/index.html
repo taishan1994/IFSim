@@ -14,7 +14,7 @@
         <link rel="prev" href="../pd-resources/">
       
       
-        <link rel="next" href="../scenarios/">
+        <link rel="next" href="../cache-fabric/">
       
       
       <link rel="icon" href="../assets/images/favicon.png">
@@ -764,6 +764,29 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cache-fabric/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    缓存链路仲裁与 Agent 多轮复用
+    
+  </span>
+  
+
+      </a>
     </li>
   
 
@@ -2574,6 +2597,7 @@
 
 
 <h1 id="prefix-cache">Prefix Cache 与多级缓存搜索<a class="headerlink" href="#prefix-cache" title="Permanent link">&para;</a></h1>
+<p>要把历史输出纳入前缀，并让缓存流量和 PD 共享带宽，参见<a href="../cache-fabric/">缓存链路仲裁与 Agent 多轮复用</a>。</p>
 <p><strong>命中相同数量的 token，为什么首 token 延迟和有效吞吐会不同？</strong> 本地 HBM 上的前缀可以直接引用，CPU DRAM、NVMe 或其他实例上的前缀需要先搬到执行卡。等待时间还取决于复制队列和同时可执行的计算。</p>
 <p>本页用 Qwen3.8-27B 进行纯理论回放。要求 token 命中率至少 60%，每张 P 卡最多为前缀保留 1 GiB HBM。在给定候选中，<strong>1 GiB HBM + 1 GiB DRAM</strong> 达到 65.625% 命中率和 214.69 个有效输出 token/s。把其中一部分换成 NVMe 后，命中率相同，有效吞吐降至 148.08 token/s。</p>
 <h2 id="1">1. 一条请求可以跳过多少计算<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
@@ -2844,8 +2868,8 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
 </tbody>
 </table>
 <h2 id="6">6. 适用范围<a class="headerlink" href="#6" title="Permanent link">&para;</a></h2>
-<p>本模型回放已知提示前缀，不生成实际 token，也不会猜测上一轮输出是否成为下一轮输入。跨轮复用需要下一条请求提供相同的已知前缀。旧参数 <code>prefix</code>、<code>cached_tokens</code> 和 <code>kv_source</code> 不与动态前缀缓存叠加。</p>
-<p>各层按等长块分配，索引元数据和主机中转区未单独扣减容量。缓存卸载、回读和对端复制使用独立的理论队列，不与 P→D 传输共同竞争同一网卡或内核 HBM。单池模式采用分阶段执行，未叠加混合批次抢占。表内数值为指定候选和假设下的理论估计，未使用 GPU 实测。</p>
+<p>未配置 <code>topology</code> 时，基础模型回放已知提示前缀，不生成实际 token，也不会猜测上一轮输出是否成为下一轮输入。跨轮复用需要下一条请求提供相同的已知前缀。旧参数 <code>prefix</code>、<code>cached_tokens</code> 和 <code>kv_source</code> 不与动态前缀缓存叠加。</p>
+<p>各层按等长块分配，索引元数据和主机中转区未单独扣减容量。基础模式的缓存卸载、回读和对端复制使用独立的理论队列，不与 P→D 传输共同竞争同一网卡或内核 HBM。单池模式采用分阶段执行，未叠加混合批次抢占。表内数值为指定候选和假设下的理论估计，未使用 GPU 实测。</p>
 
 
 
@@ -2898,13 +2922,13 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
         
         
           
-          <a href="../scenarios/" class="md-footer__link md-footer__link--next" aria-label="下一页: 专家、KV、PD 与投机解码">
+          <a href="../cache-fabric/" class="md-footer__link md-footer__link--next" aria-label="下一页: 缓存链路仲裁与 Agent 多轮复用">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 下一页
               </span>
               <div class="md-ellipsis">
-                专家、KV、PD 与投机解码
+                缓存链路仲裁与 Agent 多轮复用
               </div>
             </div>
             <div class="md-footer__button md-icon">
