@@ -1451,3 +1451,69 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(len(x.requests[0]["token_ms"]), 5)
         self.assertEqual(x.timeline[-1]["reserved"], [6])
         self.assertTrue(search(M, 2, pp_sizes=[2], batches=[1], **opts))
+
+    def test_dynamic_speculative_ensemble(self):
+        opts = {
+            "requests": [
+                Request("a", 8, 10),
+                Request("b", 8, 8),
+                Request("c", 8, 5, 0.0005),
+            ],
+            "experiment": {
+                "pipeline": {"microbatch_size": 1},
+                "speculation": {"k": 3, "seeds": [2, 5, 7], "acceptance": 0.6},
+            },
+            "serving": {
+                "kv_lookahead": 2,
+                "contention": "full",
+                "estimator": "online",
+                "initial_output": 4,
+            },
+            "cuda": {"dma_engines": 2, "copy_streams": 2},
+            "cached_tokens": 4,
+            "kv_source": Plan(),
+        }
+        plan = Plan(batch=2, pp=2)
+        x = predict(M, plan, target_ttft_ms=0.001, target_tpot_ms=0.0004, **opts)
+        mc = x.metrics["monte_carlo"]
+        self.assertEqual(x.ttft_slo["requests"], 9)
+        self.assertEqual(x.tpot_slo["intervals"], 60)
+        self.assertEqual(
+            x.tpot_slo["missed"],
+            sum(s["missed"] for s in x.tpot_slo["by_seed"].values()),
+        )
+        self.assertAlmostEqual(
+            x.joint_slo["attainment"], 1 - len(x.joint_slo["failed_requests"]) / 9
+        )
+        self.assertAlmostEqual(
+            x.output_tps, 69000 / sum(v["elapsed_ms"] for v in mc["runs"])
+        )
+        self.assertGreater(len({v["elapsed_ms"] for v in mc["runs"]}), 1)
+        self.assertEqual(x.metrics["reshard"]["requests"], 3)
+        self.assertGreater(x.metrics["pipeline"]["max_inflight"], 1)
+        self.assertEqual(sum(len(j["token_ms"]) for j in x.requests), 23)
+        self.assertEqual(
+            mc,
+            predict(
+                M, plan, target_ttft_ms=0.001, target_tpot_ms=0.0004, **opts
+            ).metrics["monte_carlo"],
+        )
+        self.assertFalse(
+            search(
+                M, 2, pp_sizes=[2], batches=[2], token_slo={"max_itl_ms": 1e-10}, **opts
+            )
+        )
+        self.assertTrue(
+            search(M, 2, pp_sizes=[2], batches=[2], token_slo={"max_itl_ms": 1}, **opts)
+        )
+
+    def test_speculative_terminal_prefill(self):
+        x = predict(
+            M,
+            Plan(),
+            requests=[Request("only", 8, 1)],
+            experiment={"speculation": {"k": 2, "seeds": [1, 2], "acceptance": 0.5}},
+        )
+        self.assertIsNone(x.tpot_ms)
+        self.assertEqual(x.metrics["speculation"]["draft_ms"], 0)
+        self.assertNotIn("tpot_ms", x.metrics["monte_carlo"]["ci95"])

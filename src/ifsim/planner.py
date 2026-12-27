@@ -1336,7 +1336,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             critical_rows = max(shard_rows)
             stage_totals = []
             resident = [j for j in queue if j.context]+[job]
-            required = sum(ceil(rows(j.planned_context if preemption == "none" and serving.kv_lookahead is None else j.context)/span)
+            required = sum(ceil(rows(j.planned_context if preemption == "none" and serving.kv_lookahead is None and _speculation is None else j.context)/span)
                            for j in resident)
             if max_cache_pages is not None and required > max_cache_pages:
                 return None

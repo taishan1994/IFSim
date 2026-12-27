@@ -184,11 +184,11 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 
 ## v1.20.13 不排空流水的安全抢占与重计算
 
-`preemption="recompute"` 时，在每个完成或到达事件后重算预测页数 ceil(min(窗口,输入+预测输出−1)/每页逻辑行数)。同一 rank 超额时从尚未提交下一步的请求中选择牺牲者，保留输出时间和历史最高位置，清空私有上下文，重入队后以常规分块算子恢复历史。`scheduling_policy="priority"` 允许高优先级请求在安全点替换较低优先级请求。在途微批直到末段完成都持有页面。timeline.preempted 区分 capacity 和 priority，recomputed_tokens 只统计已做过的行。单请求预测预留超过物理上限时保守判为不可行。
+`preemption="recompute"` 时，在每个完成或到达事件后重算预测页数 ceil(min(窗口,输入+预测输出−1)/每页逻辑行数)。同一 rank 超额时从尚未提交下一步的请求中选择牺牲者，保留输出时间和历史最高位置，清空私有上下文，重入队后以常规分块算子恢复历史。`scheduling_policy="priority"` 允许高优先级请求在安全点替换较低优先级请求。在途微批直到末段完成都持有页面。timeline.preempted 区分 capacity 和 priority，recomputed_tokens 只统计已做过的行。默认按整段预测预留，v1.20.22 起可指定 kv_lookahead 按需扩展。
 
 ## v1.20.14 不排空流水中的跨 EP 与 DP 迁移
 
-`serving={"estimator":"online","dp_migration":"cost_aware","migration":"balance","copy_overlap":0.5}` 分别要求 DP、EP 至少为 2，可与自动 CP、抢占和分块同时启用。以剩余预测行数 W 估算负载，移动 w 行的降幅为 min(w,W源−W目标−w)。balance 选择最大正降幅，cost_aware 再乘上源端最近一次每行服务时间并减去复制成本，要求收益超过 min_gain_ms。传输按各阶段有效 KV、状态、页表、链路及 HBM 计价。只迁移无在途计算的请求，源端保持所有权，目标预留页和槽位，复制完成才换卡。metrics.pipeline.copies 列出逐笔事件。使用单个串行复制引擎，copy_overlap 是允许首段继续发射的理论比例，已有后级计算继续运行，不模拟多 DMA 并发争用。
+`serving={"estimator":"online","dp_migration":"cost_aware","migration":"balance","copy_overlap":0.5}` 分别要求 DP、EP 至少为 2，可与自动 CP、抢占和分块同时启用。以剩余预测行数 W 估算负载，移动 w 行的降幅为 min(w,W源−W目标−w)。balance 选择最大正降幅，cost_aware 再乘上源端最近一次每行服务时间并减去复制成本，要求收益超过 min_gain_ms。传输按各阶段有效 KV、状态、页表、链路及 HBM 计价。只迁移无在途计算的请求，源端保持所有权，目标预留页和槽位，复制完成才换卡。metrics.pipeline.copies 列出逐笔事件。copy_overlap 是允许首段继续发射的理论比例，已有后级计算继续运行。v1.20.20 起支持多 DMA，资源争用见 v1.20.21。
 
 ## v1.20.15 投机微批内逐请求接受、回滚与退出
 
@@ -204,7 +204,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 
 ## v1.20.18 异构逐层 KV 导入与流水 DMA
 
-指定 `kv_source=Plan(tp=2),cached_tokens=8,block=4`，目标可采用另一组 TP、CP、PP。按每层源和目的阶段、KV head 或潜变量、有效窗口和位置余数构造传输。GDN 按两侧 TP 的最小公倍数分片状态，目标每个 CP 副本保留一份。所有层先汇总到 GPU 对，再按最忙发送和接收端估算读、链路、写和启动耗时。目的页表对同一阶段只计最长有效范围。静态模式只在首块导入前景 KV，背景 Decode 已驻留。连续模式按首次消费外部前缀的请求组导入，抢占丢弃后重建需要重新导入。streaming 模式导入与运行中迁移共享串行 DMA 队列，导入位于首段计算之前，reshard.queue_ms 记录排队。
+指定 `kv_source=Plan(tp=2),cached_tokens=8,block=4`，目标可采用另一组 TP、CP、PP。按每层源和目的阶段、KV head 或潜变量、有效窗口和位置余数构造传输。GDN 按两侧 TP 的最小公倍数分片状态，目标每个 CP 副本保留一份。所有层先汇总到 GPU 对，再按最忙发送和接收端估算读、链路、写和启动耗时。目的页表对同一阶段只计最长有效范围。静态模式只在首块导入前景 KV，背景 Decode 已驻留。连续模式按首次消费外部前缀的请求组导入，抢占丢弃后重建需要重新导入。streaming 模式导入与运行中迁移共享 DMA 引擎和流队列，导入位于首段计算之前，reshard.queue_ms 记录排队。
 
 ## v1.20.19 连续前景、常驻背景与外部 KV 同时执行
 
@@ -237,3 +237,21 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 3. 连续接受 a 个时，提交 C=min(1+a, 剩余输出)，仅推进 C 行历史。末级增加 `(Q-C) × rollback_us` 微秒，C 个 token 共用完成时间。页保留到事件完成。以 8 入 9 出、k=3 为例，全接受的验证历史依次为 8、12，全拒绝走 8 至 14 再普通解码一次。
 
 动态路径采用线性预测头，不包含独立 Draft 模型、树形验证和采样通信。时间线中 emit 大于 1 表示需要投影的行数，实际输出看 speculation 中的 committed。
+
+## v1.20.25 动态多种子联合仿真与搜索
+
+在项目根目录运行 `python examples/streaming_speculation.py`。核心配置如下，命令行也可以用 --experiment 传入同样的 JSON，用 --kv-lookahead 2 指定预留行数。
+
+```python
+experiment = {
+    "pipeline": {"microbatch_size": 2, "streaming": True},
+    "speculation": {"heads": 2, "k": 3, "acceptance": [0.8, 0.7, 0.6],
+                    "seeds": [2, 5, 7, 11, 19]}
+}
+```
+
+示例仅用两层合成模型演示事件顺序。DP2、PP2、外部前缀 4 行，4 个长请求各生成 15 个 token、4 个短请求各生成 1 个，再动态到达 1 个生成 7 个。每次重新初始化队列、KV、预测历史、随机流、DMA 和阶段时钟。5 次共输出 355 个 token，合并吞吐等于 355000 除以五次耗时毫秒之和。平均耗时约 0.004412 ms。代表种子 5 有 3 个在途微批、2 个同时忙碌的 DMA 引擎，迁移 6 次，共 25344 字节。此数字不能外推到生产模型。
+
+- metrics.monte_carlo.runs 可逐种子查看峰值、草稿时间、丢弃行数、抢占、重算和 DMA。timeline、requests、背景及迁移明细来自最接近平均耗时的 trace_seed。顶层 elapsed_ms 为均值，peak_bytes 为最坏值。
+- TTFT 汇总 45 个样本，TPOT 约束逐一检查 310 个相邻 token 间隔，包括同次提交的零间隔。joint_slo.failed_requests 逐项保留种子与 ID。search 的 target_ttft_ms、target_tpot_ms 和 token_slo 要求所有种子达标。只有首 token 时 TPOT 为空。
+- 置信区间按完整种子重采样。五个种子只适合功能复查。评估尾部风险应增加种子，并独立改变到达轨迹。本接口只随机化接受路径，输入请求保持固定。

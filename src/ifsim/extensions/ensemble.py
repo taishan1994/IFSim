@@ -28,7 +28,7 @@ def ensemble(predict, model, plan, options, experiment):
         opts = dict(
             options, experiment=dict(experiment, speculation=dict(spec, seed=seed))
         )
-        opts.setdefault("token_slo", {})
+        opts["token_slo"] = options.get("token_slo") or {}
         runs.append(predict(model, plan, **opts))
 
     def report(r):
@@ -50,6 +50,17 @@ def ensemble(predict, model, plan, options, experiment):
         }
         for s, r in zip(seeds, runs)
     ]
+    if dynamic:
+        for item, run in zip(data, runs):
+            item.update(
+                peak_bytes=run.peak_bytes,
+                preemptions=run.preemptions,
+                recomputed_tokens=run.recomputed_tokens,
+                dma=run.metrics["pipeline"]["dma"],
+                max_inflight=run.metrics["pipeline"]["max_inflight"],
+                draft_ms=run.metrics["speculation"]["draft_ms"],
+                discarded=run.metrics["speculation"]["discarded"],
+            )
     stats = {
         key: distribution(x[key] for x in data)
         for key in ("elapsed_ms", "ttft_ms", "tpot_ms", "output_tps")
@@ -104,11 +115,42 @@ def ensemble(predict, model, plan, options, experiment):
         "fits": all(x.fits for x in runs),
     }
     if dynamic:
-        for key in ("ttft_slo", "tpot_slo", "joint_slo"):
-            if getattr(r, key):
-                updates[key] = dict(
-                    getattr(r, key), met=all(getattr(x, key)["met"] for x in runs)
+        from collections import Counter
+
+        for key, unit in [
+            ("ttft_slo", "requests"),
+            ("tpot_slo", "intervals"),
+            ("joint_slo", None),
+        ]:
+            if not getattr(r, key):
+                continue
+            reports = {str(seed): getattr(run, key) for seed, run in zip(seeds, runs)}
+            total = dict(
+                getattr(r, key),
+                by_seed=reports,
+                met=all(v["met"] for v in reports.values()),
+            )
+            if unit:
+                n = sum(v[unit] for v in reports.values())
+                missed = sum(v["missed"] for v in reports.values())
+                total[unit] = n
+                total.update(missed=missed, attainment=1 - missed / n if n else None)
+                if unit == "intervals":
+                    total["actions"] = dict(
+                        sum(
+                            (Counter(v["actions"]) for v in reports.values()), Counter()
+                        )
+                    )
+            else:
+                failed = [
+                    {"seed": int(s), "id": k}
+                    for s, v in reports.items()
+                    for k in v["failed_requests"]
+                ]
+                total.update(
+                    failed_requests=failed, attainment=1 - len(failed) / len(rows)
                 )
+            updates[key] = total
         for key in ("latency_ms", "ttft_ms", "tpot_ms", "itl_ms"):
             if result.get(key):
                 result[key] = (

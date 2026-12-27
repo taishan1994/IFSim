@@ -75,6 +75,7 @@ def main():
     parser.add_argument("--moe-hot-stride", type=int, help="rotate the hot expert IDs each round")
     parser.add_argument("--estimator", choices=("oracle", "fixed", "online"))
     parser.add_argument("--initial-output", type=int)
+    parser.add_argument("--kv-lookahead", type=int, help="extra KV rows per streaming request")
     parser.add_argument("--quantile", type=float)
     parser.add_argument("--migration", choices=("off", "balance", "cost_aware"))
     parser.add_argument("--migration-policies", nargs="+", choices=("off", "balance", "cost_aware"))
@@ -139,7 +140,7 @@ def main():
     parser.add_argument("--token-slo",help="JSON object of token limits")
     parser.add_argument("--holdout-seeds",type=int,nargs="+")
     parser.add_argument("--frontier",help="scenario envelope JSON file for search")
-    parser.add_argument("--experiment",help="static Planner experiment JSON file")
+    parser.add_argument("--experiment",help="Planner experiment JSON file")
     parser.add_argument("--traffic",help="open-loop TrafficConfig JSON file")
     parser.add_argument("--qps-values",type=float,nargs="+")
     parser.add_argument("--replica-limits",type=int,nargs="+")
@@ -368,7 +369,7 @@ def main():
         options.update(scheduling_policy=a.scheduling_policy, preemption=a.preemption,
                        max_cache_pages=a.max_cache_pages, target_tpot_ms=a.target_tpot_ms,
                        target_ttft_ms=a.target_ttft_ms)
-        serving = {k: getattr(a, k) for k in ("estimator", "initial_output", "quantile",
+        serving = {k: getattr(a, k) for k in ("estimator", "initial_output", "kv_lookahead", "quantile",
                    "migration", "dp_policy", "dp_migration", "copy_overlap", "max_inflight", "contention", "startup_us", "cooldown", "min_gain_ms") if getattr(a, k) is not None}
         if serving:
             options["serving"] = serving
