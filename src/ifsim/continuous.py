@@ -611,7 +611,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     streaming_moves = []
     if streaming:
         from .extensions.streaming import replay
-        if serving.contention != "none" or serving.max_inflight != 1:
+        if serving.contention != "none":
             raise ValueError("streaming PP uses a single copy engine without bandwidth arbitration")
         streaming_moves = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
                max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background)
@@ -682,7 +682,9 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                          for k in ("cta_blocks", "cta_waves", "sm_preemptions", "sm_delay_ms", "checkpoint_traffic")}
         metrics["sm"]["checkpoint_bytes"] = max(row["work"].get("checkpoint_bytes", 0) for row in timeline)
     if streaming:
+        from .extensions.dma import summary
         metrics["pipeline"]["copies"] = streaming_moves
+        metrics["pipeline"]["dma"] = summary(streaming_moves + [r["reshard"] for r in timeline if "reshard" in r])
         moves.extend(e for e in streaming_moves if e["src_replica"] == e["dst_replica"])
     if plan.dp > 1 or dp_report is not None:
         if dp_report is None:
@@ -692,9 +694,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         if streaming:
             cross = [e for e in streaming_moves if e["src_replica"] != e["dst_replica"]]
             ms = sum(e["ms"] for e in cross)
-            dp_report.update(events=cross, count=len(cross), bytes=sum(e["bytes"] for e in cross),
-                             copy_ms=ms, copy_wall_ms=ms, dma_wall_ms=ms, peak_inflight=int(bool(cross)),
-                             peak_dma=int(bool(cross)), hidden_ms=ms*serving.copy_overlap,
+            stats = summary(cross)
+            dp_report.update(**stats, events=cross, count=len(cross), bytes=sum(e["bytes"] for e in cross),
+                             copy_ms=ms, copy_wall_ms=stats["dma_wall_ms"], peak_inflight=stats["peak_dma"],
+                             hidden_ms=ms*serving.copy_overlap,
                              exposed_ms=ms*(1-serving.copy_overlap))
         for field, key in (("active_ms", "ms"), ("tokens", "tokens"), ("rounds", None)):
             values = [0]*plan.dp

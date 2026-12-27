@@ -1270,3 +1270,42 @@ class ExtensionTests(unittest.TestCase):
             all(a["end_ms"] <= b["start_ms"] for a, b in itertools.pairwise(events))
         )
         self.assertTrue(all(max(row["reserved"]) <= 14 for row in x.timeline))
+
+    def test_parallel_dma(self):
+        opts = {
+            "requests": [Request(str(i), 12, 2) for i in range(3)],
+            "cached_tokens": 4,
+            "kv_source": Plan(),
+            "experiment": {"pipeline": {"streaming": True, "microbatch_size": 1}},
+        }
+        for n, s, peak in [(2, 2, 2), (1, 2, 1), (2, 1, 1)]:
+            x = predict(
+                M, Plan(dp=3, pp=2), cuda={"dma_engines": n, "copy_streams": s}, **opts
+            )
+            report = x.metrics["pipeline"]["dma"]
+            self.assertEqual(report["peak_dma"], peak)
+            self.assertEqual(report["operations"], 3)
+            self.assertGreater(report["engine_wait_ms"] + report["stream_wait_ms"], 0)
+            self.assertEqual(x.metrics["reshard"]["bytes"], 3 * 4 * 2 * 2 * 16 * 2 * 2)
+
+    def test_multi_migration(self):
+        req = [Request(str(i), 8, 10 if i % 2 == 0 else 1) for i in range(8)]
+        cfg = {
+            "max_inflight": 2,
+            "dp_migration": "balance",
+            "copy_overlap": 1,
+            "startup_us": 1,
+        }
+        r = predict(
+            M,
+            Plan(dp=2, pp=2, batch=4),
+            requests=req,
+            experiment={"pipeline": {"streaming": True, "microbatch_size": 4}},
+            serving=cfg,
+            cuda={"copy_streams": 2, "dma_engines": 2},
+        )
+        self.assertEqual(r.metrics["dp"]["peak_dma"], 2)
+        self.assertLess(r.metrics["dp"]["copy_wall_ms"], r.metrics["dp"]["copy_ms"])
+        self.assertEqual(
+            sum(j["migrations"] for j in r.requests), r.metrics["migration"]["count"]
+        )

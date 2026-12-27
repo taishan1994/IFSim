@@ -211,3 +211,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 在自定义层 requests 调用中同时使用 `decode_batch=1, decode_history=4, decode_steps=3, kv_source=Plan(tp=2), cached_tokens=4`。各 DP 副本各 EP 源保留指定数量的常驻 Decode 序列，背景占用 token 预算及 KV 页，外部导入只计前景。上一背景 token 尚未离开末段时允许仅发射前景批次，并保留背景状态。decode_steps 是各副本背景提交上限，省略时跟随前景直到结束。metrics.background 独立列出生成量、各副本步数和合并吞吐，TTFT 和 TPOT 只统计前景。
 
 在项目根目录运行 `python examples/streaming_joint.py`。两层合成模型使用 CP2、PP2、DP2、每个 rank 14 页、在线预测、自动 CP、优先级抢占、跨副本迁移和私有图池。五个前景请求合计输出 19 个 token，背景输出 6 个。两次抢占导致重算 10 行，因此外部前缀共导入 7 次，合计 43,008 字节。运行中另有两次迁移，合计 13,312 字节。测试逐事件检查 DMA 区间互斥和页数上限。示例后半段单独演示逐请求投机。
+
+## v1.20.20 多 DMA 引擎共享导入和迁移队列
+
+不排空 PP 下通过 `cuda={"dma_engines":2,"copy_streams":2}` 和 `serving={"max_inflight":2,"dp_migration":"balance","copy_overlap":1}` 配置全局复制资源。max_inflight 限制已接纳未完成的迁移，外部导入与迁移共享引擎和流。每次选择最早可用的流和引擎，开始时间取提交、流释放与引擎释放三者最大值。复制结束前两端预留页，下一笔均衡决策按迁移后的预测负载评估。metrics.pipeline.dma 记录实际峰值、区间并集和队列等待，metrics.dp 仅统计跨副本迁移。

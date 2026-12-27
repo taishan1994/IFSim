@@ -97,7 +97,11 @@ def extended_predict(fn):
             cuda = options.get("cuda")
             if cuda and any(
                 (cuda if isinstance(cuda, dict) else vars(cuda)).get(k)
-                for k in ("kernel_trace", "copy_streams", "dma_engines")
+                for k in (
+                    ("kernel_trace",)
+                    if experiment["pipeline"].get("streaming")
+                    else ("kernel_trace", "copy_streams", "dma_engines")
+                )
             ):
                 raise ValueError(
                     "pipeline uses stage events instead of serial kernel replay"

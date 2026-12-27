@@ -60,8 +60,10 @@ def replay(
         waiting.append(j)
 
     copies = []
-    copying = None
-    dma_until = 0.0
+    from .dma import Engines
+
+    copying = []
+    dma = Engines(cuda, serving)
     prices = {}
     now = 0.0
     while waiting or active:
@@ -78,14 +80,13 @@ def replay(
                         record["finished"].append(lane.id)
                         insort(history[job.replica], len(job.times))
                         del active[lane.id]
-        if copying and copying[1]["end_ms"] <= now:
-            j, event = copying
+        while copying and copying[0][1]["end_ms"] <= now:
+            j, event = copying.pop(0)
             j.source = event["dst_rank"]
             j.replica = event["dst_replica"]
             j.migrations += 1
             j.last_move = sum(steps)
             busy.remove(j.request.id)
-            copying = None
         if not active and not waiting:
             break
         bg = [background.state(d, now) if background else None for d in range(plan.dp)]
@@ -97,8 +98,7 @@ def replay(
                 j.prediction = serving.forecast(j, history[d], model.context)
             counts[d][i] += 1
             reserved[d][i] += pages(j)
-        if copying:
-            j, e = copying
+        for j, e in copying:
             reserved[e["dst_replica"]][e["dst_rank"]] += pages(j)
             counts[e["dst_replica"]][e["dst_rank"]] += 1
         if limit is not None and preemption == "recompute":
@@ -173,12 +173,12 @@ def replay(
         )
         if inflight:
             wake = min(wake, inflight[0][0])
-        if (
-            now >= dma_until
-            and copying is None
-            and (serving.dp_migration != "off" or serving.migration != "off")
+        while len(copying) < serving.max_inflight and (
+            serving.dp_migration != "off" or serving.migration != "off"
         ):
-            copying = choose_copy(
+            if serving.max_inflight == 1 and min(dma.engines) > now:
+                break
+            move = choose_copy(
                 active,
                 busy,
                 counts,
@@ -191,21 +191,27 @@ def replay(
                 serving,
                 transfer,
                 now,
+                copying,
             )
-            if copying:
-                j, e = copying
-                d, i = e["dst_replica"], e["dst_rank"]
-                copies.append(e)
-                dma_until = e["end_ms"]
-                busy.add(j.request.id)
-                reserved[d][i] += pages(j)
-                counts[d][i] += 1
-                for unit in {j.replica, d}:
-                    free[unit][0] = max(
-                        free[unit][0], now + e["ms"] * (1 - serving.copy_overlap)
-                    )
+            if not move:
+                break
+            j, e = move
+            d, i = e["dst_replica"], e["dst_rank"]
+            e = dma.preview(now, e, d)
+            dma.commit(e)
+            copying.append((j, e))
+            copying.sort(key=lambda pair: pair[1]["end_ms"])
+            copies.append(e)
+            busy.add(j.request.id)
+            reserved[d][i] += pages(j)
+            counts[d][i] += 1
+            for unit in {j.replica, d}:
+                free[unit][0] = max(
+                    free[unit][0],
+                    now + (e["end_ms"] - now) * (1 - serving.copy_overlap),
+                )
         if copying:
-            wake = min(wake, copying[1]["end_ms"])
+            wake = min(wake, copying[0][1]["end_ms"])
         for d, clock in enumerate(free):
             if clock[0] > now:
                 wake = min(wake, clock[0])
@@ -250,15 +256,9 @@ def replay(
                         cost["cp_layout"] = name
                     profile = cost.pop("_profile")
                     if imported:
-                        delay = max(0.0, dma_until - now)
-                        cost["reshard"] = dict(
-                            imported,
-                            queue_ms=delay,
-                            start_ms=now + delay,
-                            end_ms=now + delay + imported["ms"],
-                        )
+                        cost["reshard"] = dma.preview(now, imported, d)
                         cost["ops_ms"]["kv_reshard"] = imported["ms"]
-                        profile[0] += delay + imported["ms"]
+                        profile[0] += cost["reshard"]["end_ms"] - now
                     if cuda:
                         price_round(cuda, cost, parts, seen[d])
                         if pools and not pools[d].price(cost):
@@ -292,7 +292,7 @@ def replay(
                 if pools:
                     pools[d].commit(cost.pop("_pool_pending"))
             if "reshard" in cost:
-                dma_until = cost["reshard"]["end_ms"]
+                dma.commit(cost["reshard"])
             if bg[d]:
                 background.commit(d, t, bg[d])
                 cost["background"] = bg[d]
@@ -359,10 +359,15 @@ def choose_copy(
     serving,
     transfer,
     now,
+    copying,
 ):
     loads = {(d, i): 0 for d, row in enumerate(counts) for i in range(len(row))}
     for j in active.values():
         loads[j.replica, j.source] += max(1, j.planned_context - j.context)
+    for j, e in copying:
+        rem = max(1, j.planned_context - j.context)
+        loads[j.replica, j.source] -= rem
+        loads[e["dst_replica"], e["dst_rank"]] += rem
     best = None
     for key, j in active.items():
         if (
