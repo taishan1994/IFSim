@@ -31,6 +31,7 @@ def replay(
     policy,
     transfer,
     import_cost,
+    background,
 ):
     def pages(j):
         n = j.planned_context
@@ -85,8 +86,9 @@ def replay(
             j.last_move = sum(steps)
             busy.remove(j.request.id)
             copying = None
+        bg = [background.state(d, now) if background else None for d in range(plan.dp)]
         counts = [[0] * plan.ep for _ in free]
-        reserved = [[0] * plan.ep for _ in free]
+        reserved = [[s["pages"] if s else 0] * plan.ep for s in bg]
         for j in active.values():
             d, i = j.replica, j.source
             if j.request.id not in busy:
@@ -219,7 +221,7 @@ def replay(
             candidates = []
             for cap in cp_chunks or [chunk or budget]:
                 groups = [[] for _ in counts[d]]
-                remaining = [budget] * plan.ep
+                remaining = [budget - (bg[d]["rows"] if bg[d] else 0)] * plan.ep
                 chosen = []
                 for j in ready:
                     i = j.source
@@ -234,6 +236,10 @@ def replay(
                     for i, g in enumerate(groups)
                 ]
                 imported = import_cost(parts, d) if import_cost else None
+                if bg[d]:
+                    parts = background.merge(
+                        [(g, n - bg[d]["pages"], held) for g, n, held in parts], bg[d]
+                    )
                 probe = evaluate(parts, steps[d])
                 if not probe:
                     continue
@@ -287,6 +293,9 @@ def replay(
                     pools[d].commit(cost.pop("_pool_pending"))
             if "reshard" in cost:
                 dma_until = cost["reshard"]["end_ms"]
+            if bg[d]:
+                background.commit(d, t, bg[d])
+                cost["background"] = bg[d]
             clock[:] = [e["end_ms"] for e in events]
             steps[d] += 1
             for j, _ in chosen:

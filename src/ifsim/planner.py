@@ -423,6 +423,18 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             cached_tokens = 0
     elif reshard_startup_us:
         raise ValueError("reshard_startup_us requires kv_source")
+    background_cohort = None
+    if requests is not None and custom and decode_batch:
+        from .extensions.background import Background
+        dimensions(decode_batch=decode_batch)
+        if type(decode_history) is not int or decode_history<0:
+            raise ValueError("invalid background history")
+        if decode_steps is not None:
+            dimensions(decode_steps=decode_steps)
+        if max_num_batched_tokens is not None and decode_batch>=max_num_batched_tokens:
+            raise Incompatible("no room for foreground")
+        background_cohort = Background(decode_batch,decode_history,decode_steps,plan,model,block*plan.kv_ranks)
+        decode_batch, decode_history, decode_steps = 0, 0, None
     if requests is not None:
         if prefix or cached_tokens or decode_batch or decode_history or decode_steps is not None or logits_to_keep != 1:
             raise ValueError("requests requires private empty caches, no background cohort and last-token logits")
@@ -1368,7 +1380,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             return importer(tuple(routes)) if routes else None
 
         result = simulate(requests, stream_plan, m, evaluate, budget=budget, chunk=stream_chunk,
-                          streaming=_microbatch if _streaming else None, policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
+                          background=background_cohort, streaming=_microbatch if _streaming else None, policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
                           block=block*p.kv_ranks, target=target_tpot_ms, ttft=target_ttft_ms, closed_loop=closed_loop,
                           serving=serving, transfer=transfer, fabric=Fabric(p, base, topology), cuda=cuda, pools=pools,
                           import_cost=import_cost if importer else None, cached=initial_cache,

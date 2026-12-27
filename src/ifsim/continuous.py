@@ -384,7 +384,7 @@ def choose_round(ready, slots, budget, chunk, block, window, max_pages, preempti
 
 def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preemption,
              max_pages, block, target=None, ttft=None, closed_loop=False,
-             streaming=None, import_cost=None, cached=0, ep_policy="least_loaded", auto_cp=False, cp_chunks=None, dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
+             background=None, streaming=None, import_cost=None, cached=0, ep_policy="least_loaded", auto_cp=False, cp_chunks=None, dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
     for name, value in (("target_tpot_ms", target), ("target_ttft_ms", ttft)):
         if value is not None and (type(value) not in (int, float) or not isfinite(value) or value <= 0):
             raise ValueError(f"{name} must be finite and positive")
@@ -408,7 +408,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     for name, value in dict(budget=budget, chunk=chunk, max_pages=max_pages).items():
         if value is not None:
             dimensions(**{name: value})
-    budget = budget or plan.batch*(chunk or model.context)
+    budget = budget or plan.batch*(chunk or model.context)+(background.batch if background else 0)
     slots = min(plan.batch, budget)
     jobs = [Job(r, i % plan.dp, (i//plan.dp) % plan.ep, cached=cached) for i, r in enumerate(sorted(trace, key=lambda r: r.arrival_ms))]
     timeline = []
@@ -430,13 +430,24 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     dp_report = None
     graph_cache = [set() for _ in range(plan.dp)]
 
-    def run_round(replica, pending, history, step, now, caches, evaluate, allow_ep=True):
-        if cuda or auto_cp or import_cost:
+    def run_round(replica, pending, history, step, now, caches, evaluate, allow_ep=True,
+                  budget=budget, max_pages=max_pages, slots=slots):
+        bg = background.state(replica,now) if background else None
+        if bg:
+            budget -= bg["rows"]
+            slots = min(slots,budget)
+            if max_pages is not None:
+                max_pages -= bg["pages"]
+                if max_pages<1:
+                    raise Incompatible("background KV leaves no foreground pages")
+        if cuda or auto_cp or import_cost or bg:
             raw = evaluate
 
             def evaluate(parts, step):
-                result = raw(parts, step)
                 transfer_cost = import_cost(parts, replica) if import_cost else None
+                if bg:
+                    parts = background.merge(parts,bg)
+                result = raw(parts, step)
                 choices = result["_layouts"] if auto_cp else {None: result}
                 priced = {}
                 for name, option in choices.items():
@@ -465,7 +476,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                 job.initial_prediction = job.prediction
         ready = sorted(pending, key=rank)
         service_start = now
-        if dynamic or cuda:
+        if dynamic or cuda or background:
             caches = [{} for _ in range(plan.ep)]
         def choose_cap(launch):
             if not cp_chunks:
@@ -524,6 +535,9 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         waiting = [j for j in ready if j.request.id not in ids]
         end = now+cost["ms"]
         end = (yield end, proposal) or end
+        if bg:
+            background.commit(replica,end,bg)
+            cost["background"]=bg
         if cuda:
             if pools:
                 pools[replica].commit(cost.pop("_pool_pending"))
@@ -600,7 +614,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         if serving.contention != "none" or serving.max_inflight != 1:
             raise ValueError("streaming PP uses a single copy engine without bandwidth arbitration")
         streaming_moves = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
-               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost)
+               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background)
     elif distributed:
         from .dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,
@@ -647,6 +661,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     metrics["itl_ms"] = distribution(b-a for j in jobs for a, b in zip(j.times, j.times[1:]))
     mixed = [r["ms"] for r in timeline if len({l["decode"] for l in r["lanes"]}) == 2]
     elapsed = max(j.times[-1] for j in jobs)-jobs[0].request.arrival_ms
+    if background:
+        tokens = sum(background.next)*plan.ep*background.batch
+        metrics["background"] = dict(tokens=tokens,steps=background.next,
+                                     combined_output_tps=1000*(sum(r.output for r in trace)+tokens)/elapsed)
     errors = [j.initial_prediction-len(j.times) for j in jobs]
     metrics["forecast"] = dict(estimator=serving.estimator, mae=fmean(map(abs, errors)),
                                bias=fmean(errors), underpredicted=sum(e < 0 for e in errors))

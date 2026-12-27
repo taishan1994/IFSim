@@ -201,3 +201,9 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.18 异构逐层 KV 导入与流水 DMA
 
 指定 `kv_source=Plan(tp=2),cached_tokens=8,block=4`，目标可采用另一组 TP、CP、PP。按每层源和目的阶段、KV head 或潜变量、有效窗口和位置余数构造传输。GDN 按两侧 TP 的最小公倍数分片状态，目标每个 CP 副本保留一份。所有层先汇总到 GPU 对，再按最忙发送和接收端估算读、链路、写和启动耗时。目的页表对同一阶段只计最长有效范围。静态模式只在首块导入前景 KV，背景 Decode 已驻留。连续模式按首次消费外部前缀的请求组导入，抢占丢弃后重建需要重新导入。streaming 模式导入与运行中迁移共享串行 DMA 队列，导入位于首段计算之前，reshard.queue_ms 记录排队。
+
+## v1.20.19 连续前景、常驻背景与外部 KV 同时执行
+
+在自定义层 requests 调用中同时使用 `decode_batch=1, decode_history=4, decode_steps=3, kv_source=Plan(tp=2), cached_tokens=4`。各 DP 副本各 EP 源保留指定数量的常驻 Decode 序列，背景占用 token 预算及 KV 页，外部导入只计前景。上一背景 token 尚未离开末段时允许仅发射前景批次，并保留背景状态。decode_steps 是各副本背景提交上限，省略时跟随前景直到结束。metrics.background 独立列出生成量、各副本步数和合并吞吐，TTFT 和 TPOT 只统计前景。
+
+在项目根目录运行 `python examples/streaming_joint.py`。两层合成模型使用 CP2、PP2、DP2、每个 rank 14 页、在线预测、自动 CP、优先级抢占、跨副本迁移和私有图池。五个前景请求合计输出 19 个 token，背景输出 6 个。两次抢占导致重算 10 行，因此外部前缀共导入 7 次，合计 43,008 字节。运行中另有两次迁移，合计 13,312 字节。测试逐事件检查 DMA 区间互斥和页数上限。示例后半段单独演示逐请求投机。

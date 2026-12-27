@@ -1,3 +1,4 @@
+import itertools
 import unittest
 from dataclasses import replace
 
@@ -1207,3 +1208,64 @@ class ExtensionTests(unittest.TestCase):
         self.assertTrue(
             search(M, 4, pp_sizes=[2], cp_sizes=[2], batches=[2], requests=req, **opts)
         )
+
+    def test_background_trace_import(self):
+        layers = [{"attention": "gqa", "ffn": "dense"}] * 2
+        exp = {"architecture": {"layers": layers}}
+        opts = {
+            "experiment": exp,
+            "kv_source": Plan(tp=2),
+            "cached_tokens": 4,
+            "block": 2,
+            "decode_batch": 2,
+            "decode_history": 8,
+            "decode_steps": 2,
+            "max_num_batched_tokens": 6,
+            "requests": [Request("a", 12, 5), Request("b", 10, 3)],
+        }
+        p = Plan(pp=2, cp=2, batch=2)
+        for streaming in (False, True):
+            if streaming:
+                exp["pipeline"] = {"microbatch_size": 1, "streaming": True}
+            r = predict(M, p, **opts)
+            self.assertEqual(r.metrics["background"]["tokens"], 4)
+            self.assertEqual(r.metrics["reshard"]["requests"], 2)
+            self.assertTrue(all(x["tokens"] <= 6 for x in r.timeline))
+            active = [x for x in r.timeline if x.get("background", {}).get("rows")]
+            self.assertEqual([x["background"]["history"] for x in active], [8, 9])
+            self.assertGreaterEqual(active[1]["start_ms"], active[0]["end_ms"])
+            self.assertAlmostEqual(
+                r.metrics["background"]["combined_output_tps"], 12000 / r.elapsed_ms
+            )
+            self.assertTrue(
+                search(M, 4, batches=[2], pp_sizes=[2], cp_sizes=[2], **opts)
+            )
+
+    def test_joint_trace(self):
+        import contextlib
+        import io
+        import runpy
+        from pathlib import Path
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            x = runpy.run_path(
+                str(
+                    Path(__file__).resolve().parents[1]
+                    / "examples"
+                    / "streaming_joint.py"
+                )
+            )["r"]
+        self.assertEqual(x.metrics["background"]["tokens"], 6)
+        self.assertEqual(x.preemptions, 2)
+        self.assertEqual(x.recomputed_tokens, 10)
+        self.assertEqual(x.metrics["reshard"]["requests"], 7)
+        self.assertEqual(x.metrics["migration"]["count"], 2)
+        self.assertEqual(sum(len(a["token_ms"]) for a in x.requests), 19)
+        events = [r["reshard"] for r in x.timeline if "reshard" in r] + x.metrics[
+            "pipeline"
+        ]["copies"]
+        events.sort(key=lambda v: v["start_ms"])
+        self.assertTrue(
+            all(a["end_ms"] <= b["start_ms"] for a, b in itertools.pairwise(events))
+        )
+        self.assertTrue(all(max(row["reserved"]) <= 14 for row in x.timeline))
