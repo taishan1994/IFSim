@@ -791,6 +791,42 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v12026-draft-pp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.26 独立 Draft 与动态 PP
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12027" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.27 树形提议与动态验证
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12028-dma" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.28 多 DMA 引擎动态最大最小公平仲裁
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12029-monte-carlo" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.29 请求到达与投机接受路径联合 Monte Carlo
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3260,6 +3296,42 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v12026-draft-pp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.26 独立 Draft 与动态 PP
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12027" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.27 树形提议与动态验证
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12028-dma" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.28 多 DMA 引擎动态最大最小公平仲裁
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12029-monte-carlo" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.29 请求到达与投机接受路径联合 Monte Carlo
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3479,6 +3551,28 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <li>TTFT 汇总 45 个样本，TPOT 约束逐一检查 310 个相邻 token 间隔，包括同次提交的零间隔。joint_slo.failed_requests 逐项保留种子与 ID。search 的 target_ttft_ms、target_tpot_ms 和 token_slo 要求所有种子达标。只有首 token 时 TPOT 为空。</li>
 <li>置信区间按完整种子重采样。五个种子只适合功能复查。评估尾部风险应增加种子，并独立改变到达轨迹。本接口只随机化接受路径，输入请求保持固定。</li>
 </ul>
+<h2 id="v12026-draft-pp">v1.20.26 独立 Draft 与动态 PP<a class="headerlink" href="#v12026-draft-pp" title="Permanent link">&para;</a></h2>
+<p>在 requests 的 speculation 中用 draft 替换 heads。draft 接受 Model 或对应参数字典，词表须匹配。例如 <code>{"k":3,"draft":Model(64,1,4,2,16,128,512,4096),"acceptance":0.7}</code> 适用于词表 512 的目标模型。每个末级 EP rank 在同一 TP 组驻留一个独立 BF16 模型，使用通用 Planner 的 packed 算子，按最慢 rank 推进每一步。目标模型的其他 PP 级可继续执行。</p>
+<p>设目标已提交历史 H，Draft 可复用位置 D。第一步按 H+1−min(H,D) 行补齐历史并读取最新 token，其后每步读一行。首次不共享目标的外部 KV。迁移或抢占后按新位置重建。8 入、k=3 的第一次提议读取 9、1、1 行，全接受后下一步读 2 行，全拒绝后读 1 行。时间线 draft.passes.rows 可审计。按每个槽位两模型较短上下文上限为 Draft 保守预留 KV 和完整提示词工作区，连同权重计入末级常驻字节，见 draft_reserved_bytes。未模拟独立物理设备。</p>
+<h2 id="v12027">v1.20.27 树形提议与动态验证<a class="headerlink" href="#v12027" title="Permanent link">&para;</a></h2>
+<p>speculation 中增加 <code>tree=[2,4,4], k=3</code>，每项为该层总节点数。独立 Draft 首步从根取候选，随后依次处理 2、4 个父节点，线性预测头路径按候选行计投影。接受概率是每层存在可接受后继的条件概率，须由调用方提供。没有假定树宽自动提高接受率。</p>
+<p>预算、上下文或 KV 页不足时按完整层收缩。深度 d 的验证行 Q=1+Σwᵢ。历史为 H 时，逻辑可见注意力对为 QH+1+Σ(i+1)wᵢ，i 从 1 开始。用展平因果块加树掩码的保守工作量计时，包含被掩蔽的同级位置，不假设稀疏跳算。每个候选都占临时 KV 与 logits，仅一条路径推进历史。H=8 时本例验证 11 行，可见 121 对，全接受提交 4 行、丢弃 7 行。预算降至 6 行时只验证根与第一层。</p>
+<h2 id="v12028-dma">v1.20.28 多 DMA 引擎动态最大最小公平仲裁<a class="headerlink" href="#v12028-dma" title="Permanent link">&para;</a></h2>
+<p>不排空 PP 可设置 <code>serving={"dma_policy":"fair","contention":"full","copy_overlap":1,"max_inflight":2}</code> 和 <code>cuda={"dma_engines":2,"copy_streams":2}</code>。命令行使用 --dma-policy fair。默认 fifo 保留原预约行为。fair 下，外部导入可以提前入队，等待中的请求不能消费 KV，其他请求可以发射。异步导入明细位于 metrics.pipeline.imports，迁移位于 copies。</p>
+<p>对每个资源 r，从单位容量扣除已排定的 PP 和 Draft 计算需求，余量为 Cᵣ。复制阶段 i 的独占需求为 aᵢᵣ，归一化进度速度为 xᵢ。保持 0≤xᵢ≤1 和 Σ aᵢᵣxᵢ≤Cᵣ。所有未冻结速度从零同步增加，首次碰到瓶颈就冻结占用该资源的流，对剩余流继续分配。推进至下一次到达、计算边界或阶段结束，扣除 xᵢΔt 的剩余工作并重新求解。读、链路、写分别仲裁。例子中独占 4 ms 的传输在第 1 ms 遇到同端口 1 ms 的任务，两者共享至第 3 ms，前者随后独占到第 5 ms。</p>
+<p>公平性针对活跃 DMA 的归一化进度。计算预约优先，排队依旧先到先服务，copy_overlap 对首级的阻塞按独占服务时间折算。hbm 模式仅争用显存带宽，full 同时争用链路。</p>
+<h2 id="v12029-monte-carlo">v1.20.29 请求到达与投机接受路径联合 Monte Carlo<a class="headerlink" href="#v12029-monte-carlo" title="Permanent link">&para;</a></h2>
+<p>运行 <code>python examples/joint_monte_carlo.py</code>。在 experiment 内把 arrivals 与 speculation 并列传入 predict 或 search。例如：</p>
+<div class="highlight"><pre><span></span><code><span class="n">experiment</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"arrivals"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"process"</span><span class="p">:</span><span class="s2">"burst"</span><span class="p">,</span> <span class="s2">"qps"</span><span class="p">:</span><span class="mi">3000000</span><span class="p">,</span> <span class="s2">"burst_size"</span><span class="p">:</span><span class="mi">4</span><span class="p">},</span>
+    <span class="s2">"pipeline"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"streaming"</span><span class="p">:</span><span class="kc">True</span><span class="p">,</span> <span class="s2">"microbatch_size"</span><span class="p">:</span><span class="mi">2</span><span class="p">},</span>
+    <span class="s2">"speculation"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"draft"</span><span class="p">:</span><span class="n">draft</span><span class="p">,</span> <span class="s2">"tree"</span><span class="p">:[</span><span class="mi">2</span><span class="p">,</span><span class="mi">4</span><span class="p">,</span><span class="mi">4</span><span class="p">],</span> <span class="s2">"k"</span><span class="p">:</span><span class="mi">3</span><span class="p">,</span>
+                    <span class="s2">"acceptance"</span><span class="p">:[</span><span class="mf">0.8</span><span class="p">,</span><span class="mf">0.7</span><span class="p">,</span><span class="mf">0.6</span><span class="p">],</span> <span class="s2">"seeds"</span><span class="p">:[</span><span class="mi">2</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="mi">7</span><span class="p">,</span><span class="mi">11</span><span class="p">,</span><span class="mi">19</span><span class="p">]}</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>沿用 requests 的顺序、ID、长度和优先级，在每次仿真前生成新时间戳。第一个请求从 0 ms 开始。poisson 的间隔为指数分布，均值 1000/qps 毫秒。burst 是每 B 个请求同时到达，批间均值为 1000B/qps。regular 采用等间隔。bootstrap 对原始排序后相邻时间差有放回抽样，不传 qps。省略 arrivals 保留原始到达轨迹。不能与 closed_loop 同用。</p>
+<p>到达流按种子隔离，接受流按种子和请求 ID 隔离。不同布局复用同一组到达，所有事件重新调度。runs 中的 arrival_ms、rounds、queue_ms 和 p99_latency_ms 分别给出时间戳、逐请求验证次数、平均排队和该次运行的尾延迟。ci95.p99_latency_ms 是各次 P99 均值的区间，合并样本的 P99 见 metrics.latency_ms.p99。</p>
+<p>示例使用 12 个合成请求，每轮输出 84 个 token，五轮验证次数分别为 31、36、37、30、32，DMA 峰值均为 2。示例采用高到达率以便让微型模型产生竞争。仿真固定请求个数和长度，包含尾部排空时间，结果不代表稳态可持续 QPS。</p>
 
 
 
