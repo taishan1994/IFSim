@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from ifsim.core import dimensions
+from ifsim.hardware.core import dimensions
 from ifsim.serving.schedule import Incompatible
 
 

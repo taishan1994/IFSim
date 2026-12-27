@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import replace
 from math import ceil, isfinite
 
-from ifsim.core import dimensions
+from ifsim.hardware.core import dimensions
 from ifsim.execution_engine.accounting import device
 
 

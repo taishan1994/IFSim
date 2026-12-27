@@ -3,11 +3,11 @@ from dataclasses import asdict, dataclass
 from functools import lru_cache
 from math import ceil, isfinite
 
-from ifsim.config import DEVICES
-from ifsim.core import Work, dimensions
+from ifsim.hardware.device import DEVICES
+from ifsim.hardware.core import Work, dimensions
 from ifsim.serving.schedule import Incompatible
 from ifsim.hardware.residency import capacity, schedule_grid
-from ifsim.theory import tiling
+from ifsim.hardware.roofline import tiling
 
 
 @dataclass(frozen=True)

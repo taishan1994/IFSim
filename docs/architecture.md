@@ -2,18 +2,18 @@
 
 ## 八模块架构与源码入口
 
-从 v1.20.40 起，以下路径相对 `src/ifsim/`。新代码按职责分包，原顶层模块和 extensions 仍有部分实现用于兼容。表内同时列出已迁移代码和现有协作模块。
+v2.0.0 按八个包组织实现。旧版顶层模块和 `extensions` 保留兼容导入。下面的链接直接指向各包，表内文件名相对该包。
 
-| 包 | 职责 | 实现入口与协作文件 |
+| 包 | 职责 | 主要文件 |
 | --- | --- | --- |
-| Hardware | 峰值算力、多级访存、架构、网络参数 | hardware/core.py、hardware/tiles.py，配合 execution.py、systems.py、theory.py |
-| Operators | GEMM、Attention、GDN、MLA、DSA、MoE、量化 | operators/blocks.py、operators/tree.py，配合 kernels.py、latent.py、moe.py、precision.py |
-| Execution Engine | Kernel DAG、资源仲裁、内存生命周期、关键路径 | execution_engine/kernel.py、execution_engine/fair.py，配合 extensions/graph.py、cuda.py、graph_pool.py |
-| Model | Dense、MoE、混合、多模态与投机 | model/draft.py、model/tree.py、model/proposals.py，配合 config.py、extensions/architecture.py、extensions/multimodal.py |
-| Distributed | TP、PP、DP、EP、CP、集合通信、物理链路 | distributed/dma.py、distributed/tree.py，配合 context.py、context_kv.py、fabric.py、reshard.py |
-| Serving | 连续合批、前缀复用、弹性 PD、Agent、MPC | serving/streaming.py、serving/workloads.py、serving/__init__.py，配合 continuous.py、prefix_cache.py、elastic.py、agent.py、mpc.py |
-| Planner | 部署枚举、SLO、成本和 Pareto 筛选 | planner/__init__.py 的 predict、search，配合 extensions/frontier.py |
-| Validation | 解析算例、守恒、回归和敏感性 | validation/__init__.py、validation/ensemble.py 和 tests/ |
+| [Hardware](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/hardware) | 算力、带宽、显存、多级访存、GPU 架构 | core.py、device.py、systems.py、resources.py、execution.py、residency.py |
+| [Operators](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/operators) | 形状、工作量、注意力、GDN、MLA、DSA、MoE、量化 | registry.py、kernels.py、blocks.py、attention.py、tree.py、latent.py、moe.py、precision.py |
+| [Execution Engine](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/execution_engine) | 编译阶段、Kernel DAG、仲裁、内存生命周期、关键路径 | compiler.py、cuda.py、graph.py、arbitration.py、fair.py、memory.py、lifetime.py |
+| [Model](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/model) | 模型结构、层依赖、混合、多模态、投机 | schema.py、architecture.py、graph.py、multimodal.py、draft.py、proposals.py、tree.py |
+| [Distributed](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/distributed) | 并行布局、集合通信、物理网络、KV 重分片 | plan.py、topology.py、fabric.py、context.py、context_kv.py、reshard.py、dma.py |
+| [Serving](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/serving) | 请求、缓存、合批、弹性 PD、Agent、MPC | router.py、continuous.py、streaming.py、prefix_cache.py、pd.py、elastic.py、traffic.py、mpc.py |
+| [Planner](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/planner) | 部署预测、候选搜索、SLO、成本与 Pareto 前沿 | evaluate.py、optimization.py、api.py、engine.py、frontier.py、cli.py |
+| [Validation](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/validation) | 解析对照、守恒检查、多种子统计和敏感性 | cases.py、analytical.py、ensemble.py、metrics.py、analysis.py、__init__.py |
 
 ### 一次推演如何跨模块执行
 
@@ -33,9 +33,13 @@ print(audit(result))
 print(sensitivity(predict, model, result.plan, options, "block", [1, 2, 4]))
 ```
 
-### 迁移边界
+### 从 1.x 升级
 
-现有 Python 调用仍可使用 `from ifsim import predict, search`。旧 core、blocks 和 extensions 下的 draft、proposals、streaming、dma、fair、ensemble 转发到新实现。Planner 仍包含模型计价和候选搜索逻辑，静态与动态调度也保留各自的入口。上述包按职责协作，尚未把全部模型统一编译成同一个 Kernel DAG。新增参数和算例见 [Planner 理论模型扩展](extensions.md)。
+已有的 `from ifsim import Model, Plan, predict, search`、`python -m ifsim` 和命令行入口继续工作。旧模块引用与新实现指向同一批对象。请在开发新功能时直接导入所属包。同名的 `ifsim.attention(...)` 是叶子算子，`from ifsim.attention import AttentionConfig` 仍然可用。
+
+一次预测只构造一份部署资源和层图，`execution_engine.compiler.compile_phase` 绑定本次的量化策略、算子缓存和内存记录。静态、分块与动态请求共用这份计价程序。静态默认按串行累加，启用内核跟踪可查看 DAG，连续流水通过内核或阶段事件生成时间线。不同计时路径保留各自对并行和开销的假设，不能把串行时间与事件时间相加。
+
+在根目录运行 `python examples/architecture_v2.py`，可复核形状、资源估算、布局、DAG、预测和审计。完整历史实验参数见 [Planner 理论模型扩展](extensions.md)。
 
 ## 数据流
 
@@ -105,15 +109,15 @@ V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共
 | 模块 | 输入 → 输出 |
 | --- | --- |
 | [config.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/config.py) | HF JSON、硬件参数、并行度 → Model、Device、Plan |
-| [blocks.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py) | 当前卡形状 → 算子序列、常驻参数量 |
-| [planner.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py) | 逐层模型 → 各阶段显存、TTFT、TPOT 和全局吞吐 → 可行解排序 |
+| [blocks.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/blocks.py) | 当前卡形状 → 算子序列、常驻参数量 |
+| [planner/evaluate.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner/evaluate.py) | 逐层模型 → 各阶段显存、TTFT、TPOT 和全局吞吐 → 可行解排序 |
 | [命令行](search.md) | predict / search → 表格或 JSON |
 
 静态批次估算未加入请求调度、启动延迟、利用率校准和排队时间。
 
-新增算子时，在 `kernels.py` 返回 Work，导出到 `__init__.py`，再添加同名文档页和导航。文档构建会从示例提取字面参数，调用当前函数并嵌入结果和源码。
+新增算子时，在 `operators/kernels.py` 返回 Work，在 `operators/registry.py` 注册形状函数，并从顶层导出公开 API，再添加同名文档页和导航。文档构建会从示例提取字面参数，调用当前函数并嵌入结果和源码。
 
-[核心实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/core.py) · [AISim SOL 定义](https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/base.rs#L54)
+[核心实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/hardware/core.py) · [AISim SOL 定义](https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/base.rs#L54)
 
 ## v1.21.0 Hardware 统一资源接口
 
@@ -146,3 +150,7 @@ V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共
 ## v1.28.0 Validation 解析对照、守恒与逐种子审计
 
 `ifsim.crosscheck` 对齐静态、连续和混合角色的同形状请求。`validation.audit` 对静态检查资源与时间合法性，普通连续请求检查 token 数量和次序，streaming 额外校验依赖、阶段服务量与资源上限。在多种子 experiment 添加 `audit=True`，将每次运行的检查摘要写入 monte_carlo.audits。`validation.sensitivity` 固定其他配置逐个扫描参数。`tests/api_v12040.json` 保存升级前公开签名和六个数值算例。
+
+## v2.0.0 统一编译与历史迁移完成
+
+`python examples/architecture_v2.py` 展示八模块联合调用。Planner 负责组装资源、层图、策略和 Ledger，Execution Engine 统一编译阶段成本，服务场景通过同一计价回调获取内核程序。历史根模块、extensions 文件和命令行入口保留转发，内部实验按模块所有权分派。迁移无需改写原有 predict、search 参数，也不要求实测数据。默认串行路径、显式 DAG 和事件流水仍按各自的调度假设运行。

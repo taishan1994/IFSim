@@ -21,7 +21,7 @@ class System(NamedTuple):
 
     def topology(self, *, rack=False):
         """Assume independent NICs. Model a rack as one domain only on uniform NVLink."""
-        from ifsim.theory import Topology
+        from ifsim.distributed.topology import Topology
         if rack and (not self.per_rack or not self.inter_rack or self.link != self.inter_node):
             raise ValueError("no uniform rack domain for this system")
         size, rate = (self.per_rack, self.inter_rack) if rack else (self.per_node, self.inter_node)

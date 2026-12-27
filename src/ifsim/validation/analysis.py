@@ -2,18 +2,20 @@
 from collections import Counter
 from dataclasses import asdict, replace
 
-from ifsim.blocks import layer, kv_heads, layer_groups
+from ifsim.operators.blocks import layer, kv_heads, layer_groups
 from ifsim.hardware.execution import ExecutionProfile, Scenario, resolve_execution
 from ifsim.execution_engine.cuda import CudaConfig
 from ifsim.serving import ServingConfig
 from ifsim.serving.continuous import ContinuousResult
-from ifsim.config import Plan, WIDTH, DEVICES
-from ifsim.core import dimensions
+from ifsim.distributed.plan import Plan
+from ifsim.hardware.device import WIDTH, DEVICES
+from ifsim.hardware.core import dimensions
 from ifsim.serving.schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
 from ifsim.planner import predict, Incompatible, GIB
 from ifsim.operators.precision import policy, kv_width, tensor_crossover
 from ifsim.operators.moe import MoEConfig
-from ifsim.theory import critical_rows, expert_coverage, overlap
+from ifsim.hardware.roofline import critical_rows, overlap
+from ifsim.operators.coverage import expert_coverage
 
 
 def parameters(model):

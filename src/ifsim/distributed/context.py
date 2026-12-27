@@ -2,9 +2,9 @@
 from math import ceil
 
 from ifsim.operators.attention import _floor_sum, local_splits, nested_workspace, split_reduction
-from ifsim.blocks import kv_heads
+from ifsim.operators.blocks import kv_heads
 from ifsim.distributed.context_layout import layout
-from ifsim.core import Work
+from ifsim.hardware.core import Work
 from ifsim.hardware.execution import _cost
 from ifsim.serving.schedule import Incompatible
 

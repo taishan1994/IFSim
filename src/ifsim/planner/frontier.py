@@ -1,6 +1,6 @@
 """Robust search using explicit scenario envelopes, not confidence intervals."""
 
-from ifsim.core import positive
+from ifsim.hardware.core import positive
 
 
 def point(row, options, watts, hourly):
@@ -82,11 +82,11 @@ def frontier(search, args, options, cases=None, watts=None, hourly=None, only=Tr
             raise ValueError("unsupported scenario variable")
         opts = {**options, **changes}
         if isinstance(opts.get("device"), str):
-            from ifsim.config import DEVICES
+            from ifsim.hardware.device import DEVICES
 
             opts["device"] = DEVICES[opts["device"]]
         if isinstance(opts.get("topology"), dict):
-            from ifsim.theory import Topology
+            from ifsim.distributed.topology import Topology
 
             opts["topology"] = Topology(**opts["topology"])
         rows = base if name == "base" else search(*args, **opts)

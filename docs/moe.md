@@ -21,4 +21,4 @@
 
 若有真实路由分布，可用 [Grouped GEMM](kernels/grouped_gemm.md) 单独估算每卡工作量。[分组 MoE 路径](moe-pipeline.md)可按整数路由负载估算非均匀分配、专家权重访问和通信重叠。默认路径仍采用上面的覆盖近似。
 
-[查看 Python 实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py)
+[查看 Python 实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/blocks.py)

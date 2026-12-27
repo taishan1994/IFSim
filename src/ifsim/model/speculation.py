@@ -3,8 +3,8 @@
 from dataclasses import replace
 from functools import lru_cache
 
-from ifsim.config import Model
-from ifsim.core import dimensions
+from ifsim.model.schema import Model
+from ifsim.hardware.core import dimensions
 from ifsim.serving.schedule import Incompatible
 from ifsim.execution_engine.accounting import charge, device
 

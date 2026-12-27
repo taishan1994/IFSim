@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import NamedTuple
 
-from ifsim.core import dimensions
+from ifsim.hardware.core import dimensions
 
 
 @dataclass(frozen=True)

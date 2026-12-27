@@ -3,7 +3,7 @@
 from collections import OrderedDict
 from math import fsum, isclose, isfinite
 
-from ifsim.core import dimensions
+from ifsim.hardware.core import dimensions
 
 
 def overlap(target, draft):

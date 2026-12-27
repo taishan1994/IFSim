@@ -4,7 +4,7 @@ import itertools
 from dataclasses import replace
 from heapq import heappop, heappush
 
-from ifsim.core import dimensions, positive
+from ifsim.hardware.core import dimensions, positive
 from ifsim.execution_engine.cuda import CudaConfig
 from ifsim.execution_engine.accounting import charge
 

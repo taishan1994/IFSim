@@ -19,4 +19,4 @@ for op in swiglu(128, 4096, 6144):
 
 该例为 Qwen3‑8B 在 TP=2 下的局部 FFN。层输出另加一次 [AllReduce](kernels/collective.md)。
 
-[查看 Python 实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py)
+[查看 Python 实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/blocks.py)

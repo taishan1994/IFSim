@@ -2,13 +2,14 @@
 
 from math import ceil
 
-from ..config import Model, Plan
+from ifsim.model.schema import Model
+from ifsim.distributed.plan import Plan
 from ifsim.serving.continuous import Lane
 from ifsim.serving.schedule import Incompatible
 
 
 def pool_cards(pool):
-    from ..core import dimensions
+    from ifsim.hardware.core import dimensions
 
     if not isinstance(pool, dict) or set(pool) - {
         "workers",
@@ -52,11 +53,11 @@ class Draft:
         if pool is not None:
             from math import isfinite
 
-            from ..config import DEVICES
+            from ifsim.hardware.device import DEVICES
 
             self.cards = pool_cards(pool)
             self.free = [0.0] * pool.get("workers", 1)
-            from ..core import dimensions
+            from ifsim.hardware.core import dimensions
 
             self.minimum = pool.get("min_workers", len(self.free))
             self.live = self.minimum

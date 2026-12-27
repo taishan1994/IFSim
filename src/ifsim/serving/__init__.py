@@ -3,7 +3,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, replace
 from math import ceil, isfinite
 
-from ..core import dimensions
+from ifsim.hardware.core import dimensions
 from ifsim.serving.schedule import Incompatible
 
 

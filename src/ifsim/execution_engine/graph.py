@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 
-from ifsim.core import positive
+from ifsim.hardware.core import positive
 from .arbitration import rates
 from ifsim.execution_engine.accounting import charge
 

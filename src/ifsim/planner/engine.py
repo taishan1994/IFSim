@@ -3,20 +3,21 @@
 from importlib import import_module
 
 
-OWNERS={
-    "architecture":"ifsim.model.architecture",
-    "multimodal":"ifsim.model.multimodal",
-    "graph":"ifsim.execution_engine.graph",
-    "lifetime":"ifsim.execution_engine.lifetime",
-    "locality":"ifsim.hardware.locality",
-    "formats":"ifsim.operators.formats",
-    "pipeline":"ifsim.execution_engine.pipeline",
-    "network":"ifsim.distributed.network",
-    "experts":"ifsim.operators.experts",
-    "speculation":"ifsim.model.speculation",
-    "output_path":"ifsim.model.output_path",
+OWNERS = {
+    "architecture": "ifsim.model.architecture",
+    "multimodal": "ifsim.model.multimodal",
+    "graph": "ifsim.execution_engine.graph",
+    "lifetime": "ifsim.execution_engine.lifetime",
+    "locality": "ifsim.hardware.locality",
+    "formats": "ifsim.operators.formats",
+    "pipeline": "ifsim.execution_engine.pipeline",
+    "network": "ifsim.distributed.network",
+    "experts": "ifsim.operators.experts",
+    "speculation": "ifsim.model.speculation",
+    "output_path": "ifsim.model.output_path",
 }
 from ..execution_engine.accounting import charge as charge, device as device
+
 FEATURES = tuple(OWNERS)
 
 

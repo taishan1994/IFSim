@@ -194,3 +194,39 @@ class Architecture(unittest.TestCase):
         )
         self.assertEqual(set(y.metrics["monte_carlo"]["audits"]), {"7", "13"})
         self.assertTrue(sim.crosscheck(model, prompt=8, output=2)["aligned"])
+
+    def test_legacy_modules(self):
+        from importlib import import_module
+        from ifsim import planner
+
+        for name in sim._LEGACY_MODULES:
+            import_module("ifsim." + name)
+        for name in planner._LEGACY:
+            self.assertIsNotNone(getattr(planner, name))
+        self.assertIs(sim.kernels.gemm, sim.gemm)
+        self.assertTrue(callable(sim.attention))
+        from ifsim.planner.engine import OWNERS
+
+        for path in OWNERS.values():
+            self.assertTrue(callable(import_module(path).apply))
+
+    def test_package_ownership(self):
+        import ast
+
+        base = Path(sim.__file__).parent
+        domains = {
+            "hardware",
+            "operators",
+            "execution_engine",
+            "model",
+            "distributed",
+            "serving",
+            "planner",
+            "validation",
+        }
+        for domain in domains:
+            self.assertTrue((base / domain / "__init__.py").is_file())
+        for p in [*base.glob("*.py"), *(base / "extensions").glob("*.py")]:
+            for node in ast.parse(p.read_text(encoding="utf8")).body:
+                if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                    self.assertEqual(node.name, "__getattr__", str(p))

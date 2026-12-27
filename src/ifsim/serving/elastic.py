@@ -6,7 +6,7 @@ from itertools import product
 from math import ceil, inf
 from types import SimpleNamespace
 
-from ifsim.config import Plan
+from ifsim.distributed.plan import Plan
 from ifsim.serving.continuous import Request, distribution
 from ifsim.serving.joint_cache import unfinished
 from ifsim.serving.pd import EPS, PDConfig, run_pd

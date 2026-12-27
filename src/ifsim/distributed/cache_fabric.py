@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 from math import ceil, inf
 
-from ifsim.core import dimensions, positive
+from ifsim.hardware.core import dimensions, positive
 
 
 @dataclass(frozen=True)

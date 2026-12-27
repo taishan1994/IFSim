@@ -2,8 +2,8 @@
 from dataclasses import dataclass
 from math import ceil
 
-from ifsim.core import Work, dimensions, positive
-from ifsim.config import WIDTH
+from ifsim.hardware.core import Work, dimensions, positive
+from ifsim.hardware.device import WIDTH
 
 
 def kv_width(model, dtype, group):

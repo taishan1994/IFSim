@@ -468,8 +468,8 @@ for tp in (1, 2, 4):
 
 | 公式 | 现有实现 |
 | --- | --- |
-| 局部工作量与峰值速率 | [Work.on](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/core.py) |
-| 算子形状和通信位置 | [blocks.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py) |
-| 静态批次串行累计、显存和吞吐 | [planner.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py) |
+| 局部工作量与峰值速率 | [Work.on](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/hardware/core.py) |
+| 算子形状和通信位置 | [blocks.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/blocks.py) |
+| 静态批次串行累计、显存和吞吐 | [planner/evaluate.py](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner/evaluate.py) |
 
 v1.1 支持最大覆盖与均匀路由、分页 KV、分层通信和逐位置 Decode。主预测仍按均衡分片和串行 PP，流水线气泡与重叠可在[场景分析](distributed.md)中比较。

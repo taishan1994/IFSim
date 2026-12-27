@@ -3,8 +3,9 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, replace
 from math import ceil, lcm
 
-from ifsim.config import DEVICES, Plan
-from ifsim.core import dimensions
+from ifsim.hardware.device import DEVICES
+from ifsim.distributed.plan import Plan
+from ifsim.hardware.core import dimensions
 from ifsim.operators.precision import kv_width
 from ifsim.serving.schedule import Incompatible
 

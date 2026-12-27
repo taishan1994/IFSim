@@ -3,7 +3,7 @@
 from collections import Counter
 from math import ceil
 
-from ifsim.core import positive
+from ifsim.hardware.core import positive
 from ifsim.serving.schedule import Incompatible
 from ifsim.execution_engine.accounting import charge, device
 

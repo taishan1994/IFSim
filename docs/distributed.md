@@ -59,4 +59,4 @@ $$
 
 上例首个微批需要 15 ms，此后每 6 ms 完成一个，共 57 ms，平均阶段空闲比例约 29.82%。等时阶段退化为 (P−1)/(M+P−1)。此函数用于独立前向微批，不能自动处理跨步自回归依赖。主预测仍按单批串行经过 PP。
 
-[拓扑与流水线源码](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/theory.py)
+[物理拓扑源码](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/distributed/topology.py)

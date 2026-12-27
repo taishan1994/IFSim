@@ -1,5 +1,5 @@
 """Per-rank logical work. Special functions are counted separately from FLOPs."""
-from ifsim.core import Work, dimensions, positive
+from ifsim.hardware.core import Work, dimensions, positive
 
 
 def _row(rows, cols, width):

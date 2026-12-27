@@ -1,10 +1,10 @@
 """Integer MoE routing, grouped kernels and a two-engine EP pipeline."""
 from dataclasses import dataclass, replace
-from math import ceil, isfinite
+from math import isfinite
 
-from ifsim.blocks import Op, swiglu
-from ifsim.config import WIDTH
-from ifsim.core import Work, dimensions
+from ifsim.operators.blocks import Op, swiglu
+from ifsim.hardware.device import WIDTH
+from ifsim.hardware.core import Work, dimensions
 from ifsim.hardware.execution import Scenario, kernel_cost
 from ifsim.operators.precision import quantized_linear
 
@@ -190,7 +190,7 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
         compute, ops, _ = ranks[rank]
         intra, inter = exchange(flow, p, topology)
 
-        def transfer(size):
+        def transfer(size, intra=intra, inter=inter):
             link = intra*size/base.link
             net = inter*size/topology.network_rate(p) if inter else 0
             return (link+net)*1e6+(cfg.startup_us if intra+inter else 0)

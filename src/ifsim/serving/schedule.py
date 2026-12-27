@@ -1,7 +1,7 @@
 """Synchronous, equal-length prompt streams and a cohort of ongoing decoders."""
 from dataclasses import dataclass
 
-from ifsim.core import dimensions
+from ifsim.hardware.core import dimensions
 
 DEFAULT_MAX_NUM_BATCHED_TOKENS = 16384
 

@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass, replace
 from itertools import product
 from math import isfinite
 
-from ifsim.core import dimensions, positive
+from ifsim.hardware.core import dimensions, positive
 from ifsim.distributed.cache_fabric import CacheTopology
 from ifsim.distributed.reshard import reshard_kv
 from ifsim.serving.schedule import Incompatible

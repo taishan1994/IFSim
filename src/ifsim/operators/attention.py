@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from math import ceil, isfinite
 
-from ifsim.core import Work, dimensions
+from ifsim.hardware.core import Work, dimensions
 from ifsim.hardware.execution import Scenario, _cost
 from ifsim.operators.sparse import FUSION_MODES, LAYOUTS, SORTS
 from ifsim.serving.schedule import Incompatible

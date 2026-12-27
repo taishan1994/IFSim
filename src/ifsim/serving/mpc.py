@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from math import isfinite, sqrt
 
-from ifsim.core import dimensions
+from ifsim.hardware.core import dimensions
 
 
 @dataclass(frozen=True)

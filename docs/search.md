@@ -144,4 +144,4 @@ ifsim search examples/qwen3.8-27b --device b200 --cards 3 --batches 2 --prompt 5
 
 `metrics.runs` 保留每个种子的延迟分布、有效吞吐和单位成本。`metrics.search_metrics` 是搜索实际采用的统计，顶层 `metrics.latency_ms` 仍保留合并样本。开放流量可设置 `min_task_goodput`、`min_task_success`、`max_task_ms`、`max_task_p95_ms`、`max_task_p99_ms`，成本上限 `max_cost_per_task` 与 `max_cost_per_request` 二选一。
 
-[搜索源码](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py)
+[搜索源码](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner/optimization.py)

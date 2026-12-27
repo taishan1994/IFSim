@@ -3,7 +3,7 @@
 import itertools
 from math import ceil
 
-from ifsim.core import dimensions, positive
+from ifsim.hardware.core import dimensions, positive
 from ifsim.operators.precision import policy
 from ifsim.execution_engine.accounting import charge, device
 

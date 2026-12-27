@@ -61,4 +61,4 @@ for row in sensitivity(m, p, "batch", [1, 4, 16, 64]):
 
 二分搜索假设固定方案下容量和耗时随批量非递减。扫描可改变 Plan 字段、硬件速率或 prompt、output、dtype、kv_dtype、routing、block、prefix、topology、reserve。每次仅改变一项，遇到 OOM 的结果只供诊断。
 
-[报告实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/analysis.py) · [多卡与扩展效率](distributed.md)
+[报告实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/validation/analysis.py) · [多卡与扩展效率](distributed.md)

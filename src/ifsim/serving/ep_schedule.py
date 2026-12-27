@@ -37,7 +37,7 @@ def joint_round(queues, slots, budget, chunk, block, window, max_pages, preempti
             decisions.append({})
             continue
 
-        def isolated(lanes, pages, held):
+        def isolated(lanes, pages, held, i=i):
             parts = [([], 0, 0)]*groups
             parts[i] = (lanes, pages, held)
             return evaluate(parts, step)

@@ -2,9 +2,9 @@
 
 from dataclasses import asdict
 
-from ifsim.config import DEVICES
+from ifsim.hardware.device import DEVICES
 from ifsim.serving.continuous import Request
-from ifsim.core import dimensions
+from ifsim.hardware.core import dimensions
 from ifsim.serving.pd import PDConfig
 from ifsim.serving.traffic import RolePool, TrafficConfig
 

@@ -61,7 +61,7 @@ def resample(trace, config, seed):
 
 def workload_rows(trace, config, seed):
     from ifsim.serving.continuous import Request
-    from ..core import dimensions
+    from ifsim.hardware.core import dimensions
     from ifsim.serving.traffic import Length
 
     if (

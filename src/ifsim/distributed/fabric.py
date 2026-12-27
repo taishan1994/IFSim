@@ -7,7 +7,7 @@ from ifsim.execution_engine.cuda import commands, record
 EPS = 1e-12
 
 
-from ifsim.execution_engine.arbitration import rates, arbitrate
+from ifsim.execution_engine.arbitration import rates, arbitrate  # noqa: F401 - historical re-export
 
 
 class Fabric:

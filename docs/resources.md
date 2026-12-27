@@ -60,4 +60,4 @@ $$
 
 Wave 填充率衡量最后一轮空槽。Tile 填充率衡量边界填充浪费。两者都不等价于实测 SM 利用率，不能直接相乘作为峰值折扣。当前假设无 Split-K，驻留数由调用者提供。
 
-[函数源码](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/theory.py)
+[函数源码](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/hardware/roofline.py)

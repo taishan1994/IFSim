@@ -6,9 +6,10 @@ from heapq import heappop, heappush
 from itertools import count, product
 from math import ceil, inf, isfinite
 
-from ifsim.config import DEVICES, Device, Plan
+from ifsim.hardware.device import DEVICES, Device
+from ifsim.distributed.plan import Plan
 from ifsim.serving.continuous import Lane, Request, distribution
-from ifsim.core import dimensions, positive
+from ifsim.hardware.core import dimensions, positive
 from ifsim.execution_engine.cuda import CudaConfig, price_round
 from ifsim.execution_engine.graph_pool import GraphPool
 from ifsim.serving.pd_resources import RoundClock, arbitrate
@@ -18,7 +19,7 @@ from ifsim.serving.joint_cache import JointStore
 from ifsim.serving.agent import AgentGraph
 from ifsim.distributed.cache_fabric import CacheFabric
 from ifsim.serving.schedule import Incompatible
-from ifsim.theory import Topology
+from ifsim.distributed.topology import Topology
 
 ROUND_ENGINE = object()
 KERNEL_ENGINE = object()

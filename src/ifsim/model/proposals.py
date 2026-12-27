@@ -77,7 +77,7 @@ class Proposals:
         self.nodes = list(accumulate(self.tree, initial=1))
         if verify_kernel not in ("dense", "sparse"):
             raise ValueError("unknown verify_kernel")
-        from ..core import dimensions
+        from ifsim.hardware.core import dimensions
 
         if not isinstance(tree_tile, (list, tuple)) or len(tree_tile) != 2:
             raise ValueError("tree_tile needs Q and K dimensions")

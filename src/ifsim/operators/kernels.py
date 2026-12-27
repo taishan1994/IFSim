@@ -1,6 +1,6 @@
 """Per-rank work models. Widths are bytes per element."""
-from ifsim.core import Work, dimensions, positive
-from ifsim.operators.hybrid_kernels import (
+from ifsim.hardware.core import Work, dimensions, positive
+from ifsim.operators.hybrid_kernels import (  # noqa: F401 - public kernel re-exports
     rmsnorm,
     l2norm,
     fused_add_rmsnorm,

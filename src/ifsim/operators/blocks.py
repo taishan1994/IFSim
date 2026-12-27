@@ -3,9 +3,9 @@ from dataclasses import dataclass, replace
 
 from . import kernels as K
 from .registry import REGISTRY
-from ..core import Work, dimensions
+from ifsim.hardware.core import Work, dimensions
 from ifsim.operators.sparse import causal_count
-from ..theory import expert_coverage
+from ifsim.operators.coverage import expert_coverage
 from ifsim.operators.kernels import attention, collective, elementwise, topk
 
 

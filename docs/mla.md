@@ -30,4 +30,4 @@ Q 经过可选降维与升维。KV 从隐藏层投影到 r+p，保存压缩缓�
 
 例如 r=512、p=64，BF16 每个历史位置读取 1152 字节，按头共享一次。输入输出投影与缓存写入另计。此处采用逻辑布局，不含对齐填充、页表和真实内核重读。
 
-[查看 Python 实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py)
+[查看 Python 实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/blocks.py)

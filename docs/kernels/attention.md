@@ -46,6 +46,6 @@ Prefill 可设 `prefix=P`。令 f(n) 为上表的因果配对数，新增 S 行�
 
 ## 源码与依据
 
-参考实现 · [AISim 相关实现](https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/perf_database/attention.rs#L1121) · [IFSim Python](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/kernels.py)
+参考实现 · [AISim 相关实现](https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/perf_database/attention.rs#L1121) · [IFSim Python](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/kernels.py)
 
 <!-- source -->

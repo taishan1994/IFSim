@@ -2,7 +2,7 @@
 from math import ceil
 
 from ifsim.operators.attention import AttentionConfig, split_reduction
-from ifsim.core import Work, dimensions
+from ifsim.hardware.core import Work, dimensions
 from ifsim.hardware.execution import Scenario, _cost
 from ifsim.operators.sparse import causal_count, gather, page_count, positions, rank_slice, sparse_groups
 from ifsim.serving.schedule import Incompatible

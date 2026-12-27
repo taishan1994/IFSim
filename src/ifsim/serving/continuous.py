@@ -7,9 +7,9 @@ from statistics import fmean
 
 from ifsim.execution_engine.cuda import commands, price_round, record
 from ifsim.serving import ServingConfig, rebalance
-from ifsim.config import Plan
+from ifsim.distributed.plan import Plan
 from ifsim.serving.ep_schedule import assign, joint_round
-from ifsim.core import dimensions
+from ifsim.hardware.core import dimensions
 from ifsim.serving.schedule import Incompatible
 
 
@@ -708,7 +708,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                              copy_ms=ms, copy_wall_ms=stats["dma_wall_ms"], peak_inflight=stats["peak_dma"],
                              hidden_ms=ms*serving.copy_overlap,
                              exposed_ms=ms*(1-serving.copy_overlap))
-        for field, key in (("active_ms", "ms"), ("tokens", "tokens"), ("rounds", None)):
+        for metric_name, key in (("active_ms", "ms"), ("tokens", "tokens"), ("rounds", None)):
             values = [0]*plan.dp
             ends = [0]*plan.dp
             for row in timeline:
@@ -718,7 +718,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                     ends[i] = row["end_ms"]
                 else:
                     values[i] += row[key] if key else 1
-            dp_report[field] = values
+            dp_report[metric_name] = values
         metrics["dp"] = dp_report
         moves.extend(dp_report["events"])
     metrics["migration"] = dict(count=len(moves), bytes=sum(e["bytes"] for e in moves),

@@ -34,6 +34,6 @@ print(result.us, result.bottleneck)
 
 ## 源码与依据
 
-独立扩展 · [AISim 相关实现](https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/dsv41.rs#L345) · [IFSim Python](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/kernels.py)
+独立扩展 · [AISim 相关实现](https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/dsv41.rs#L345) · [IFSim Python](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/kernels.py)
 
 <!-- source -->

@@ -2,7 +2,7 @@
 
 from collections import Counter, OrderedDict
 
-from ifsim.core import dimensions, positive
+from ifsim.hardware.core import dimensions, positive
 from ifsim.execution_engine.accounting import charge, device
 
 

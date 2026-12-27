@@ -4,7 +4,8 @@ from collections import Counter
 from dataclasses import replace
 from math import ceil, inf
 
-from ifsim.config import DEVICES, Plan
+from ifsim.hardware.device import DEVICES
+from ifsim.distributed.plan import Plan
 from ifsim.serving.elastic import Gateway
 from ifsim.serving.joint_cache import unfinished
 from ifsim.serving.mpc import ControlModel, OnlineForecast, State, actions

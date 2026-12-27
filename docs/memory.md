@@ -59,4 +59,4 @@ for stage, mem in enumerate(r.stages):
     print(stage, vars(mem), mem.total / 2**30)
 ```
 
-[查看显存实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/planner.py)
+[查看显存实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/execution_engine/memory.py)

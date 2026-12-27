@@ -4,7 +4,7 @@ import itertools
 from dataclasses import replace
 from math import ceil, log2
 
-from ifsim.core import dimensions, positive
+from ifsim.hardware.core import dimensions, positive
 from ifsim.execution_engine.accounting import charge, device
 
 

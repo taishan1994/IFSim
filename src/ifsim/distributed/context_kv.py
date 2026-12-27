@@ -2,8 +2,8 @@
 from math import ceil, log2
 
 from ifsim.operators.attention import local_splits, nested_workspace, split_reduction
-from ifsim.blocks import kv_heads
-from ifsim.core import Work
+from ifsim.operators.blocks import kv_heads
+from ifsim.hardware.core import Work
 from ifsim.hardware.execution import _cost
 from ifsim.distributed.sparse import distributed_core, reorder
 from ifsim.operators.sparse import positions

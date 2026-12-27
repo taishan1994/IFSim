@@ -1,7 +1,7 @@
 """Local DSA unions after global Top-K. Do not merge rows across owners."""
 from math import ceil
 
-from ifsim.core import Work
+from ifsim.hardware.core import Work
 from ifsim.hardware.execution import _cost
 from ifsim.operators.latent import sort_work
 from ifsim.serving.schedule import Incompatible

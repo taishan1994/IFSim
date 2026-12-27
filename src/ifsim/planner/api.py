@@ -1,15 +1,15 @@
 """Opt-in Planner extensions. Keep all legacy calls on their original paths."""
 
-import itertools
 from dataclasses import replace
 from functools import wraps
 
 from ..validation.metrics import token_metrics
 
+
 def extended_predict(fn):
     @wraps(fn)
     def wrapped(model, plan=None, **options):
-        from ..config import Plan
+        from ifsim.distributed.plan import Plan
 
         plan = Plan() if plan is None else plan
         experiment = options.pop("experiment", None)
@@ -76,7 +76,7 @@ def extended_predict(fn):
                 raise ValueError(
                     "dynamic speculation requires k and a supported proposal configuration"
                 )
-            from ..core import dimensions as check
+            from ifsim.hardware.core import dimensions as check
 
             check(k=spec["k"], heads=spec.get("heads", 1))
             if "draft_pool" in spec and (
@@ -105,7 +105,7 @@ def extended_predict(fn):
                 for k in ("traffic", "pd", "prefix_cache", "agent")
             )
         ):
-            from ..core import dimensions
+            from ifsim.hardware.core import dimensions
 
             size = experiment["pipeline"]["microbatch_size"]
             dimensions(microbatch_size=size)

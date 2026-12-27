@@ -6,9 +6,9 @@ from itertools import product
 from math import ceil, inf, isfinite
 from random import Random
 
-from ifsim.config import Plan
+from ifsim.distributed.plan import Plan
 from ifsim.serving.continuous import Job, Request, distribution
-from ifsim.core import dimensions, positive
+from ifsim.hardware.core import dimensions, positive
 from ifsim.serving.mpc import MPCConfig
 from ifsim.serving.pd import Compute
 from ifsim.serving.schedule import Incompatible

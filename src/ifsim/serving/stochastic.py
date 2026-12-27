@@ -6,7 +6,7 @@ from math import ceil, isfinite
 from random import Random
 
 from ifsim.serving.continuous import Request, distribution
-from ifsim.core import dimensions
+from ifsim.hardware.core import dimensions
 
 
 def number(x, upper=float("inf")):

@@ -28,4 +28,4 @@ DeepSeek‑V3.2 在 [MLA](mla.md) 前使用索引器筛选历史位置。候选�
 
 这是全矩阵索引近似。未计因果剪枝、ReLU、头权重归约与分块选择带来的流量变化。
 
-[查看 Python 实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py)
+[查看 Python 实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/blocks.py)

@@ -1,7 +1,8 @@
 """Per-token service-level accounting."""
+
 import itertools
 from ifsim.serving.continuous import distribution
-from ..core import positive
+from ifsim.hardware.core import positive
 
 
 def token_metrics(rows, slo):
