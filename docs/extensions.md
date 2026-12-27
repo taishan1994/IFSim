@@ -12,12 +12,16 @@ print(r.extensions["tokens"])
 
 ## 如何选择入口
 
+`python examples/streaming_joint.py` 同时验证逐层配置、在线预测、自动 CP、抢占、迁移、外部前缀和常驻背景。后半段演示同一微批内的逐请求投机。
+
 运行 `python examples/planner_joint.py` 可复核不排空流水、独立接受路径和逐层混合并行三个算例。
 
 | 任务 | 参数 | 查看结果 |
 | --- | --- | --- |
 | 静态预测、分析与搜索 | `experiment`，可加 `review_decode` | Prediction 的 `extensions` 和各阶段增量 |
 | 连续批处理 | `requests` 搭配 `experiment.pipeline.microbatch_size` 或 `experiment.graph` | 每轮 timeline 的 pipeline 或 graph |
+| 逐层连续合批 | 可组合 architecture.layers、requests、decode_batch、kv_source | metrics.architecture、background、reshard |
+| 请求级投机 | speculation.request_paths，可搭配 pipeline.batches | extensions.speculation.paths 和 pipeline.token_ms |
 | 静态、连续批处理、PD、开放流量 | `token_slo` | 静态看 extensions，动态看 metrics，逐种子模式另看 by_seed |
 | 静态与开放流量搜索 | `frontier` | 同一部署在各情景下的结果和支配关系 |
 

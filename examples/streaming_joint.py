@@ -18,25 +18,25 @@ layers = [
         },
     },
 ]
-opts = dict(
-    experiment={
+opts = {
+    "experiment": {
         "architecture": {"layers": layers},
         "pipeline": {"microbatch_size": 1, "streaming": True},
     },
-    kv_source=Plan(tp=2),
-    cached_tokens=4,
-    block=1,
-    cp_algorithm="auto",
-    cp_chunk_sizes=[2, 4],
-    cuda={"cuda_graph": True, "graph_pool": "private"},
-    serving={
+    "kv_source": Plan(tp=2),
+    "cached_tokens": 4,
+    "block": 1,
+    "cp_algorithm": "auto",
+    "cp_chunk_sizes": [2, 4],
+    "cuda": {"cuda_graph": True, "graph_pool": "private"},
+    "serving": {
         "estimator": "online",
         "initial_output": 2,
         "dp_migration": "balance",
         "copy_overlap": 0.5,
     },
-    scheduling_policy="priority",
-)
+    "scheduling_policy": "priority",
+}
 
 req = [
     Request("a", 8, 8),

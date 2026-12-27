@@ -1229,6 +1229,7 @@ class ExtensionTests(unittest.TestCase):
                 exp["pipeline"] = {"microbatch_size": 1, "streaming": True}
             r = predict(M, p, **opts)
             self.assertEqual(r.metrics["background"]["tokens"], 4)
+            self.assertIsNotNone(r.mixed_max_ms)
             self.assertEqual(r.metrics["reshard"]["requests"], 2)
             self.assertTrue(all(x["tokens"] <= 6 for x in r.timeline))
             active = [x for x in r.timeline if x.get("background", {}).get("rows")]

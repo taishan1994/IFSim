@@ -659,7 +659,8 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     if cp_chunks:
         metrics["cp_chunk_sizes"] = cp_chunks
     metrics["itl_ms"] = distribution(b-a for j in jobs for a, b in zip(j.times, j.times[1:]))
-    mixed = [r["ms"] for r in timeline if len({l["decode"] for l in r["lanes"]}) == 2]
+    mixed = [r["ms"] for r in timeline if any(not l["decode"] for l in r["lanes"])
+             and (r.get("background", {}).get("rows") or any(l["decode"] for l in r["lanes"]))]
     elapsed = max(j.times[-1] for j in jobs)-jobs[0].request.arrival_ms
     if background:
         tokens = sum(background.next)*plan.ep*background.batch

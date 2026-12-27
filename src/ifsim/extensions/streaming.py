@@ -86,6 +86,8 @@ def replay(
             j.last_move = sum(steps)
             busy.remove(j.request.id)
             copying = None
+        if not active and not waiting:
+            break
         bg = [background.state(d, now) if background else None for d in range(plan.dp)]
         counts = [[0] * plan.ep for _ in free]
         reserved = [[s["pages"] if s else 0] * plan.ep for s in bg]
@@ -165,8 +167,6 @@ def replay(
             waiting.remove(j)
             if not j.initial_prediction:
                 j.initial_prediction = j.prediction
-        if not active and not waiting:
-            break
         wake = min(
             (j.request.arrival_ms for j in waiting if j.request.arrival_ms > now),
             default=inf,
