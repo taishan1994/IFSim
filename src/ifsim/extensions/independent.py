@@ -14,23 +14,41 @@ from .engine import charge, device
 
 
 def independent(
-    r, m, o, batches, k, paths, seed=0, rollback_us=0, draft=None, heads=0, tree=None
+    r,
+    m,
+    o,
+    batches,
+    k,
+    paths=None,
+    seed=0,
+    rollback_us=0,
+    draft=None,
+    heads=0,
+    tree=None,
+    request_paths=None,
 ):
     from ..planner import predict
 
     p = r.plan
     dimensions(k=k)
+    per_request = request_paths is not None
+    if per_request:
+        if paths is not None:
+            raise ValueError("choose paths or request_paths")
+        paths = request_paths
+        if len(paths) != p.batch:
+            raise Incompatible("request_paths must match local batch")
     if sum(batches) != p.batch:
         raise Incompatible("partition the batch")
     if (
         not batches
-        or len(paths) != len(batches)
+        or len(paths) != (sum(batches) if per_request else len(batches))
         or not isfinite(rollback_us)
         or rollback_us < 0
         or type(seed) is not int
     ):
         raise ValueError(
-            "one path per microbatch, integer seed and nonnegative rollback required"
+            "one path per requested unit, integer seed and nonnegative rollback required"
         )
     if o.get("prefix") or o.get("decode_batch") or (heads and draft is not None):
         raise ValueError("private prompts and one draft mechanism required")
@@ -128,57 +146,119 @@ def independent(
             if e["token"] == int(phase == "draft")
         ]
 
-    # Each chain is predetermined by its own acceptance draws; timing still
-    # depends on every other chain through the shared stage queues.
+    @lru_cache(None)
+    def engine(drafting):
+        from ..pd import KERNEL_ENGINE
+
+        return predict(d if drafting else m, p, requests=KERNEL_ENGINE, **pricing)
+
+    @lru_cache(None)
+    def packed(phase, shapes):
+        nonlocal space
+        from math import ceil
+
+        from ..continuous import Lane
+        from ..cuda import CudaConfig, price_round
+
+        b = len(shapes)
+        h, q = shapes[0]
+        if len(set(shapes)) == 1 or (heads and phase == "draft"):
+            return profile(b, phase, h, q)
+        drafting = phase == "draft"
+        z = d if drafting else m
+        if any(h + q >= z.context for h, q in shapes):
+            raise Incompatible("speculative history exceeds context")
+        # All target query rows require logits, including rejected branches.
+        lanes = [Lane(str(i), h, q, drafting, q, 0) for i, (h, q) in enumerate(shapes)]
+        pages = sum(ceil((h + q) / (o.get("block", 1) * p.kv_ranks)) for h, q in shapes)
+        parts = [(lanes, pages, 0)] * p.ep
+        cost = engine(drafting)(parts, 0, o.get("cp_algorithm", "ring"))
+        if not cost:
+            raise Incompatible("packed verification workspace")
+        row = [0.0] * p.pp
+        for stage, _, op in cost["_program"]:
+            row[stage] += op.ms
+        cuda = o.get("cuda")
+        if cuda:
+            price_round(
+                CudaConfig(**cuda) if isinstance(cuda, dict) else cuda,
+                cost,
+                parts,
+                set(),
+            )
+            row[0] += cost["cuda"]["overhead_ms"]
+        space = max(space, cost["peak_stage"]["activation"])
+        return row
+
     chains = []
     peak = 0
-    for i, b in enumerate(batches):
+    offset = 0
+    for micro, b in enumerate(batches):
+        ids = list(range(offset, offset + b)) if per_request else [micro]
+        offset += b
         chain = []
         if output > 1 and not heads:
-            chain.append(("draft_init", profile(b, "draft_init"), 0))
-        chain.append(("prefill", profile(b, "prefill"), 1))
-        n = 1
-        while n < output:
-            depth = min(k, output - n - 1)
-            nodes = sum(widths[:depth])
-            if probs[i] is None:
-                idx = len(traces[i])
-                if depth and idx >= len(paths[i]["accepted"]):
-                    raise ValueError("microbatch acceptance trace ended early")
-                a = min(depth, paths[i]["accepted"][idx]) if depth else 0
-            else:
-                a = 0
-                for prob in probs[i][:depth]:
-                    if rng[i].random() >= prob:
-                        break
-                    a += 1
-            h = prompt + n - 1
-            count = (
-                nodes
-                if not heads
-                else sum(
-                    max(widths[j : min(depth, j + heads)])
-                    for j in range(0, depth, heads)
+            chain.append(("draft_init", profile(b, "draft_init"), {}))
+        chain.append(("prefill", profile(b, "prefill"), dict.fromkeys(ids, 1)))
+        pos = dict.fromkeys(ids, 1)
+        while min(pos.values()) < output:
+            draft_steps = []
+            verify = []
+            emit = {}
+            released = 0
+            for i in ids:
+                n = pos[i]
+                if n >= output:
+                    continue
+                depth = min(k, output - n - 1)
+                nodes = sum(widths[:depth])
+                if probs[i] is None:
+                    idx = len(traces[i])
+                    if depth and idx >= len(paths[i]["accepted"]):
+                        raise ValueError("acceptance trace ended early")
+                    a = min(depth, paths[i]["accepted"][idx]) if depth else 0
+                else:
+                    a = 0
+                    for prob in probs[i][:depth]:
+                        if rng[i].random() >= prob:
+                            break
+                        a += 1
+                h = prompt + n - 1
+                weight = 1 if per_request else b
+                count = (
+                    nodes
+                    if not heads
+                    else sum(
+                        max(widths[j : min(depth, j + heads)])
+                        for j in range(0, depth, heads)
+                    )
                 )
-            )
-            for j in range(count):
-                chain.append(("draft", profile(b, "draft", h + min(j, depth - 1)), 0))
-            row = profile(b, "verify", h, nodes + 1).copy()
-            row[-1] += (nodes - a) * rollback_us / 1000
-            chain.append(("verify", row, a + 1))
-            traces[i].append(
-                {
-                    "history": h,
-                    "submitted": nodes,
-                    "accepted": a,
-                    "released": nodes - a,
-                    "committed": a + 1,
-                }
-            )
-            n += a + 1
-            peak = max(peak, nodes)
+                for j in range(count):
+                    if j == len(draft_steps):
+                        draft_steps.append([])
+                    draft_steps[j].extend([(h + min(j, depth - 1), 1)] * weight)
+                verify.extend([(h, nodes + 1)] * weight)
+                emit[i] = a + 1
+                released += nodes - a
+                traces[i].append(
+                    {
+                        "micro": micro,
+                        "history": h,
+                        "submitted": nodes,
+                        "accepted": a,
+                        "released": nodes - a,
+                        "committed": a + 1,
+                    }
+                )
+                pos[i] += a + 1
+                peak = max(peak, nodes)
+            for shapes in draft_steps:
+                chain.append(("draft", packed("draft", tuple(shapes)), {}))
+            row = packed("verify", tuple(verify)).copy()
+            row[-1] += released * rollback_us / 1000
+            chain.append(("verify", row, emit))
         chains.append(chain)
-    queue = [(0.0, i, 0, 0) for i in range(len(paths))]
+    queue = [(0.0, i, 0, 0) for i in range(len(batches))]
     free = [0.0] * p.pp
     events = []
     while queue:
@@ -200,7 +280,11 @@ def independent(
         if s + 1 < p.pp:
             heappush(queue, (end, i, index, s + 1))
         else:
-            times[i].extend([end] * emit)
+            if isinstance(emit, dict):
+                for idx, tokens in emit.items():
+                    times[idx].extend([end] * tokens)
+            else:
+                times[i].extend([end] * emit)
             if index + 1 < len(chains[i]):
                 first_stage = (
                     p.pp - 1 if heads and chains[i][index + 1][0] == "draft" else 0
@@ -230,6 +314,9 @@ def independent(
         extra,
     )
     flow = {"ms": barrier[-1], "batches": batches, "token_ms": times, "events": events}
+    if per_request:
+        flow["token_weights"] = [1] * len(times)
+        spec["unit"] = "request"
     return replace(
         out,
         extensions={**out.extensions, "pipeline": flow},

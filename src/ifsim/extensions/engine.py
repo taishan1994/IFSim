@@ -63,6 +63,11 @@ def run(result, model, options, experiment):
     if not isinstance(experiment, dict) or set(experiment) - set(FEATURES):
         raise ValueError("unknown experiment")
     validate(experiment)
+    if (
+        set(experiment) == {"speculation"}
+        and "request_paths" in experiment["speculation"]
+    ):
+        experiment = dict(experiment, pipeline={"batches": [result.plan.batch]})
     if set(experiment) == {"pipeline", "speculation"}:
         from .speculation import combined
 

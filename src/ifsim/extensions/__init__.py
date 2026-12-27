@@ -202,7 +202,9 @@ def extended_predict(fn):
                 report = token_metrics(
                     [
                         {"token_ms": row, "ttft_ms": row[0]}
-                        for row, b in zip(pp["token_ms"], pp["batches"])
+                        for row, b in zip(
+                            pp["token_ms"], pp.get("token_weights", pp["batches"])
+                        )
                         for _ in range(b)
                     ],
                     slo,

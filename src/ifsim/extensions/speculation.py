@@ -202,7 +202,7 @@ def apply(
 
 def combined(r, m, o, pipeline, speculation):
     """Synchronous full-batch draft, pipelined target, barrier before rollback."""
-    if "paths" in speculation:
+    if "paths" in speculation or "request_paths" in speculation:
         from .independent import independent
 
         if "acceptance" in speculation or "accepted" in speculation:

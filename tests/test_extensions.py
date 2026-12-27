@@ -1055,3 +1055,48 @@ class ExtensionTests(unittest.TestCase):
                 m, p, **opts, serving={**cfg, key: "cost_aware", "min_gain_ms": 100}
             )
             self.assertFalse(y.metrics["pipeline"]["copies"])
+
+    def test_request_paths(self):
+        def run(paths, batches):
+            return predict(
+                M,
+                Plan(pp=2, batch=3),
+                prompt=8,
+                output=8,
+                token_slo={},
+                experiment={
+                    "pipeline": {"batches": batches},
+                    "speculation": {"k": 2, "request_paths": paths},
+                },
+            )
+
+        paths = [{"acceptance": 0}, {"acceptance": 1}, {"accepted": [1, 2, 1]}]
+        r = run(paths, [2, 1])
+        s = r.extensions["speculation"]
+        flow = r.extensions["pipeline"]
+        self.assertEqual(s["rounds"], [7, 3, 3])
+        self.assertEqual(r.extensions["tokens"]["intervals"], 21)
+        self.assertEqual(flow["token_ms"][0][1], flow["token_ms"][1][1])
+        self.assertLess(flow["token_ms"][1][-1], flow["token_ms"][0][-1])
+        self.assertEqual(
+            len(
+                [
+                    e
+                    for e in flow["events"]
+                    if e["phase"] == "verify" and not e["micro"] and not e["stage"]
+                ]
+            ),
+            7,
+        )
+        self.assertAlmostEqual(r.output_tps * flow["ms"], 24000)
+        self.assertEqual(run(paths, [3]).extensions["speculation"]["rounds"], [7, 3, 3])
+        self.assertTrue(
+            search(
+                M,
+                1,
+                batches=[3],
+                prompt=8,
+                output=8,
+                experiment={"speculation": {"k": 2, "request_paths": paths}},
+            )
+        )

@@ -185,3 +185,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.14 不排空流水中的跨 EP 与 DP 迁移
 
 `serving={"estimator":"online","dp_migration":"cost_aware","migration":"balance","copy_overlap":0.5}` 分别要求 DP、EP 至少为 2，可与自动 CP、抢占和分块同时启用。以剩余预测行数 W 估算负载，移动 w 行的降幅为 min(w,W源−W目标−w)。balance 选择最大正降幅，cost_aware 再乘上源端最近一次每行服务时间并减去复制成本，要求收益超过 min_gain_ms。传输按各阶段有效 KV、状态、页表、链路及 HBM 计价。只迁移无在途计算的请求，源端保持所有权，目标预留页和槽位，复制完成才换卡。metrics.pipeline.copies 列出逐笔事件。使用单个串行复制引擎，copy_overlap 是允许首段继续发射的理论比例，已有后级计算继续运行，不模拟多 DMA 并发争用。
+
+## v1.20.15 投机微批内逐请求接受、回滚与退出
+
+`experiment={"pipeline":{"batches":[2,1]},"speculation":{"k":2,"seed":7,"request_paths":[{"acceptance":0},{"acceptance":1},{"accepted":[1,2,1]}]}}` 适用于本地 batch=3、输出 8。也可省略 pipeline，默认全批一组。按原始请求顺序分配独立随机流或确定性轨迹。每轮仅合并仍活跃请求的 Draft 和 Verify，相同形状复用静态计费，异形行走 Planner 的 packed 算子。每个 Verify 查询都计算 logits，序列本地注意力按各自历史计算。末段串行回滚总拒绝行数 × rollback_us。一次 Verify 可给不同请求提交不同数量的 token，完成即从下一轮退出。speculation.paths、pipeline.token_ms 和 token_slo 均按请求统计。各微批仍各自占用 PP 流水。示例三条路径分别执行 7、3、3 轮，第一组共用 7 次 Verify。
