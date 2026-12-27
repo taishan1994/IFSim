@@ -139,3 +139,9 @@ ifsim predict examples/qwen3-8b --device b200 --batch 3 --pp 2 --prompt 6 --outp
 - **接受率**。assumptions.distributions 给出每个深度在前序全部接受条件下的目标分布 p 和草稿分布 q。标准拒绝采样的条件接受率为 Σ min(pᵢ,qᵢ)。示例给出 0.75、0.5，两步都通过的概率为 0.375，未截断时每轮平均提交 2.125 个 token。数组是合成的同词表概率，不代表该模型的实际预测。
 - **前缀复用**。assumptions.cache.history 逐条访问完整块，以父前缀和当前块共同标识内容，按 LRU 淘汰。capacity 是块数。current 从头连续命中并保留所需 logits，示例两块容量下命中 2/6。静态批次复制相同的目标模型命中条件，草稿冷启动。只模拟当前查询前已驻留的前缀，不为旧请求保留额外显存。
 - **能耗**。search 的 `frontier={"watts":[100,400]}` 假设每卡平均功耗位于给定区间。按每请求卡秒数区间乘功耗上下端点，得到焦耳区间，样本列按上端计价。若未给功耗，保留 joules_per_watt 系数，不填实际焦耳。可以用 cases 替换完整 experiment，逐个比较缓存容量和候选分布。区间覆盖输入情景，不包含未给定的工作负载。
+
+## v1.20.7 不排空的 PP 连续调度
+
+`predict(m, Plan(pp=2,batch=4), requests=trace, experiment={"pipeline":{"microbatch_size":1,"streaming":True}})`。每个副本维护各阶段可用时刻 F，按到达、首段释放和末段完成事件推进。微批每段起点为 max(上一段结束,F)，按各 EP 源重新计价并取阶段最大值。首段可用即可接入其他就绪请求。相同请求的后续 chunk 或 token 必须等该请求离开末段。timeline 中的 pipeline.events 使用绝对毫秒，metrics.pipeline 给出最大在途微批数和阶段忙时。DP 活跃时长按区间并集合计。默认 streaming=False 保留轮末补位。
+
+固定放置，按已知输出长度预留完整 KV 页直至请求完成，满额时排队。支持分块、闭环、TP、EP 与 CUDA Graph，SLO 用于排序和结果过滤。此路径不做抢占、动态迁移、自动 CP 布局和串行内核重放。

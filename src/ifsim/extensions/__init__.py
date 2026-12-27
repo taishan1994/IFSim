@@ -67,7 +67,8 @@ def extended_predict(fn):
             options.get("requests") is not None
             and isinstance(experiment, dict)
             and set(experiment) == {"pipeline"}
-            and set(experiment["pipeline"]) == {"microbatch_size"}
+            and "microbatch_size" in experiment["pipeline"]
+            and set(experiment["pipeline"]) <= {"microbatch_size", "streaming"}
             and all(
                 options.get(k) is None
                 for k in ("traffic", "pd", "prefix_cache", "agent")
@@ -85,6 +86,10 @@ def extended_predict(fn):
                 raise ValueError(
                     "pipeline uses stage events instead of serial kernel replay"
                 )
+            streaming = experiment["pipeline"].get("streaming", False)
+            if type(streaming) is not bool:
+                raise ValueError("streaming must be boolean")
+            options["_streaming"] = streaming
             options["_microbatch"] = size
             experiment = None
         if not static and isinstance(experiment, dict) and set(experiment) == {"graph"}:

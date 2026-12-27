@@ -384,7 +384,7 @@ def choose_round(ready, slots, budget, chunk, block, window, max_pages, preempti
 
 def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preemption,
              max_pages, block, target=None, ttft=None, closed_loop=False,
-             import_cost=None, cached=0, ep_policy="least_loaded", auto_cp=False, cp_chunks=None, dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
+             streaming=None, import_cost=None, cached=0, ep_policy="least_loaded", auto_cp=False, cp_chunks=None, dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
     for name, value in (("target_tpot_ms", target), ("target_ttft_ms", ttft)):
         if value is not None and (type(value) not in (int, float) or not isfinite(value) or value <= 0):
             raise ValueError(f"{name} must be finite and positive")
@@ -594,7 +594,13 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                                     for j, x in zip(chosen, lanes)]))
         pending[:] = [j for j in pending if j.request.id not in finished]
 
-    if distributed:
+    if streaming:
+        from .extensions.streaming import replay
+        if distributed or serving.migration != "off" or import_cost or auto_cp or cp_chunks or serving.estimator != "oracle":
+            raise ValueError("streaming PP needs fixed placement, layouts and known lengths")
+        replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model.window, block,
+               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools)
+    elif distributed:
         from .dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,
                               run_round, evaluate, max_pages, target, ttft, timeline, fabric, cuda)
@@ -625,6 +631,11 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     reports = [j.report() for j in jobs]
     metrics = {k: distribution(r[k] for r in reports)
                for k in ("queue_ms", "wait_ms", "ttft_ms", "tpot_ms", "latency_ms")}
+    if streaming:
+        metrics["pipeline"] = {"max_inflight": max(r["pipeline"]["inflight"] for r in timeline),
+                               "stage_busy_ms": [sum(row["pipeline"]["events"][i]["end_ms"] -
+                                                     row["pipeline"]["events"][i]["start_ms"]
+                                                     for row in timeline) for i in range(plan.pp)]}
     if import_cost:
         imports = [x["reshard"] for x in timeline if "reshard" in x]
         metrics["reshard"] = {key: sum(e[key] for e in imports) for key in ("requests", "bytes", "ms")}
@@ -657,8 +668,14 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                              dma_wall_ms=0, peak_dma=0, stream_wait_ms=0, engine_wait_ms=0)
         for field, key in (("active_ms", "ms"), ("tokens", "tokens"), ("rounds", None)):
             values = [0]*plan.dp
+            ends = [0]*plan.dp
             for row in timeline:
-                values[row["replica"]] += row[key] if key else 1
+                i = row["replica"]
+                if streaming and key == "ms":
+                    values[i] += row["end_ms"]-max(row["start_ms"], ends[i])
+                    ends[i] = row["end_ms"]
+                else:
+                    values[i] += row[key] if key else 1
             dp_report[field] = values
         metrics["dp"] = dp_report
         moves.extend(dp_report["events"])

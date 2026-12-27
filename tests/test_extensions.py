@@ -664,3 +664,44 @@ class ExtensionTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             search(M, 1, frontier={"watts": [400, 100]})
+
+    def test_streaming_feedback(self):
+        cfg = {"pipeline": {"streaming": True, "microbatch_size": 1}}
+        req = [Request("a", 12, 3), Request("b", 12, 2, 1e-6), Request("c", 6, 1, 2e-6)]
+        opts = {
+            "requests": req,
+            "experiment": cfg,
+            "prefill_chunk_size": 6,
+            "target_ttft_ms": 1,
+            "target_tpot_ms": 1,
+        }
+        r = predict(M, Plan(pp=2, batch=2), **opts)
+        self.assertLess(r.timeline[1]["start_ms"], r.timeline[0]["end_ms"])
+        self.assertGreaterEqual(r.timeline[1]["start_ms"], 1e-6)
+        self.assertEqual(r.timeline[1]["lanes"][0]["id"], "b")
+        last = {}
+        stages = [0, 0]
+        for x in r.timeline:
+            for e in x["pipeline"]["events"]:
+                self.assertGreaterEqual(e["start_ms"], stages[e["stage"]])
+                stages[e["stage"]] = e["end_ms"]
+            for lane in x["lanes"]:
+                self.assertGreaterEqual(x["start_ms"], last.get(lane["id"], 0))
+                last[lane["id"]] = x["end_ms"]
+        self.assertEqual([len(x["token_ms"]) for x in r.requests], [3, 2, 1])
+        self.assertTrue(search(M, 2, batches=[2], pp_sizes=[2], **opts))
+        self.assertFalse(
+            search(M, 2, batches=[2], pp_sizes=[2], max_cache_pages=1, **opts)
+        )
+        single = {"requests": req[:1]}
+        self.assertAlmostEqual(
+            predict(M, Plan(pp=2), **single).elapsed_ms,
+            predict(M, Plan(pp=2), experiment=cfg, **single).elapsed_ms,
+        )
+        x = predict(
+            replace(M, experts=4, top=1, expert_dim=64),
+            Plan(pp=2, ep=2, batch=2),
+            cuda={"cuda_graph": True, "graph_pool": "private"},
+            **opts,
+        )
+        self.assertTrue(x.metrics["cuda"]["captures"])
