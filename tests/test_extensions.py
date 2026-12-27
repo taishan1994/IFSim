@@ -1,0 +1,22 @@
+import unittest
+from dataclasses import replace
+from ifsim import Model, Plan, predict, search, Request, DEVICES, PDConfig, TrafficConfig
+from ifsim.extensions import token_metrics
+
+M = Model(128, 2, 8, 2, 16, 256, 512, 4096)
+
+
+class ExtensionTests(unittest.TestCase):
+    def test_metrics(self):
+        rows = [dict(ttft_ms=1, token_ms=[1, 2, 3, 13])]
+        self.assertTrue(token_metrics(rows, {"mean_tpot_ms": 5})["met"])
+        self.assertFalse(token_metrics(rows, {"max_itl_ms": 5})["met"])
+        self.assertIsNone(predict(M, output=1, token_slo={}).extensions["tokens"]["mean_tpot_ms"])
+        self.assertFalse(search(M, 1, batches=[1], output=4, token_slo={"max_itl_ms": 1e-9}))
+        for opts in [
+            dict(requests=[Request("x", 8, 4)]),
+            dict(pd=PDConfig(prefill_device="h100")),
+            dict(traffic=TrafficConfig(qps=1000, duration_ms=10, warmup_ms=0, arrivals="regular")),
+        ]:
+            r = predict(M, prompt=8, output=4, token_slo={}, **opts)
+            self.assertEqual(r.metrics["tokens"]["intervals"], 3 * len(r.requests))

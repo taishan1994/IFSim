@@ -72,6 +72,8 @@ class Prediction:
     prefill_chunk_size: int | None = None
     background_tokens: int = 0
     execution: dict | None = None
+    extensions: dict = field(default_factory=dict)
+    decode_intervals: tuple = ()
 
     @property
     def peak(self):
@@ -251,6 +253,9 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
     return Memory(weight_bytes, cache, scratch+scratch_extra, reserve*GIB)
 
 
+from .extensions import extended_predict, extended_search
+
+@extended_predict
 def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             prompt=512, output=128, dtype="bf16", kv_dtype="bf16", reserve=2.0,
             topology: Topology | None = None, block=1, prefix=0, routing="maximum",
@@ -1221,6 +1226,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                           ep_policy=ep_policy, auto_cp=auto, cp_chunks=cp_chunk_sizes, dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)))
         return replace(result, execution=execution)
     # Decode positions are prompt+1 ... prompt+output-1.
+    intervals = []
     dec, dec_work = Counter(), Counter()
     for offset, length, bg in ((0, overlap_steps, decode_batch),
                                (overlap_steps, output-1-overlap_steps, 0)):
@@ -1238,6 +1244,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 submit_static(program, times, ("decode", bg),
                               Round(prompt+step-1, 1, bg, decode_history+len(rounds)+step-1, p.batch+bg),
                               work, length/len(steps))
+            if exact_decode:
+                intervals.append(sum(times.values()))
             if selected:
                 execution.setdefault("decode_samples", []).append(
                     dict(step=step, weight=length/len(steps)/(output-1), kernels=selected))
@@ -1296,9 +1304,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     return Prediction(p, tuple(stages), all(s.total <= device.gib*GIB for s in stages),
                       ttft, step if output > 1 else None, tps, dict(pre), dict(dec),
                       dict(pre_work), dict(dec_work), tuple(params), tuple(metadata),
-                      tuple(reports), mixed_mean, mixed_max, combined, prefill_chunk_size, bg_tokens, execution)
+                      tuple(reports), mixed_mean, mixed_max, combined, prefill_chunk_size, bg_tokens, execution, decode_intervals=tuple(intervals))
 
 
+@extended_search
 def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
            max_ttft_ms=None, max_tpot_ms=None, objective="throughput",
            max_mixed_ms=None, chunk_sizes=None, kv_split_sizes=None, kv_sources=None, dsa_fusion_sizes=None,

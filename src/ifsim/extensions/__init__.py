@@ -1,0 +1,89 @@
+"""Opt-in Planner extensions. Keep all legacy calls on their original paths."""
+
+from functools import wraps
+from dataclasses import replace
+from ..continuous import distribution
+from ..core import positive
+
+
+def token_metrics(rows, slo):
+    limits = {"mean_tpot_ms", "max_itl_ms", "p99_itl_ms", "mean_ttft_ms"}
+    if set(slo) - limits:
+        raise ValueError("unknown token SLO")
+    positive(**slo)
+    gaps = []
+    means = []
+    first = []
+    ttft = []
+    for row in rows:
+        if "token_ms" not in row:
+            continue
+        times = row["token_ms"]
+        ttft.append(row["ttft_ms"])
+        if len(times) > 1:
+            g = [b - a for a, b in zip(times, times[1:])]
+            gaps.extend(g)
+            first.append(g[0])
+            means.append(sum(g) / len(g))
+
+    def avg(xs):
+        return sum(xs) / len(xs) if xs else None
+
+    itl = distribution(gaps)
+    values = dict(
+        mean_tpot_ms=avg(means),
+        max_itl_ms=max(gaps, default=None),
+        p99_itl_ms=itl["p99"] if itl else None,
+        mean_ttft_ms=avg(ttft),
+    )
+    return dict(
+        **values,
+        itl_ms=itl,
+        token_weighted_ms=avg(gaps),
+        first_gap_ms=distribution(first),
+        requests=len(ttft),
+        intervals=len(gaps),
+        met=all(values[k] is None or values[k] <= v + 1e-9 for k, v in slo.items()),
+    )
+
+
+def extended_predict(fn):
+    @wraps(fn)
+    def wrapped(model, plan=None, **options):
+        from ..config import Plan
+
+        plan = plan or Plan()
+        slo = options.pop("token_slo", None)
+        static = all(options.get(k) is None for k in ("traffic", "requests", "pd", "prefix_cache", "agent"))
+        if static and slo is not None:
+            options["exact_decode"] = True
+        result = fn(model, plan, **options)
+        if slo is None:
+            return result
+        if static:
+            t = result.ttft_ms
+            times = [t]
+            for gap in result.decode_intervals:
+                times.append(times[-1] + gap)
+            report = token_metrics([dict(token_ms=times, ttft_ms=t)], slo)
+            report["synchronous_requests"] = plan.requests
+            return replace(result, extensions={**result.extensions, "tokens": report})
+        rows = result.requests
+        if getattr(result, "traffic", None):
+            cfg = result.traffic
+            rows = [r for r in rows if cfg.warmup_ms <= r["arrival_ms"] < cfg.horizon]
+        result.metrics["tokens"] = token_metrics(rows, slo)
+        return result
+
+    return wrapped
+
+
+def extended_search(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        rows = fn(*args, **kwargs)
+        if kwargs.get("token_slo") is not None:
+            rows = [r for r in rows if getattr(r, "extensions", getattr(r, "metrics", {}))["tokens"]["met"]]
+        return rows
+
+    return wrapped

@@ -134,6 +134,7 @@ class Job:
     ready: float | None = None
     worst: float = 0.
     first_gap: float | None = None
+    token_ms: list | None = None
     decode_wait: float | None = None
     payload: int = 0
     overlap: float = 0.
@@ -546,7 +547,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                             ttft_ms=j.first-j.arrival, first_ms=j.first, kv_ready_ms=j.ready,
                             transfer_tail_ms=j.ready-j.first, payload_bytes=j.payload,
                             overlap_ms=j.overlap, decode_wait_ms=j.decode_wait,
-                            first_gap_ms=j.first_gap, end_ms=now,
+                            token_ms=j.token_ms, first_gap_ms=j.first_gap, end_ms=now,
                             latency_ms=now-j.arrival, max_gap_ms=j.worst if r.output > 1 else None,
                             tpot_ms=(now-j.first)/(r.output-1) if r.output > 1 else None))
         if j.d >= 0 and not (fabric and j in store.returning):
@@ -624,11 +625,13 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                         store.publish(j, now, clock.duration*store.width/clock.event["tokens"])
                     if lane.emit:
                         j.first = j.last = now
+                        j.token_ms = [now]
                         j.generated = 1
                         release(j)
                         if j.req.output == 1:
                             finish(j)
                 else:
+                    j.token_ms.append(now)
                     gap = now-j.last
                     if j.generated == 1:
                         j.first_gap = gap

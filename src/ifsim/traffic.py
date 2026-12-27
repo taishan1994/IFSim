@@ -478,7 +478,7 @@ class Replay:
                 worker=w.id,
                 queue_ms=j.first_start - r.arrival_ms,
                 ttft_ms=first,
-                max_gap_ms=gap,
+                token_ms=j.times, max_gap_ms=gap,
                 latency_ms=self.now - r.arrival_ms,
                 met=first <= self.ttft + EPS and gap <= self.gap + EPS,
             )
