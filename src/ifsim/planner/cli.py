@@ -300,6 +300,7 @@ def main():
                 options["certify"]=json.load(f)
             if not isinstance(options["certify"],dict):
                 parser.error("--certify expects a JSON object")
+            options["certify"].setdefault("keep",a.limit or 5)
             if a.certificate_log:
                 from pathlib import Path
                 destination = Path(a.certificate_log)

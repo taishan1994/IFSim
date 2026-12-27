@@ -1413,3 +1413,60 @@ class Attribution(unittest.TestCase):
         self.assertIn(
             "integrated.attribution", verification(r, M, dict(output=4), {})["failed"]
         )
+
+
+class Bounded(unittest.TestCase):
+    def test_grid(self):
+        logs = [[], []]
+
+        def run(i, k):
+            return s.search(
+                M,
+                1,
+                certify=dict(keep=k, log=logs[i], plans=[{}], multiple=2),
+                batches=[1, 2, 3, 4],
+                prompt=16,
+                output=4,
+            )
+
+        a = run(0, None)
+        b = run(1, 2)
+        self.assertEqual(logs[0], logs[1])
+        self.assertEqual(
+            [(v.plan, v.output_tps) for v in a[:2]], [(v.plan, v.output_tps) for v in b]
+        )
+        self.assertEqual(b[0].metrics["certificate"]["candidates"], 4)
+        self.assertEqual(b[0].metrics["certificate"]["returned"], 2)
+        with self.assertRaises(ValueError):
+            run(1, 0)
+
+    def test_replay(self):
+        cfg = dict(
+            traffic=dict(
+                qps=1000,
+                duration_ms=4,
+                warmup_ms=0,
+                arrivals="regular",
+                seeds=[2, 3],
+                min_samples=1,
+            ),
+            prompt=16,
+            output=4,
+            batches=[1],
+            objective="latency",
+        )
+        log = []
+        opt = dict(
+            log=log,
+            plans=[{}],
+            keep=1,
+            uncertainty=dict(draws=40, upper=dict(tpot_ms=0.01)),
+            variants=dict(
+                fast=dict(integrated=dict(host=dict(detokenize_us=50))),
+                slow=dict(integrated=dict(host=dict(outbound_ms=0.25))),
+            ),
+        )
+        x = s.search(M, 1, **cfg, certify=opt)[0]
+        self.assertEqual(log[0]["status"], "rejected")
+        self.assertTrue(x.metrics["certificate"]["replayed"])
+        self.assertEqual(x.metrics["certificate"]["cases"], log[1]["cases"])

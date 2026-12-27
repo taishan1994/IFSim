@@ -205,3 +205,9 @@ rows = s.search(m, 3, pd={"bandwidth_gbs":50}, batches=[1,2], prompt=16, output=
 按融合、访存事务、Tile 搬运、设备固定开销、资源预留、可并行分支和通信依次计算差分。改变顺序可能改变单项归因，不能把各自单独开启的差分再次相加。base_ms 是该次编译替换内核价格之前的时间，已包含按当前策略确定的形状、路由或专家负载。要对比完整旧策略需重新运行 integrated=False。
 
 动态运行中按观测到的 Prefill、混合轮、Decode 和种子归类，scope 为 recorded_rounds。各组是已记录轮次的累计服务时间，可能跨实例并发。实际总耗时和吞吐使用事件时钟；PD 和开放流量加 `trace=True` 到相应场景配置才能保留明细。
+
+## v2.8.24 有界轨迹保留与确定性复核
+
+长输出闭环建议设置 `certify={'plans':[{}], 'multiple':10, 'keep':1, 'log':log}`。所有候选的数值摘要、场景与拒绝原因始终进入 log。完整轨迹仅为排名前 keep 个可行方案以及正在评估的候选保留。筛选顺序与不传 keep 一致。若区间或 Pareto 筛选改变了入选范围，重新执行未留轨迹的入选方案并核对全部基础场景指标，差异会报错。certificate 的 candidates、accepted 是全网格计数，returned 是本次返回数量，replayed 标记是否额外重放。
+
+Python 默认仍返回全部通过项。CLI 默认按 --limit 限制保留数，未指定时取 5。keep 只影响运行 IFSim 所需的内存和重放次数，模型的理论显存、服务量与搜索得分不受影响。

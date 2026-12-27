@@ -249,6 +249,9 @@ def certify(
     dimensions(cards=cards)
     cfg = dict(certify)
     log = cfg.pop("log", [])
+    keep = cfg.pop("keep", None)
+    if keep is not None:
+        dimensions(keep=keep)
     variants = cfg.pop("variants", {"default": {}})
     cases = cfg.pop("cases", {})
     only = cfg.pop("pareto", False)
@@ -385,6 +388,28 @@ def certify(
     metric = OBJECTIVES[objective]
     winners = []
     start = len(log)
+    detailed = {}
+
+    def evaluate(plan, inputs):
+        if not agent or traffic:
+            return predict(model, plan, **inputs)
+        from .pool_certificate import capture
+
+        token = capture.set(True)
+        try:
+            return predict(model, plan, **inputs)
+        finally:
+            capture.reset(token)
+
+    def ordering(item):
+        w = item[0]["worst"]
+        return (
+            w[metric] * (1 if metric in MINIMIZE else -1),
+            -w["good_qps"],
+            w["latency_p99_ms"],
+            w["peak_bytes"],
+        )
+
     seen = set()
     for plan, v, b, qps, chunk in product(
         layouts, variants, batches or [None], rates, chunks
@@ -432,20 +457,11 @@ def certify(
                 if need > cards:
                     raise Incompatible("inventory")
                 validate(model, p)
-                if agent and not traffic:
-                    from .pool_certificate import capture
-
-                    token = capture.set(True)
-                    try:
-                        r = predict(model, p, **opts)
-                    finally:
-                        capture.reset(token)
-                else:
-                    r = predict(model, p, **opts)
+                r = evaluate(p, opts)
                 if getattr(r, "cards", 0) > cards:
                     raise Incompatible("inventory")
                 if name == "base":
-                    base = r
+                    base, base_inputs = r, opts
                 results = list(summaries(r, opts, cards, price, limits))
                 if traffic and not r.metrics.get("tokens", {}).get("met", True):
                     for row in results:
@@ -481,7 +497,11 @@ def certify(
             concurrency = base.metrics["monte_carlo"]["concurrency"]
         worst.update(concurrency=concurrency, qps=qps)
         record.update(worst=worst, status="accepted")
-        winners.append((record, base))
+        winners.append((record, (p, base_inputs)))
+        detailed[id(record)] = (record, base)
+        if keep is not None and len(detailed) > keep:
+            last = sorted(detailed.values(), key=ordering)[-1][0]
+            del detailed[id(last)]
     if uncertainty is not None:
         from ifsim.validation.paired import describe
 
@@ -494,6 +514,25 @@ def certify(
         row["pareto"] = not any(
             dominates(other["worst"], row["worst"], keys) for other, _ in winners
         )
+    selected = [
+        pair for pair in sorted(winners, key=ordering) if pair[0]["pareto"] or not only
+    ][:keep]
+    output = []
+    for row, (p, inputs) in selected:
+        saved = detailed.get(id(row))
+        if saved:
+            r = saved[1]
+        else:
+            # A bound on the uncertainty interval or a Pareto filter may
+            # remove a higher-ranked entry after the ordinary SLO gates.
+            r = evaluate(p, inputs)
+            fresh = list(summaries(r, inputs, cards, price, limits))
+            if traffic:
+                for item in fresh:
+                    item["holdout"] = item.get("seed") in holdout_seeds
+            if fresh != row["cases"]["base"]:
+                raise ValueError("selected plan changed during deterministic replay")
+        output.append(r)
         target = r.metrics if hasattr(r, "metrics") else r.extensions
         target["certificate"] = dict(
             **row,
@@ -504,15 +543,11 @@ def certify(
             evaluations=(len(log) - start) * len(cases),
             pareto_axes=sorted(keys),
             inventory=cards,
+            **(
+                {"keep": keep, "returned": len(selected), "replayed": saved is None}
+                if keep is not None
+                else {}
+            ),
         )
 
-    def ordering(item):
-        w = item[0]["worst"]
-        return (
-            w[metric] * (1 if metric in MINIMIZE else -1),
-            -w["good_qps"],
-            w["latency_p99_ms"],
-            w["peak_bytes"],
-        )
-
-    return [r for row, r in sorted(winners, key=ordering) if row["pareto"] or not only]
+    return output
