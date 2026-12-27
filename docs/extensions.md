@@ -318,3 +318,13 @@ streaming 下设置 `serving={"dma_policy":"joint","contention":"full","copy_ove
 在 experiment 下加入 `workload={"count":{"uniform":[6,12]},"prompt":{"minimum":8,"maximum":32,"alpha":1.5},"output":[1,4,8,12]}`。三个字段分别支持固定正整数、闭区间均匀分布、截断 Pareto 和经验列表。列表有放回等概率抽样，重复值提高概率。Pareto 沿用 traffic.Length 的逆分布采样。模板按输入顺序循环使用，新增 ID 带序号。随机数量时使用共享接受模型。输入必须大于缓存前缀且总长度满足上下文，非法样本不静默裁剪。
 
 按种子、字段、序号隔离抽样，再按 arrivals 生成到达，提交整个事件循环。每轮在 runs.lengths 保存实际长度。总输出吞吐=1000Σ输出/Σ耗时毫秒，input_tps 和 qps 同理。TTFT 按请求汇总，TPOT 排除仅生成首 token 的请求。吞吐区间按整轮同时重采样输出和时间，其他区间对应各轮统计量的均值。未设置 workload 时保持原始请求。
+
+## v1.20.34 树宽与逐层接受率关联
+
+在动态 speculation 中启用 `width_model={"correlation":0.25}`，此时 acceptance 表示单个候选的成功概率。省略 width_model 时沿用原来的逐层概率。确定性 accepted 轨迹不经过概率变换。
+
+设上一层总节点数 m，当前层宽度 w。假定后继均匀分配且当前路径的父节点等概率，令 b=⌊w/m⌋，r=w mod m。对有 n 个候选的父节点，概率 ρ 时所有候选共享同一伯努利结果，否则独立。于是 F(0)=0，n>0 时 F(n)=ρp+(1−ρ)[1−(1−p)ⁿ]。该层条件接受率 a=(1−r/m)F(b)+(r/m)F(b+1)。每轮期望提交量为 1+Σᵢ∏ⱼ₌₁ⁱaⱼ，上限按实际验证深度和剩余输出裁剪。见 paths 中 conditional 与 expected_commit。宽度 [2,4,4]、p=0.5、ρ=0 时为 [0.75,0.75,0.5]。这是覆盖概率假设，不能从模型参数推断真实命中率。
+
+### 六卡联合示例
+
+运行 `python examples/pooled_tree.py`。四卡目标池（DP2、PP2）搭配两卡独立 Draft，启用 sparse、joint、外部 KV、动态预留、突发到达和随机长度。五个种子分别产生 11、8、8、10、8 个请求，共 570 个输入和 310 个输出 token，验证轮数分别为 20、11、25、21、16。采用微型模型验证计费和依赖，不作为硬件性能基准。

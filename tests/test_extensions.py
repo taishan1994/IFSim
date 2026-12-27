@@ -1824,3 +1824,33 @@ class ExtensionTests(unittest.TestCase):
         y = predict(M, Plan(batch=2), **opts)
         self.assertIsNone(y.tpot_ms)
         self.assertNotIn("tpot_ms", y.metrics["monte_carlo"]["ci95"])
+
+    def test_width_coverage(self):
+        from ifsim.extensions.proposals import coverage
+
+        self.assertEqual(coverage([2, 4, 4], [0.5] * 3, 0), [0.75, 0.75, 0.5])
+        self.assertEqual(coverage([2, 4, 4], [0.5] * 3, 1), [0.5] * 3)
+        self.assertEqual(coverage([2, 1], [1, 1], 0), [1, 0.5])
+        spec = {
+            "k": 3,
+            "tree": [2, 4, 4],
+            "acceptance": 0.5,
+            "width_model": {"correlation": 0.5},
+            "verify_kernel": "sparse",
+            "draft": Model(64, 1, 4, 2, 16, 128, 512, 4096),
+            "draft_pool": {"workers": 1},
+        }
+        opts = {
+            "requests": [Request("a", 8, 5)],
+            "experiment": {"speculation": spec},
+            "cached_tokens": 4,
+            "kv_source": Plan(),
+            "serving": {"dma_policy": "joint", "contention": "full"},
+        }
+        r = search(M, 3, pp_sizes=[2], batches=[1], **opts)[0]
+        path = r.metrics["speculation"]["paths"]["a"][0]
+        self.assertEqual(path["conditional"], [0.625, 0.625, 0.5])
+        self.assertAlmostEqual(path["expected_commit"], 1 + 0.625 + 0.625**2 * 1.5)
+        spec["width_model"]["correlation"] = 1.1
+        with self.assertRaisesRegex(ValueError, "correlation"):
+            predict(M, Plan(), **opts)

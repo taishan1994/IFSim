@@ -1,8 +1,25 @@
-"""Linear multi-token heads on the final pipeline stage."""
+"""Dynamic proposal generation, tree verification and conditional acceptance."""
 
 from dataclasses import replace
 from math import ceil, isfinite
 from random import Random
+
+
+def coverage(widths, probabilities, correlation):
+    """Balanced children per parent. Mix shared and independent Bernoulli trials."""
+    result = []
+    parents = 1
+    for width, p in zip(widths, probabilities):
+        full, extra = divmod(width, parents)
+
+        def hit(n, p=p):
+            if not n:
+                return 0.0
+            return correlation * p + (1 - correlation) * (1 - (1 - p) ** n)
+
+        result.append((hit(full) * (parents - extra) + hit(full + 1) * extra) / parents)
+        parents = width
+    return result
 
 
 class Proposals:
@@ -18,6 +35,7 @@ class Proposals:
         draft_pool=None,
         tree=None,
         verify_kernel="dense",
+        width_model=None,
         seed=0,
         acceptance=None,
         accepted=None,
@@ -46,6 +64,13 @@ class Proposals:
 
             raise Incompatible("tree sparse kernel requires local prefill")
         self.sparse = verify_kernel == "sparse"
+        if width_model is not None and (
+            not isinstance(width_model, dict)
+            or set(width_model) - {"correlation"}
+            or not 0 <= width_model.get("correlation", 0) <= 1
+        ):
+            raise ValueError("width_model requires correlation in [0,1]")
+        self.width_model = width_model
         self.independent = draft
         self.oracle = serving.estimator == "oracle"
         self.rollback = rollback_us / 1000
@@ -79,6 +104,8 @@ class Proposals:
                 a = a if isinstance(a, (list, tuple)) else [a] * k
                 if len(a) != k or any(not 0 <= x <= 1 for x in a):
                     raise ValueError("invalid conditional probabilities")
+                if width_model is not None:
+                    a = coverage(self.tree, a, width_model.get("correlation", 0))
                 self.dist[r.id] = (None, a)
             else:
                 raise ValueError("provide accepted or acceptance per request")
@@ -207,7 +234,14 @@ class Proposals:
                 a = 0
                 while a < n and self.rng[key].random() < prob[a]:
                     a += 1
-            commit = min(1 + a, job.request.output - len(job.times))
+            remaining = job.request.output - len(job.times)
+            commit = min(1 + a, remaining)
+            expected = 1
+            reach = 1
+            if prob is not None:
+                for value in prob[: min(n, remaining - 1)]:
+                    reach *= value
+                    expected += reach
             x = {
                 "history": lane.history,
                 "rows": lane.query,
@@ -215,6 +249,8 @@ class Proposals:
                 "visible_pairs": lane.query * lane.history
                 + 1
                 + sum((i + 2) * w for i, w in enumerate(self.tree[:n])),
+                "conditional": prob[:n] if prob is not None else None,
+                "expected_commit": expected if prob is not None else commit,
                 "accepted": a,
                 "committed": commit,
                 "discarded": lane.query - commit,
@@ -230,6 +266,7 @@ class Proposals:
             "pool_cards": self.independent.cards if self.independent else 0,
             "total_cards": self.plan.cards
             + (self.independent.cards if self.independent else 0),
+            "width_model": self.width_model,
             "seed": self.seed,
             "paths": self.paths,
             "draft_ms": self.draft_ms,

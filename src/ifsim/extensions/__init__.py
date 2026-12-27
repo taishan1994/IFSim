@@ -105,6 +105,7 @@ def extended_predict(fn):
                     "draft_pool",
                     "tree",
                     "verify_kernel",
+                    "width_model",
                     "seed",
                     "accepted",
                     "request_paths",
