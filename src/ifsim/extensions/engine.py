@@ -9,7 +9,7 @@ FEATURES = (
     (("graph",) + ("lifetime",) + ("locality",) + ("formats",) + ("pipeline",) + ("network",) + ("experts",))
     + ("output_path",)
     + ("speculation",)
-)
+) + ("architecture",)
 
 
 def run(result, model, options, experiment):

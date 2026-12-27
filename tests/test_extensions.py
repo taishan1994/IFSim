@@ -197,3 +197,23 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(sum(v["submitted"] - v["accepted"] for v in x["trace"]), x["discarded"])
         r = run([0.8, 0.6, 0.2])
         self.assertAlmostEqual(sum(r.decode_intervals), r.tpot_ms * 8)
+
+    def test_architecture(self):
+        for name in ["deepseek-v32", "qwen3.8-27b"]:
+            m = Model.from_hf("examples/" + name)
+            r = predict(m, prompt=32, output=2, experiment={"architecture": {}})
+            self.assertEqual(len(r.extensions["architecture"]["layers"]), m.layers)
+        spec = [dict(attention="gqa", ffn="dense")] * 2
+        r = predict(M, output=2, experiment={"architecture": {"layers": spec}})
+        self.assertEqual(r.stage_parameters, predict(M).stage_parameters)
+        spec[0] = dict(
+            attention="gdn",
+            ffn="moe",
+            geometry=dict(key_heads=2, value_heads=2, key_dim=16, value_dim=16, conv_kernel=4),
+            experts=dict(experts=4, top=2, expert_dim=128),
+        )
+        x = predict(M, output=2, experiment={"architecture": {"layers": spec}})
+        self.assertIn("router", x.extensions["architecture"]["layers"][0]["weights"])
+        self.assertNotEqual(r.peak.weights, x.peak.weights)
+        with self.assertRaises(ValueError):
+            predict(M, experiment={"architecture": {"layers": [dict(attention="other", ffn="dense")] * 2}})

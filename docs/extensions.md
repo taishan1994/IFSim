@@ -65,3 +65,7 @@ Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"pref
 ## v1.18.1 投机生成与有限输出回滚
 
 `experiment={"speculation":{"k":3,"acceptance":[0.8,0.6,0.4],"heads":2}}`。独立 draft 传 Model 字段映射，默认同规模副本，或用 heads 表示额外线性预测头。按条件接受率乘积得到各前缀概率，用有限长度递推截断最后一轮。Verify 由 Planner 以代表历史和候选节点数加一重新计算。tree 指每层候选数，按稠密因果上界计费，非精确树掩码。拒绝节点释放临时 KV，rollback_us 按节点计。accepted 指定逐轮接受数可还原具体轨迹；概率模式的间隔来自期望释放时间，不能解读为实测尾分布。
+
+## v1.19.0 逐层组合与参数审计
+
+`experiment={"architecture":{}}` 输出原模型层类型和各段参数存储。layers 指定与层数等长的列表，每项包含 attention（gqa、gated、gdn、mla、dsa）和 ffn（dense、moe）。geometry 给局部维度，experts 给专家数、top 和 expert_dim。按原算子生成器计算新旧层差额，更新时延、权重和缓存，保留原激活工作区估计。自定义组合限单阶段、EP=1、单个 Prefill chunk、理想 BF16，详细例见测试 test_architecture。
