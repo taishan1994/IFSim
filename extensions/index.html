@@ -560,6 +560,51 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v1202" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.2 动态批次执行依赖图
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1203-ep" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.3 连续流水逐微批提交与 EP 屏障
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1204-pp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.4 PP 与投机解码共用验证时钟
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1205" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.5 逐层架构原生计费与并行量化
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1206" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.6 从理论输入推导接受率、命中率与能耗区间
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2798,6 +2843,51 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v1202" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.2 动态批次执行依赖图
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1203-ep" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.3 连续流水逐微批提交与 EP 屏障
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1204-pp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.4 PP 与投机解码共用验证时钟
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1205" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.5 逐层架构原生计费与并行量化
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1206" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.6 从理论输入推导接受率、命中率与能耗区间
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2842,8 +2932,8 @@
 </tr>
 <tr>
 <td>连续批处理</td>
-<td><code>requests</code> 与 <code>experiment.pipeline.microbatch_size</code></td>
-<td>每轮 <code>timeline[i]["pipeline"]</code></td>
+<td><code>requests</code> 搭配 <code>experiment.pipeline.microbatch_size</code> 或 <code>experiment.graph</code></td>
+<td>每轮 timeline 的 pipeline 或 graph</td>
 </tr>
 <tr>
 <td>静态、连续批处理、PD、开放流量</td>
@@ -2857,7 +2947,7 @@
 </tr>
 </tbody>
 </table>
-<p>静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 各有独立时钟，需各自单独运行。开放流量和 PD 使用各自的事件模型，不接受任意静态实验图。</p>
+<p>静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 可按 v1.20.4 的同步验证策略组合。开放流量和 PD 支持分阶段依赖图，见 v1.20.2。</p>
 <p>在已安装当前版本的环境里，从仓库根目录运行以下命令。</p>
 <div class="highlight"><pre><span></span><code>ifsim<span class="w"> </span>analyze<span class="w"> </span>examples/qwen3-8b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--batch<span class="w"> </span><span class="m">4</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">128</span><span class="w"> </span>--output<span class="w"> </span><span class="m">16</span><span class="w"> </span>--experiment<span class="w"> </span>examples/graph-lifetime.json<span class="w"> </span>--review-decode
 ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--cards<span class="w"> </span><span class="m">1</span><span class="w"> </span>--batches<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="m">4</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">128</span><span class="w"> </span>--output<span class="w"> </span><span class="m">16</span><span class="w"> </span>--frontier<span class="w"> </span>examples/frontier.json
@@ -2893,7 +2983,7 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <h2 id="v11512">v1.15.12 跨入口对照<a class="headerlink" href="#v11512" title="Permanent link">&para;</a></h2>
 <p><code>ifsim.crosscheck(m, prompt=32, output=4)</code> 以相同硬件、单请求、无前缀共享条件运行静态逐步、连续批处理和单 H。<code>snapshot</code> 记录配置与种子，<code>deltas_ms</code> 比较首 token 和步均值，<code>aligned</code> 同时检查输出间隔数与绝对误差。该基准用于同条件回归，真实异构部署无需强制对齐。</p>
 <h2 id="v1160">v1.16.0 统一依赖图与资源仲裁<a class="headerlink" href="#v1160" title="Permanent link">&para;</a></h2>
-<p>静态 predict、analyze、search 使用 <code>experiment={"graph":{"prefill":[{"id":"copy","ms":2,"load":{"hbm":1}}]}}</code>，命令行使用 --experiment JSON文件。报告位于 extensions.graph。prefill 和 decode 可分别设置。节点提供 deps、stream 与资源占比 load；operator 可引用阶段账本中的 GEMM、Attention 或通信项并替换原耗时，不得重复引用。未引用的项目仍串行，显式 ms 为附加工作。默认图按原账本串行展开。独立节点按共享容量最大最小公平推进，输出资源忙时、含争用的完成时间及依赖关键路径。图粒度是汇总算子或用户拆分的事件，开放流量仍走原事件时钟。</p>
+<p>静态 predict、analyze、search 使用 <code>experiment={"graph":{"prefill":[{"id":"copy","ms":2,"load":{"hbm":1}}]}}</code>，命令行使用 --experiment JSON文件。报告位于 extensions.graph。prefill 和 decode 可分别设置。节点提供 deps、stream 与资源占比 load；operator 可引用阶段账本中的 GEMM、Attention 或通信项并替换原耗时，不得重复引用。未引用的项目仍串行，显式 ms 为附加工作。默认图按原账本串行展开。独立节点按共享容量最大最小公平推进，输出资源忙时、含争用的完成时间及依赖关键路径。图粒度是汇总算子或用户拆分的事件，动态计时见 v1.20.2。</p>
 <h2 id="v1161">v1.16.1 分配生命周期与峰值显存<a class="headerlink" href="#v1161" title="Permanent link">&para;</a></h2>
 <p><code>experiment={"lifetime":{"allocations":[{"storage":"kv","bytes":1025,"stage":0,"start":0,"end":3}]}}</code>。起止可填毫秒或 graph 节点名。同一 stage 内同 storage 共享引用，写时复制与迁移目标使用新 storage，按半开区间先释放再申请。按 alignment 向上对齐，输出碎片、峰值时刻及首次新增分配越界。默认叠加在原容量上，完整提供工作区时间线时可用 replace_workspace=true 替换静态 activation。权重、KV、图池与预留仍保留。</p>
 <h2 id="v1162">v1.16.2 缓存局部性与融合<a class="headerlink" href="#v1162" title="Permanent link">&para;</a></h2>
@@ -2902,7 +2992,7 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <p><code>experiment={"formats":{"tensors":[{"name":"K","shape":[17,2],"source":"bf16","wire":"int4","target":"fp8"}]}}</code>。可为 K、V、权重分别给出本地矩阵，复用 Quantization 的分组、打包和 scale 规则；alignment 按矩阵对齐。两端各取访存和转换最大值，中间加线路时间。按每元素一次缩放、可选零点与解包估算。resident 只用于新增驻留，per_token 指每个 Decode 步重复。原矩阵乘法精度仍由 quant_overrides 控制。</p>
 <h2 id="v1170-pp">v1.17.0 PP 微批流水与回依赖<a class="headerlink" href="#v1170-pp" title="Permanent link">&para;</a></h2>
 <p>Plan 的 pp=3、batch=4 时，<code>experiment={"pipeline":{"batches":[1,1,1,1],"prefill":[2,3,5]}}</code> 首轮历时 25 ms。省略时间数组则按每种微批重新调用 Planner，从内核轨迹按阶段累计含传输的服务时间。阶段 FIFO，前一 token 离开末段后下一步才进入首段。输出气泡、排队、各微批 token 时间及按层负载最小化的建议分界。建议不自动改动权重放置，显存沿用原整批预算。TTFT 为末微批首轮完成，token_slo 按实际微批展开。</p>
-<p>连续批处理按轮重算各微批的真实形状。每个微批在某阶段的开始时间取上一阶段完成时间与该阶段可用时间中的较大值。调度器使用末微批完成时间决定下一轮补位和超时，轮内统一提交 token。ops_ms 为串行工作量，ms 为流水耗时。保留整轮显存预算。支持 TP 与 PP，要求 EP=1 且关闭额外 CUDA 和专家仲裁。</p>
+<p>连续批处理按轮重算各微批的真实形状。每个微批在某阶段的开始时间取上一阶段完成时间与该阶段可用时间中的较大值。调度器使用末微批完成时间决定下一轮补位和超时，从 v1.20.3 起逐微批提交 token。ops_ms 为串行工作量，ms 为流水耗时。保留整轮显存预算。支持 TP、PP 与 EP，具体限制见 v1.20.3。</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Request</span>
 <span class="n">r</span> <span class="o">=</span> <span class="n">predict</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">Plan</span><span class="p">(</span><span class="n">batch</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">pp</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">tp</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
             <span class="n">requests</span><span class="o">=</span><span class="p">[</span><span class="n">Request</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">i</span><span class="p">),</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)],</span>
@@ -2918,13 +3008,30 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <h2 id="v1181">v1.18.1 投机生成与有限输出回滚<a class="headerlink" href="#v1181" title="Permanent link">&para;</a></h2>
 <p><code>experiment={"speculation":{"k":3,"acceptance":[0.8,0.6,0.4],"heads":2}}</code>。独立 draft 传 Model 字段映射，默认同规模副本，或用 heads 表示额外线性预测头。按条件接受率乘积得到各前缀概率，用有限长度递推截断最后一轮。Verify 由 Planner 以代表历史和候选节点数加一重新计算。tree 指每层候选数，按稠密因果上界计费，非精确树掩码。拒绝节点释放临时 KV，rollback_us 按节点计。accepted 指定逐轮接受数可还原具体轨迹；概率模式的间隔来自期望释放时间，不能解读为实测尾分布。</p>
 <h2 id="v1190">v1.19.0 逐层组合与参数审计<a class="headerlink" href="#v1190" title="Permanent link">&para;</a></h2>
-<p><code>experiment={"architecture":{}}</code> 输出原模型层类型和各段参数存储。layers 指定与层数等长的列表，每项包含 attention（gqa、gated、gdn、mla、dsa）和 ffn（dense、moe）。geometry 给局部维度，experts 给专家数、top 和 expert_dim。按原算子生成器计算新旧层差额，更新时延、权重和缓存，保留原激活工作区估计。自定义组合限单阶段、EP=1、单个 Prefill chunk、理想 BF16，详细例见测试 test_architecture。</p>
+<p><code>experiment={"architecture":{}}</code> 输出原模型层类型和各段参数存储。layers 指定与层数等长的列表，每项包含 attention（gqa、gated、gdn、mla、dsa）和 ffn（dense、moe）。geometry 给局部维度，experts 给专家数、top 和 expert_dim。从 v1.20.5 起按层生成原生算子，支持分阶段、分块和量化，详细例见测试 test_architecture 和 test_architecture_stages。</p>
 <h2 id="v1191">v1.19.1 视觉输入、适配器与共享权重<a class="headerlink" href="#v1191" title="Permanent link">&para;</a></h2>
 <p><code>multimodal</code> 可设置 vision（height、width、patch、hidden、layers、merge），按图像网格向上取整。视觉塔每层按 12d² 权重、全注意力及线性投影计算，合并后的图像 token 加入文本重新调用 Planner。adapters 按 id、rank、requests 分组，低秩双矩阵每行 2r(K+N) FLOPs。models 列表用 tensors 的共享 id 和 bytes 去重，首次导入 cold 权重按 load_gbs 加载。扩展覆盖额外模型常驻与加载，不模拟多模型并发执行。</p>
 <h2 id="v1200">v1.20.0 多类负载预测与独立验证<a class="headerlink" href="#v1200" title="Permanent link">&para;</a></h2>
 <p><code>MPCConfig(class_aware=True, decode_lag_windows=1)</code> 按租户分别更新到达预测和误差上界，提示长度在到达时更新，输出长度在根任务结束后更新。类初值用固定租户形状或全局代表值。按各类隔离耗时累加需求，延后 Decode 需求，跨越规划期的部分压到末窗避免丢失。延迟基准取各类最大值。<code>search(...,traffic=cfg,holdout_seeds=[31,32])</code> 要求与训练种子不相交；独立回放后保留两组均达标的配置，维持原排序，另报 holdout。</p>
 <h2 id="v1201">v1.20.1 情景区间与成本前沿<a class="headerlink" href="#v1201" title="Permanent link">&para;</a></h2>
 <p><code>search(m,1,batches=[1,2,4],frontier={"cases":{"long":{"prompt":2048}},"watts":500,"hourly":3})</code>，CLI 可用 --frontier。对每个情景重新筛选，取可行候选交集。最大化最差请求吞吐，最小化最坏延迟、单位卡毫秒和已配置的成本、焦耳数。静态用整批请求，开放流量用达标任务与任务 P99。功耗按每卡常数乘占用秒，未指定不输出。only=false 保留被支配点。frontier 报告 samples、ranges、相对基线的绝对差和吞吐排序翻转情景。区间仅覆盖指定假设，不是置信区间。相同计划出现多种无法区分的次级配置时需固定该轴。</p>
+<h2 id="v1202">v1.20.2 动态批次执行依赖图<a class="headerlink" href="#v1202" title="Permanent link">&para;</a></h2>
+<p>在 requests、PD、Prefix、Agent 和开放流量共用的轮次计费入口传入 <code>experiment={"graph":{"prefill":[{"id":"dma","ms":1}],"decode":[],"mixed":[]}}</code>。各 EP rank 先按真实 lane 形状计价，再把命中的 operator 总时长替换为共享资源 DAG 的完工时间，最后取最慢 rank。未配置的阶段保留原时钟，混合轮不重复套用纯 P 或 D。显式 ms 是新增事件。连续批次 timeline 和启用 trace 的 PD 事件含 graph，ops_ms.graph_delta 为净增量。逐层 PD 的 DMA 仲裁按调整后的轮长等比例映射原内核边界，未推导单个辅助节点的 HBM 字节。</p>
+<h2 id="v1203-ep">v1.20.3 连续流水逐微批提交与 EP 屏障<a class="headerlink" href="#v1203-ep" title="Permanent link">&para;</a></h2>
+<p><code>experiment={"pipeline":{"microbatch_size":1}}</code> 配合 requests 使用。每个微批从各 EP 源最多取指定条数，保留整轮 KV 页，重新分配专家并按阶段取各 rank 最大耗时。设阶段服务时间为 t，完成时刻 F(i,s)=max(F(i−1,s),F(i,s−1))+t(i,s)。请求实际发出时间为整轮结束减去末微批和该微批的完工差，TTFT、ITL 与违约记录均使用该时间。timeline 内 pipeline.release_ms 是相对流水起点的偏移，expert_groups 给出分组路由。下一轮调度仍在流水排空后执行。支持整轮 CUDA Graph 提交，关闭串行 kernel_trace、copy_streams 与 dma_engines。</p>
+<h2 id="v1204-pp">v1.20.4 PP 与投机解码共用验证时钟<a class="headerlink" href="#v1204-pp" title="Permanent link">&para;</a></h2>
+<p>以 batch=3、pp=2 为例，传入 <code>experiment={"pipeline":{"batches":[1,2]},"speculation":{"k":2,"acceptance":0.7}}</code>。先计整批 Draft 初始化，再流水执行目标 Prefill。每个可达深度 h 用 1+Σwidth 个查询重新生成 Verify 各阶段内核，按微批流水排队。每轮时间为整批提议耗时 + Verify 末微批完工时间 + 拒绝节点数 × rollback_us/1000。所有微批共享接受路径，验证结束后同步提交，首 token 则按各自 Prefill 完工时间可见。verify_flows 记录各深度的局部事件，pipeline.token_ms 是期望释放时刻，概率输入下的分位数仅描述期望时间线。需要确定性路径时指定 accepted。</p>
+<h2 id="v1205">v1.20.5 逐层架构原生计费与并行量化<a class="headerlink" href="#v1205" title="Permanent link">&para;</a></h2>
+<p><code>experiment={"architecture":{"layers":[{"attention":"gqa","ffn":"dense"},{"attention":"gqa","ffn":"moe","experts":{"experts":4,"top":1,"expert_dim":128}}]}}</code> 用于两层模型。可与 Plan(tp=2,pp=2,ep=2)、B200、quant="nvfp4"、kv_dtype="fp8" 和 prefill_chunk_size=8 一起使用。各层在实际 chunk 与历史长度下生成算子，再由 Planner 按 quant_overrides、EP 分派及 TP 集合通信计价。各 PP 段按连续层分配。段权重按 payload、scales、zeros 累加，KV 和 GDN 状态按层求和，临时区取段内最大值。layers 数组给出每层归属、算子参数、物理存储、缓存字节及 Prefill 时间。适用于静态、ideal Attention 和常规 EP 路由，暂不混用 CP、Grouped MoE、Graph 私有池或背景 Decode。</p>
+<h2 id="v1206">v1.20.6 从理论输入推导接受率、命中率与能耗区间<a class="headerlink" href="#v1206" title="Permanent link">&para;</a></h2>
+<p>在根目录运行以下示例。</p>
+<div class="highlight"><pre><span></span><code>ifsim<span class="w"> </span>predict<span class="w"> </span>examples/qwen3-8b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--batch<span class="w"> </span><span class="m">3</span><span class="w"> </span>--pp<span class="w"> </span><span class="m">2</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">6</span><span class="w"> </span>--output<span class="w"> </span><span class="m">7</span><span class="w"> </span>--block<span class="w"> </span><span class="m">2</span><span class="w"> </span>--experiment<span class="w"> </span>examples/spec-pp.json
+</code></pre></div>
+<ul>
+<li><strong>接受率</strong>。assumptions.distributions 给出每个深度在前序全部接受条件下的目标分布 p 和草稿分布 q。标准拒绝采样的条件接受率为 Σ min(pᵢ,qᵢ)。示例给出 0.75、0.5，两步都通过的概率为 0.375，未截断时每轮平均提交 2.125 个 token。数组是合成的同词表概率，不代表该模型的实际预测。</li>
+<li><strong>前缀复用</strong>。assumptions.cache.history 逐条访问完整块，以父前缀和当前块共同标识内容，按 LRU 淘汰。capacity 是块数。current 从头连续命中并保留所需 logits，示例两块容量下命中 2/6。静态批次复制相同的目标模型命中条件，草稿冷启动。只模拟当前查询前已驻留的前缀，不为旧请求保留额外显存。</li>
+<li><strong>能耗</strong>。search 的 <code>frontier={"watts":[100,400]}</code> 假设每卡平均功耗位于给定区间。按每请求卡秒数区间乘功耗上下端点，得到焦耳区间，样本列按上端计价。若未给功耗，保留 joules_per_watt 系数，不填实际焦耳。可以用 cases 替换完整 experiment，逐个比较缓存容量和候选分布。区间覆盖输入情景，不包含未给定的工作负载。</li>
+</ul>
 
 
 
