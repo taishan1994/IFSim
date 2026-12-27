@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-27 · v2.1.0（开发中）
+
+- **张量布局与算子资源清单**。`theory={'tensors':{'seq':32}}` 展开本地 Transformer 层的逻辑工作量，decode 的 seq 为含当前位置的长度。
+- 更新 docs/theory-v2.md 和专项用例，专项与全量 unittest 回归通过。
+
 ## 2026-12-27 · v2.0.3（开发中）
 
 - **Planner 组合能力探测**。`predict` 和 `search` 新增可选 `theory` 映射，分析结果写入静态 `extensions['theory']` 或动态 `metrics['theory']`，默认不改原预测和排序。

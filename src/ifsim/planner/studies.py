@@ -4,6 +4,7 @@ from importlib import import_module
 from ifsim.serving.router import route
 
 STUDIES = {
+    "tensors": "operators.tensors",
     "capabilities": "planner.studies",
 }
 

@@ -81,3 +81,33 @@ class Theory(unittest.TestCase):
             self.assertIn("unknown_option", rows[1]["reason"])
         with self.assertRaises(ValueError):
             s.predict(M, theory={"wrong": {}})
+
+    def test_v2_1_0(self):
+        specs = dict(
+            a=dict(shape=(3, 4), stride=(8, 1), alignment=32),
+            b=dict(shape=(4,), alias="a"),
+            c=dict(shape=(3,), dtype="i32"),
+        )
+        r = s.predict(
+            M,
+            device=s.DEVICES["b200"],
+            quant="nvfp4",
+            theory=dict(
+                tensors=dict(
+                    specs=specs, kernels=[dict(inputs=["a"], outputs=["b", "c"])]
+                )
+            ),
+        ).extensions["theory"]["tensors"]
+        self.assertEqual(r["allocation"], 76)
+        self.assertEqual(r["kernels"][0]["write_bytes"], 20)
+        q = next(x for x in r["operators"] if x["name"] == "qkv")
+        self.assertEqual(q["scales"], 8 * 192 + 4)
+        self.assertEqual(q["payload"], 128 * 192 // 2)
+        for name in ("qwen3.8-27b", "deepseek-v32"):
+            r = s.predict(
+                s.Model.from_hf("examples/" + name),
+                prompt=32,
+                output=2,
+                theory={"tensors": {}},
+            )
+            self.assertTrue(r.extensions["theory"]["tensors"]["operators"])
