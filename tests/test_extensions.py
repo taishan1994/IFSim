@@ -1994,3 +1994,22 @@ class ExtensionTests(unittest.TestCase):
         cfg["lag_correlation"] = 1.1
         with self.assertRaises(ValueError):
             predict(M, Plan(), **opts)
+
+    def test_nonuniform_tree_selection(self):
+        spec = {
+            "nodes": [[0, 0.6], [0, 0.4], [1, 1], [2, 1], [3, 1]],
+            "k": 3,
+            "verify_kernel": "sparse",
+        }
+        opts = {"requests": [Request("a", 8, 5)], "experiment": {"speculation": spec}}
+        x = predict(M, Plan(), **opts)
+        row = x.metrics["speculation"]["paths"]["a"][0]
+        self.assertIn(row["node_path"], [[1, 3, 5], [2, 4]])
+        self.assertAlmostEqual(row["expected_commit"], 3.6)
+        self.assertEqual(row["widths"], [2, 2, 1])
+        spec["tree_policy"] = {"fixed_rows": 30}
+        y = predict(M, Plan(), max_num_batched_tokens=3, **opts)
+        self.assertLessEqual(y.metrics["speculation"]["paths"]["a"][0]["rows"], 3)
+        spec["nodes"][1] = [0, 0.6]
+        with self.assertRaisesRegex(ValueError, "sibling"):
+            predict(M, Plan(), **opts)

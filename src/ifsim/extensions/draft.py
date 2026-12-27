@@ -169,8 +169,8 @@ class Draft:
                     h = min(valid, j.context) if old == owner else 0
                     q = j.context + 1 - h
                     if level:
-                        h = j.context + 1 + sum(tree[: level - 1])
-                        q = tree[level - 1]
+                        h = j.context + 1 + sum(tree[key][: level - 1])
+                        q = tree[key][level - 1]
                     rows[key] = q
                     lanes.append(Lane(key, h, q, q == 1, q if level else 1, 0))
                     self.prefix[key] = (owner, j.context + level + 1)
@@ -246,13 +246,13 @@ class Draft:
                 generation = (j.preemptions, j.migrations)
                 sent += 4 * (pos - (prev[1] if prev[0] == generation else 0))
                 self.sent[key] = (generation, pos)
-                received += 4 * sum(tree[: depths[key]])
+                received += 4 * sum(tree[key][: depths[key]])
             if self.dynamic:
                 for key in g:
                     self.allocated[key] = (
                         i,
                         ceil(
-                            (jobs[key].context + 1 + sum(tree[: depths[key] - 1]))
+                            (jobs[key].context + 1 + sum(tree[key][: depths[key] - 1]))
                             / self.block
                         ),
                     )

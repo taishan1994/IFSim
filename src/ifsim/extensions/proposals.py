@@ -34,6 +34,8 @@ class Proposals:
         draft=None,
         draft_pool=None,
         tree=None,
+        nodes=None,
+        tree_policy=None,
         verify_kernel="dense",
         tree_tile=(1, 1),
         width_model=None,
@@ -45,6 +47,21 @@ class Proposals:
     ):
         if type(seed) is not int or not isfinite(rollback_us) or rollback_us < 0:
             raise ValueError("invalid seed or rollback_us")
+        from ..model.tree import Tree
+
+        self.struct = None
+        self.trees = {}
+        self.decisions = {}
+        if nodes is not None:
+            if any(
+                x is not None
+                for x in (tree, acceptance, accepted, request_paths, width_model)
+            ):
+                raise ValueError("nodes specify their own acceptance model")
+            self.struct = Tree(nodes, k, tree_policy)
+            acceptance = 0
+        elif tree_policy is not None:
+            raise ValueError("tree_policy requires nodes")
         if sum(x is not None for x in (acceptance, accepted, request_paths)) != 1:
             raise ValueError("provide exactly one acceptance model")
         self.heads, self.k, self.plan, self.model = heads, k, plan, model
@@ -138,8 +155,20 @@ class Proposals:
             limit = min(budget, self.model.context - j.context)
             if self.independent:
                 limit = min(limit, self.independent.limit - j.context)
-            while n > 0 and self.nodes[n] > limit:
-                n -= 1
+            if self.struct:
+                decision = self.struct.select(
+                    n, limit, j.context, self.model.hidden, len(chosen)
+                )
+                if not decision:
+                    continue
+                self.decisions[lane.id] = decision
+                record.setdefault("tree_decisions", {})[lane.id] = decision
+                self.trees[lane.id] = list(map(len, decision["levels"]))
+                n = len(self.trees[lane.id])
+            else:
+                self.trees[lane.id] = self.tree
+                while n > 0 and self.nodes[n] > limit:
+                    n -= 1
             if n > 0:
                 self.depth[lane.id] = n
                 ranks[j.source].append(lane.id)
@@ -152,7 +181,7 @@ class Proposals:
         depths = {key: self.depth[key] for g in ranks for key in g}
         if self.independent and self.independent.cards:
             events = self.independent.dispatch(
-                {l.id: j for j, l in chosen}, depths, record["end_ms"], self.tree
+                {l.id: j for j, l in chosen}, depths, record["end_ms"], self.trees
             )
             for e in events:
                 self.ready.update(dict.fromkeys(e["ids"], e["end_ms"]))
@@ -173,7 +202,7 @@ class Proposals:
                 p.pp - 1,
                 dma,
                 start,
-                self.tree,
+                self.trees,
             )
         else:
             t, passes = self.linear(p, ranks, h, v, hw, dma, d, start)
@@ -201,7 +230,10 @@ class Proposals:
                 widths = [
                     max(0, min(self.heads, self.depth[key] - offset)) for key in group
                 ]
-                rows = sum(sum(self.tree[offset : offset + width]) for width in widths)
+                rows = sum(
+                    sum(self.trees[key][offset : offset + width])
+                    for key, width in zip(group, widths)
+                )
                 size = 2 * (max(widths, default=0) * h * v + rows * (h + v))
                 traffic.append([(0, 0, 0)] * (p.pp - 1) + [(size, 0, 0)])
                 service = max(
@@ -217,15 +249,16 @@ class Proposals:
 
     def expand(self, lane, width):
         depth = min(self.depth.get(lane.id, 0), width - 1)
-        while depth > 0 and self.nodes[depth] > width:
+        tree = self.trees.get(lane.id, ())
+        while depth > 0 and 1 + sum(tree[:depth]) > width:
             depth -= 1
         if lane.decode and depth > 0:
             return replace(
                 lane,
-                query=self.nodes[depth],
+                query=1 + sum(tree[:depth]),
                 decode=False,
-                emit=self.nodes[depth],
-                tree=tuple(self.tree[:depth]) if self.sparse else (),
+                emit=1 + sum(tree[:depth]),
+                tree=tuple(tree[:depth]) if self.sparse else (),
             )
         return lane
 
@@ -235,9 +268,18 @@ class Proposals:
             if lane.emit <= 1:
                 continue
             key = lane.id
-            n = self.nodes.index(lane.query)
+            from itertools import accumulate
+
+            tree = self.trees[key]
+            n = list(accumulate(tree, initial=1)).index(lane.query)
             counts, prob = self.dist[key]
-            if counts is not None:
+            path = []
+            if self.struct:
+                path, prob = self.struct.sample(
+                    self.decisions[key]["levels"][:n], self.rng[key]
+                )
+                a = len(path)
+            elif counts is not None:
                 index = len(self.paths[key])
                 if index >= len(counts):
                     raise ValueError("accepted trace exhausted")
@@ -257,10 +299,11 @@ class Proposals:
             x = {
                 "history": lane.history,
                 "rows": lane.query,
-                "widths": self.tree[:n],
+                "widths": tree[:n],
+                "node_path": path,
                 "visible_pairs": lane.query * lane.history
                 + 1
-                + sum((i + 2) * w for i, w in enumerate(self.tree[:n])),
+                + sum((i + 2) * w for i, w in enumerate(tree[:n])),
                 "conditional": prob[:n] if prob is not None else None,
                 "expected_commit": expected if prob is not None else commit,
                 "accepted": a,

@@ -107,6 +107,8 @@ def extended_predict(fn):
                     "verify_kernel",
                     "tree_tile",
                     "width_model",
+                    "nodes",
+                    "tree_policy",
                     "seed",
                     "accepted",
                     "request_paths",
