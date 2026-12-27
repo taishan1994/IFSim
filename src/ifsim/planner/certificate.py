@@ -46,6 +46,14 @@ def settings(base, variant, case):
                     k: False if v is None else v for k, v in prev.describe().items()
                 }
                 patch = dict(patch, integrated=merge(prev, patch["integrated"]))
+        if isinstance(patch.get("pd"), dict) and result.get("pd") is not None:
+            prev = result["pd"]
+            patch = dict(
+                patch,
+                pd=replace(prev, **patch["pd"])
+                if not isinstance(prev, dict)
+                else {**prev, **patch["pd"]},
+            )
         result.update(patch)
     if isinstance(result.get("device"), str):
         result["device"] = DEVICES[result["device"]]
@@ -60,6 +68,11 @@ def summaries(x, o, cards, price, limits):
     """Return one score per seed. The feasible set uses every observed seed."""
     if not x.fits:
         raise Incompatible("memory")
+    if hasattr(x, "pd"):
+        from .pool_certificate import scores
+
+        yield from scores(x, cards, price, limits)
+        return
     if getattr(x, "traffic", None):
         cfg = x.traffic
         for run in x.metrics["runs"]:
@@ -148,6 +161,8 @@ def sample(
     limits,
     failures,
     check_max=True,
+    latencies=None,
+    extra_cost=0,
 ):
     ttft = distribution(r["ttft_ms"] for r in req)
     tpot = distribution(r.get("tpot_ms", r.get("max_gap_ms")) for r in req)
@@ -156,12 +171,16 @@ def sample(
         tpot_ms=tpot["max"] if tpot else 0,
         ttft_p99_ms=ttft["p99"],
         tpot_p99_ms=tpot["p99"] if tpot else 0,
-        latency_p99_ms=distribution(r["latency_ms"] for r in req)["p99"],
+        latency_p99_ms=distribution(
+            latencies if latencies is not None else (r["latency_ms"] for r in req)
+        )["p99"],
         peak_bytes=peak,
         input_tps=inputs,
         output_tps=outputs,
         good_qps=rate,
-        cost_per_good=price * cards * elapsed / (3600000 * good) if good else None,
+        cost_per_good=(price * cards * elapsed / 3600000 + extra_cost) / good
+        if good
+        else None,
         failures=failures,
     )
     for k, cap in limits.items():
@@ -266,10 +285,19 @@ def certify(
         limits["min_hit_rate"] = cfg.pop("min_hit_rate")
         if not traffic or not 0 <= limits["min_hit_rate"] <= 1:
             raise ValueError("hit rate requires open traffic")
-    if any(options.get(k) is not None for k in ("pd", "prefix_cache", "agent")):
-        raise ValueError("certify expects static, continuous or standalone traffic")
+    split = options.get("pd") is not None
+    pooled = split or any(options.get(k) is not None for k in ("prefix_cache", "agent"))
+    if pooled and max_mixed_ms is not None:
+        raise ValueError("max_mixed_ms is unavailable for PD")
+    if pooled and traffic and not split:
+        raise ValueError("open pool scenarios require pd")
+    agent = options.get("agent") is not None
     if traffic:
-        if multiple or options.get("requests") or max_mixed_ms is not None:
+        if (
+            multiple
+            or (options.get("requests") and not split)
+            or max_mixed_ms is not None
+        ):
             raise ValueError("traffic owns arrivals and batches")
         if set(holdout_seeds) & set(traffic.seeds):
             raise ValueError("holdout overlaps training seeds")
@@ -299,7 +327,19 @@ def certify(
         raise ValueError("variants may not change the workload")
     if any(set(v) & {"requests", "traffic", "closed_loop"} for v in cases.values()):
         raise ValueError("cases share the same arrivals")
-    layouts = plans(cfg.pop("plans", None), cards, traffic, options)
+    for v in (*variants.values(), *cases.values()):
+        if "pd" in v and (not split or v["pd"] is None):
+            raise ValueError(
+                "specify the base pd deployment before sweeping pool layouts"
+            )
+        if "pd" in v:
+            if isinstance(v["pd"], dict) and "request_count" in v["pd"]:
+                raise ValueError("pd.request_count must be shared across variants")
+            if not isinstance(v["pd"], dict):
+                raise ValueError("use pd dictionaries to override deployment settings")
+        if "agent" in v or ("prefix_cache" in v and not pooled):
+            raise ValueError("pool variants must share the workload type")
+    layouts = plans(cfg.pop("plans", None), cards, traffic or split, options)
     if (
         cfg
         or "base" in cases
@@ -364,7 +404,7 @@ def certify(
                 opts["prefill_chunk_size"] = chunk
             if traffic:
                 opts["traffic"] = replace(traffic, qps=qps)
-            elif multiple:
+            elif multiple and not pooled:
                 opts.update(
                     requests=[
                         Request(
@@ -374,7 +414,7 @@ def certify(
                     ],
                     closed_loop=True,
                 )
-            elif opts.get("requests") is None:
+            elif not pooled and opts.get("requests") is None:
                 opts["exact_decode"] = True
             spec = (opts.get("experiment") or {}).get("speculation") or {}
             if "seeds" in spec:
@@ -382,11 +422,26 @@ def certify(
             need = p.cards * (traffic.max_replicas if traffic else 1) + (
                 pool_cards(spec["draft_pool"]) if "draft_pool" in spec else 0
             )
+            if pooled:
+                from .pool_certificate import configure
+
+                need = configure(opts, p, multiple, limits)
+                if name == "base":
+                    record.update(cards=need)
             try:
                 if need > cards:
                     raise Incompatible("inventory")
                 validate(model, p)
-                r = predict(model, p, **opts)
+                if agent and not traffic:
+                    from .pool_certificate import capture
+
+                    token = capture.set(True)
+                    try:
+                        r = predict(model, p, **opts)
+                    finally:
+                        capture.reset(token)
+                else:
+                    r = predict(model, p, **opts)
                 if getattr(r, "cards", 0) > cards:
                     raise Incompatible("inventory")
                 if name == "base":
@@ -419,7 +474,12 @@ def certify(
         worst = {
             k: (max if k in MINIMIZE else min)(x[k] for x in samples) for k in keys
         }
-        worst.update(concurrency=p.requests, qps=qps)
+        concurrency = p.requests
+        if split and not traffic and base.pd.concurrency is not None:
+            concurrency = base.pd.concurrency
+        if agent and not traffic:
+            concurrency = base.metrics["monte_carlo"]["concurrency"]
+        worst.update(concurrency=concurrency, qps=qps)
         record.update(worst=worst, status="accepted")
         winners.append((record, base))
     if uncertainty is not None:

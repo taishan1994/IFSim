@@ -286,6 +286,9 @@ def simulate(agent, requests, **args):
                 "prompt_tokens": sum(x["prompt_tokens"] for x in r.requests),
             }
         )
+        from ifsim.planner.pool_certificate import capture, task_run
+        if capture.get():
+            runs[-1].update(task_run(r))
     mc = pooled(runs)
     mc.update(
         concurrency=cfg.concurrency,

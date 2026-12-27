@@ -1140,3 +1140,67 @@ class IntegratedChecks(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             verification(x, M, {}, {}, strict=True)
+
+
+class PoolCertificate(unittest.TestCase):
+    def test_inventory_and_gap(self):
+        log = []
+        c = dict(
+            plans=[{}],
+            multiple=3,
+            log=log,
+            variants={"first": {}, "p2": {"pd": dict(prefill_instances=2)}},
+        )
+        x = s.search(
+            M, 2, certify=c, pd={"bandwidth_gbs": 1}, prompt=16, output=4, batches=[2]
+        )
+        self.assertEqual(len(x), 1)
+        self.assertEqual(len(x[0].requests), 6)
+        self.assertEqual(log[-1]["reasons"], ["base/inventory"])
+        self.assertEqual(log[0]["cards"], 2)
+        self.assertFalse(
+            s.search(
+                M,
+                2,
+                certify=c,
+                pd={},
+                prompt=16,
+                output=4,
+                batches=[2],
+                integrated=dict(host=dict(sample_us=2000)),
+                max_tpot_ms=1,
+            )
+        )
+        self.assertIn("base/pool_slo", log[-2]["reasons"])
+
+    def test_task_seeds(self):
+        from test_open_pd import trace, agent
+        from test_agent import C
+
+        opts = dict(
+            requests=trace,
+            agent=s.AgentConfig(steps=agent.steps, seeds=[4, 9]),
+            prefix_cache=C,
+        )
+        c = dict(plans=[{}], hourly=3)
+        x = s.search(M, 1, certify=c, **opts)[0]
+        rows = x.metrics["certificate"]["cases"]["base"]
+        self.assertEqual([r["seed"] for r in rows], [4, 9])
+        self.assertTrue(
+            all(2 < r["latency_p99_ms"] < 3 and r["cost_per_good"] > 0.01 for r in rows)
+        )
+        self.assertFalse(s.search(M, 1, certify=dict(c, max_latency_p99_ms=1), **opts))
+        self.assertNotIn(
+            "nodes",
+            s.predict(M, integrated=True, **opts).metrics["monte_carlo"]["runs"][0],
+        )
+
+    def test_open_pd(self):
+        from test_open_pd import opts
+
+        c = dict(plans=[{}], min_hit_rate=0.4, uncertainty=dict(draws=10))
+        x = s.search(M, 2, certify=c, holdout_seeds=[4], **opts)[0]
+        rows = x.metrics["certificate"]["cases"]["base"]
+        self.assertEqual([r["holdout"] for r in rows], [False, True])
+        self.assertEqual(rows[0]["good_qps"], 1000)
+        self.assertFalse(s.search(M, 2, certify=dict(c, min_hit_rate=0.9), **opts))
