@@ -2565,7 +2565,7 @@
 值变换 FLOPs = 2BNrv
 </code></pre></div>
 <p>例如 r=512、p=64，BF16 每个历史位置读取 1152 字节，按头共享一次。输入输出投影与缓存写入另计。此处采用逻辑布局，不含对齐填充、页表和真实内核重读。</p>
-<p><a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/blocks.py">查看 Python 实现</a></p>
+<p><a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/blocks.py">查看 Python 实现</a></p>
 
 
 

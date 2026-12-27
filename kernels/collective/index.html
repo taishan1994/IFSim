@@ -2655,7 +2655,7 @@
 <h2 id="_2">适用范围<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <p>假设均匀分片。单卡流量为零。未计启动延迟、链路争用或跨节点层次通信。</p>
 <h2 id="_3">源码与依据<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
-<p>参考实现 · <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/communication.rs#L331">AISim 相关实现</a> · <a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/kernels.py">IFSim Python</a></p>
+<p>参考实现 · <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/communication.rs#L331">AISim 相关实现</a> · <a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/kernels.py">IFSim Python</a></p>
 <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">collective</span><span class="p">(</span><span class="n">kind</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">ranks</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Work</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Per-rank traffic for a balanced collective, size in bytes."""</span>
     <span class="n">dimensions</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="n">size</span><span class="p">,</span> <span class="n">ranks</span><span class="o">=</span><span class="n">ranks</span><span class="p">)</span>

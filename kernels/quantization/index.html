@@ -2656,7 +2656,7 @@ scale_matrix:  D = 3mk
 <p>本页保留 AISim 简化算子。新 API <code>quantize</code>、<code>dequantize</code> 和 <code>quantized_linear</code> 的分组、尾块、临时缓冲与转换时间推导见<a href="../../precision/">量化手册</a>。</p>
 <p>系数来自 AISim 特定缩放路径。不能直接套用到任意 FP4 打包、反量化或融合量化。</p>
 <h2 id="_3">源码与依据<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
-<p>参考实现 · <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/gemm.rs#L490">AISim 相关实现</a> · <a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/kernels.py">IFSim Python</a></p>
+<p>参考实现 · <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/gemm.rs#L490">AISim 相关实现</a> · <a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/kernels.py">IFSim Python</a></p>
 <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">quantization</span><span class="p">(</span><span class="n">m</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">k</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">stage</span><span class="o">=</span><span class="s2">"scale_matrix"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Work</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""AISim scale kernels, fixed byte conventions."""</span>
     <span class="n">dimensions</span><span class="p">(</span><span class="n">m</span><span class="o">=</span><span class="n">m</span><span class="p">,</span> <span class="n">k</span><span class="o">=</span><span class="n">k</span><span class="p">)</span>

@@ -2648,7 +2648,7 @@ python<span class="w"> </span>-m<span class="w"> </span>ifsim<span class="w"> </
 <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>T</mi><mo>&#x0003D;</mo><munder><mo>&#x02211;</mo><mi>i</mi></munder><msub><mi>t</mi><mi>i</mi></msub><mo>&#x0002B;</mo><mo stretchy="false">&#x00028;</mo><mi>M</mi><mo>&#x02212;</mo><mn>1</mn><mo stretchy="false">&#x00029;</mo><msub><mo>max</mo><mi>i</mi></msub><msub><mi>t</mi><mi>i</mi></msub><mo>&#x0002C;</mo><mspace width="2em" /><msub><mi>&#x003C1;</mi><mrow><mrow><mi mathvariant="normal">i</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">e</mi></mrow></mrow></msub><mo>&#x0003D;</mo><mn>1</mn><mo>&#x02212;</mo><mfrac><mrow><mi>M</mi><msub><mo>&#x02211;</mo><mi>i</mi></msub><msub><mi>t</mi><mi>i</mi></msub></mrow><mrow><mi>P</mi><mi>T</mi></mrow></mfrac></mrow></math></div>
 
 <p>上例首个微批需要 15 ms，此后每 6 ms 完成一个，共 57 ms，平均阶段空闲比例约 29.82%。等时阶段退化为 (P−1)/(M+P−1)。此函数用于独立前向微批，不能自动处理跨步自回归依赖。主预测仍按单批串行经过 PP。</p>
-<p><a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/theory.py">拓扑与流水线源码</a></p>
+<p><a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/distributed/topology.py">物理拓扑源码</a></p>
 
 
 

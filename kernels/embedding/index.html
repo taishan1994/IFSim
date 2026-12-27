@@ -2674,7 +2674,7 @@
 <h2 id="_2">适用范围<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <p>默认遵循 AISim 的只读口径。可选参数不预测实际缓存命中率或随机访问效率。</p>
 <h2 id="_3">源码与依据<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
-<p>参考实现 · <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/embedding.rs">AISim 相关实现</a> · <a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/kernels.py">IFSim Python</a></p>
+<p>参考实现 · <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/embedding.rs">AISim 相关实现</a> · <a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/kernels.py">IFSim Python</a></p>
 <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">embedding</span><span class="p">(</span><span class="n">tokens</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">hidden</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">width</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">index_width</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
               <span class="n">output_width</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Work</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Lookup reads only, following AISim."""</span>

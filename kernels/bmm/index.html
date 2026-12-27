@@ -2655,7 +2655,7 @@ D = Bw(mk + kn + mn)
 <h2 id="_2">适用范围<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <p>若右矩阵在组间共享，按此公式会重复计入权重。这里将 MLA 专用 BMM 推广到任意形状。</p>
 <h2 id="_3">源码与依据<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
-<p>推广 · <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/mla.rs#L528">AISim 相关实现</a> · <a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/kernels.py">IFSim Python</a></p>
+<p>推广 · <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/mla.rs#L528">AISim 相关实现</a> · <a href="https://github.com/taishan1994/IFSim/blob/main/src/ifsim/operators/kernels.py">IFSim Python</a></p>
 <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">bmm</span><span class="p">(</span><span class="n">batch</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">m</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">k</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">width</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Work</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Independent matrices, without broadcast."""</span>
     <span class="n">dimensions</span><span class="p">(</span><span class="n">batch</span><span class="o">=</span><span class="n">batch</span><span class="p">)</span>
