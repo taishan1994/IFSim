@@ -19,6 +19,7 @@ class Demand:
     input_bytes: float | None
     scalar: bool
     flops: float
+    logical: float
 
 
 def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes):
@@ -48,6 +49,7 @@ def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_by
         input_bytes,
         op.work.scalar,
         op.work.flops,
+        op.work.hbm_bytes,
     )
 
 
@@ -92,6 +94,10 @@ def lower(program, graph, plan, resources, policy, times, work, *, topology, pha
         from ifsim.operators.automatic import optimize
 
         steps = optimize(steps, resources, policy, stats)
+    if policy.transactions:
+        from ifsim.hardware.traffic import price_traffic
+
+        price_traffic(steps, resources, policy.transactions, stats, phase)
     # Price in the order of the actual PP layout, never in template order.
     for step in steps:
         if step.demand is not None and policy.kernel_us:

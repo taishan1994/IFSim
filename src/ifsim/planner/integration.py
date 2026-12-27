@@ -49,16 +49,44 @@ class Fusion:
 
 
 @dataclass(frozen=True)
+class Transactions:
+    sector: int = 32
+    offset: int = 0
+    row_padding: int = 0
+    l2_bytes: int = 0
+    l2_gbs: float | None = None
+    warm_weights: bool = False
+
+    def __post_init__(self):
+        dimensions(sector=self.sector)
+        for n in (self.offset, self.row_padding, self.l2_bytes):
+            if type(n) is not int or n < 0:
+                raise ValueError("invalid transaction geometry")
+        if self.l2_gbs is not None:
+            from ifsim.hardware.core import positive
+
+            positive(l2_gbs=self.l2_gbs)
+        if (
+            type(self.warm_weights) is not bool
+            or self.warm_weights
+            and not self.l2_bytes
+        ):
+            raise ValueError("cyclic weights require nonzero L2 capacity")
+
+
+@dataclass(frozen=True)
 class Integration:
     auto: bool = True
     kernel_us: float = 0
     trace: bool = False
+    transactions: object = None
     fusion: object = None
 
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
         nonnegative(kernel_us=self.kernel_us)
+        section(self, "transactions", Transactions, self.auto)
         section(self, "fusion", Fusion, self.auto)
 
     def describe(self):

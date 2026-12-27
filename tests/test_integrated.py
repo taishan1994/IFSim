@@ -128,3 +128,51 @@ class Fusion(unittest.TestCase):
         req = [s.Request("x", 8, 3), s.Request("y", 4, 2)]
         a = price(plan=batch, requests=req, integrated=dict(auto=False, fusion=True))
         self.assertTrue(any(x["work"]["integrated_fusions"] for x in a.timeline))
+
+
+class Transactions(unittest.TestCase):
+    def test_periodic(self):
+        from ifsim.hardware.traffic import footprint
+
+        for rows in (1, 3, 16, 1025):
+            for pitch in (7, 32, 129):
+                expected = sum(
+                    ((3 + i * pitch) % 32 + 6 + 31) // 32 * 32 for i in range(rows)
+                )
+                self.assertEqual(footprint(rows, 6, 32, 3, pitch - 6), expected)
+        self.assertEqual(footprint(2, 16, 32, 1, 0), 64)
+
+    def test_reuse(self):
+        def evaluate(**mem):
+            return price(integrated=dict(auto=False, transactions=mem))
+
+        base = evaluate()
+        hit = evaluate(l2_bytes=2**20)
+        steady = evaluate(l2_bytes=2**20, warm_weights=True)
+        self.assertLess(hit.ttft_ms, base.ttft_ms)
+        self.assertEqual(hit.ttft_ms, steady.ttft_ms)
+        self.assertLess(steady.tpot_ms, hit.tpot_ms)
+        self.assertGreater(evaluate(offset=1, row_padding=2).ttft_ms, base.ttft_ms)
+        self.assertEqual(
+            evaluate(l2_bytes=32, warm_weights=True).decode_work[
+                "integrated_weight_hits"
+            ],
+            0,
+        )
+        self.assertAlmostEqual(base.output_tps, evaluate().output_tps)
+        for w in (steady.prefill_work, steady.decode_work):
+            self.assertAlmostEqual(
+                w["integrated_hbm_bytes"],
+                w["integrated_transaction_bytes"] - w["integrated_l2_hit_bytes"],
+            )
+        self.assertGreater(evaluate(l2_bytes=2**20, l2_gbs=1).tpot_ms, base.tpot_ms)
+
+    def test_formats(self):
+        for quant in ("fp8", "nvfp4", "int4", dict(weight="int8", mode="separate")):
+            a = price(
+                device=s.DEVICES["b200"],
+                quant=quant,
+                integrated=dict(transactions=dict(l2_bytes=128)),
+            )
+            self.assertGreater(a.prefill_work["integrated_hbm_bytes"], 0)
+            self.assertGreater(a.tpot_ms, 0)

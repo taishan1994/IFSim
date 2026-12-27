@@ -21,3 +21,9 @@ print(x.ttft_ms, x.tpot_ms, x.output_tps)
 自动策略的 fusion 根据行数、局部列数和 TensorSpec 推导中间张量，例如 gate_up 的 [M, 2I] 在 BF16 下占 4MI 字节，融合激活节约 8MI 字节。Gated GQA 只消除 Q、K 临时量，Z 和 V 保留。也识别 SiLU 与乘法、路由投影与 TopK。每一阶段在合法相邻边上用动态规划选择代价最小的互斥融合对，合并内核归入矩阵名称，origin 保留原名称。通信、跨层和显式 CTA 调度边界不跨越。
 
 `integrated={'fusion':{'registers':128,'smem':65536,'recompute':True,'convert':True},'trace':True}` 可另开激活重算与独立量化转换融合。按输出列 Tile 数估计重算次数，节约非正时放弃。寄存器按每线程计，SMEM 按 CTA 计，额外默认 8 寄存器和 0 字节，未指定硬件 Tile 时按 32 寄存器检查。默认保留显式独立转换。融合后使用计算和片上服务量的保守串行和，HBM 扣减读写，再取瓶颈。显存预留仍可保守包含原始转换临时区。
+
+## v2.8.3 事务对齐与有界缓存复用
+
+例如 `integrated={'transactions':{'sector':32,'offset':2,'row_padding':4,'l2_bytes':1048576,'l2_gbs':8000,'warm_weights':True}}`。矩阵输入、权重（含比例因子）与输出分开取整。连续区间按首地址偏移与总跨度向上取整，非零行间距按每行起点对事务大小的模周期求和。其他内核采用单区间上界假设，不能还原未知地址分布。
+
+自动设置 sector 为 32 字节，偏移与行间距为零，未给容量时不假定跨核命中。提供容量时采用全相联、写穿的对象 LRU，按阶段隔离。只有已知消费者的直接中间量可复用，权重仅在 warm_weights 开启时以稳态相同 Decode 的前一轮预热，关闭时各轮冷起。重放不把未采纳的调度候选当作已执行访问。有效 HBM 字节等于 transaction_bytes 减 l2_hit_bytes；若给定 L2 速率或硬件 profile，命中仍占片上服务时间。默认硬件 Tile 内重复访问由原 scenario 处理，不再次扣减。
