@@ -158,7 +158,7 @@ PDConfig.bandwidth_gbs 表示跨池总带宽。两侧各自使用 prefill_topolo
 
 ## v2.8.18 端到端账单复核与请求守恒
 
-联合使用 `integrated={'trace':True}` 和 `theory={'verification':{'strict':True}}`。在 extensions 或 metrics 下读 `theory.verification.checks`。内核时间之和应等于替换前时间加 delta_ms；并行分支按分摊的墙钟时间求和，独占时间保留在 isolated_ms。逐内核核对事务字节等于命中加实际 HBM 传输，远端链路流量另算。跨 DP 迁移带宽竞争使用有效 HBM 加额外检查点流量。
+联合使用 `integrated={'trace':True}` 和 `theory={'verification':{'strict':True}}`。在 extensions 或 metrics 下读 `theory.verification.checks`。内核时间之和应等于替换前时间加 delta_ms；并行分支按分摊的墙钟时间求和，独占时间保留在 isolated_ms。逐内核核对事务字节等于命中加实际 HBM 传输，远端链路流量另算。跨 DP 迁移带宽竞争使用包含检查点流量的有效 HBM 字节数。
 
 显存核对逻辑峰值、对齐、活跃区间和空洞。PD 启用 `pd.trace` 时还核对各传输段速率对时间的积分。设备发出时间不能晚于客户端交付，取消请求只允许提交输出前缀。封闭请求按最早到达至末次交付重建吞吐，开放流量按种子和观测窗口逐一计数。没有保存相应明细时标记 skipped。strict 会拒绝无法解析的联合账单和不守恒的结果，跳过项没有获得验证。
 
@@ -175,3 +175,9 @@ rows = s.search(m, 3, pd={"bandwidth_gbs":50}, batches=[1,2], prompt=16, output=
 ```
 
 固定库存按 P 和 D 的实例数分别乘 Plan 卡数，再求和。共享角色池按物理组数计一次。multiple 对合成 PD 请求使用显式 pd.concurrency 或本档 Decode 并发，单池缓存或 Agent 可传 requests 指定轨迹。PD 的 max_tpot_ms 约束最差相邻间隔，行内 tpot_ms 保留各请求平均值的最大值，max_gap_ms 单列。任务级 P99、有效 QPS 与单个有效任务成本均按完整依赖图统计，费用包含固定库存计费与工具费。多种子 Agent 逐种子检查节点约束、任务预算和工具失败。开放 PD 采用 traffic 的成功比例、稳定性和租户规则，按根任务到达时间划分样本。
+
+## v2.8.20 区分 Split-KV 元数据与矩阵维度
+
+内核明细同时返回 `matrix` 与 `shape`。矩阵只按原始算子声明识别，形状依次表示 M、K、N、常驻副本和活跃副本。CP 内的 `mla_decode` 可以带单元素形状 (splits,)，表示分片数。此时按实际读写量做事务取整，KV 归约单独计价，不再把分片数当成 K 维 Tile 数。
+
+当 CTA 被挂起再恢复时，写出和恢复的流量已经在程序的 HBM 字节里。迁移调度器直接使用该数值，只有旧的逻辑字节口径需要额外加检查点流量。

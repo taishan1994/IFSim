@@ -14,7 +14,7 @@ def pipeline_time(tiles, buffers, load, compute):
 def price_pipeline(steps, resources, cfg, stats):
     stats.update(pipeline_delta_ms=0, pipeline_kernels=0, pipeline_steps=0)
     for x in steps:
-        if not x.demand or not x.op.shape:
+        if not x.demand or not x.demand.matrix:
             continue
         d = x.demand
         rows, k, n = x.op.shape[:3]

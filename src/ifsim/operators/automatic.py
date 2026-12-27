@@ -52,7 +52,7 @@ def merge(a, b, edge, resources, cfg):
         return
     if n <= 0 or n > min(a.op.hbm, b.op.hbm):
         return
-    matrix = b if b.op.shape else a
+    matrix = b if b.demand.matrix else a
     # Fusion is a candidate. Reject if its tile would spill or lose residency.
     est = matrix.demand.estimate or {}
     tile = est.get("tile", {})

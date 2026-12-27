@@ -1204,3 +1204,50 @@ class PoolCertificate(unittest.TestCase):
         self.assertEqual([r["holdout"] for r in rows], [False, True])
         self.assertEqual(rows[0]["good_qps"], 1000)
         self.assertFalse(s.search(M, 2, certify=dict(c, min_hit_rate=0.9), **opts))
+
+
+class Metadata(unittest.TestCase):
+    def test_nested_shape(self):
+        from test_context_composition import BOTH, OPTS, MLA, DSA
+
+        for model in (MLA, DSA):
+            for hardware in ("ideal", "hardware_aware"):
+                a = s.predict(
+                    model, BOTH, **OPTS, integrated=True, performance_model=hardware
+                )
+                b = s.predict(
+                    model,
+                    BOTH,
+                    **OPTS,
+                    performance_model=hardware,
+                    integrated=dict(trace=True),
+                    theory=dict(verification=dict(strict=True)),
+                )
+                self.assertAlmostEqual(a.output_tps, b.output_tps)
+                ops = [
+                    k
+                    for k in b.execution["integrated_trace"][-1]["kernels"]
+                    if len(k["shape"]) == 1
+                ]
+                self.assertTrue(ops)
+                for k in ops:
+                    self.assertFalse(k["matrix"])
+                    self.assertNotIn("k_tiles", k)
+                    self.assertEqual(k["sector_bytes"], k["hbm_bytes"])
+
+    def test_checkpoint(self):
+        from test_cuda import M, P, SERVE, TRACE
+        from test_residency import SM, PROFILE
+
+        x = s.predict(
+            M,
+            P,
+            requests=TRACE,
+            serving=SERVE,
+            cuda=SM,
+            execution_profile=PROFILE,
+            integrated=True,
+        )
+        z = x.timeline[0]
+        self.assertGreater(z["work"]["checkpoint_traffic"], 0)
+        self.assertEqual(z["rank_traffic"][0][0], z["work"]["integrated_hbm_bytes"])

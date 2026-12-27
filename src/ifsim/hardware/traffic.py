@@ -68,7 +68,7 @@ def transfers(x, cfg):
     def charge(n):
         return footprint(1, ceil(n), line, cfg.offset, 0)
 
-    if not op.shape or x.detail.get("fusion") in ("prologue", "conversion"):
+    if not d.matrix or x.detail.get("fusion") in ("prologue", "conversion"):
         return charge(op.hbm), 0
     rows, k, n, copies, active = op.shape[:5]
     a = d.input_bytes if d.input_bytes is not None else 2 * rows * k

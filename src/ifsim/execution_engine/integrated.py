@@ -20,6 +20,7 @@ class Demand:
     scalar: bool
     flops: float
     logical: float
+    matrix: bool
 
 
 def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes):
@@ -50,6 +51,7 @@ def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_by
         op.work.scalar,
         op.work.flops,
         op.work.hbm_bytes,
+        op.matrix,
     )
 
 
@@ -67,6 +69,8 @@ class Step:
             stage=self.stage,
             layer=self.layer,
             name=self.op.name,
+            shape=self.op.shape,
+            matrix=bool(self.demand and self.demand.matrix),
             ms=self.op.ms,
             hbm_bytes=self.op.hbm,
             local_bytes=self.op.local,

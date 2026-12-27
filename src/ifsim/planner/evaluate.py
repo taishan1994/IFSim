@@ -1153,7 +1153,7 @@ def predict(
             if serving.contention != "none" and serving.dp_migration != "off":
                 result["rank_traffic"] = [
                     (
-                        w.get("integrated_hbm_bytes", w.get("hbm_bytes", 0)) + w.get("checkpoint_traffic", 0),
+                        w.get("integrated_hbm_bytes", w.get("hbm_bytes", 0) + w.get("checkpoint_traffic", 0)),
                         w.get("intra_bytes", 0) + w.get("link_bytes", 0),
                         w.get("inter_bytes", 0),
                     )
