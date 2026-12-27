@@ -244,6 +244,7 @@ def route(steps, program, plan, topology, bw, cfg, stats, work, grouped):
             wire_bytes=q.wire,
             network_raw_ms=q.ms,
         )
+        totals["network_delta_ms"] += duration - k.ms
         x.op = k._replace(ms=duration, local=q.local, remote=q.remote)
         totals.update(
             network_ms=duration, wire_bytes=q.wire, rounds=q.rounds, flows=q.flows

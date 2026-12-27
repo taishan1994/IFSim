@@ -144,5 +144,7 @@ def price_traffic(steps, resources, cfg, stats, phase):
             if rate:
                 other = max(other, volume / (rate * 1e6 * l2_eff))
             x.demand = replace(d, hbm=hbm, other=other)
-            x.op = x.op._replace(ms=max(d.compute, hbm, other) + d.delay, hbm=bus)
+            ms = max(d.compute, hbm, other) + d.delay
+            stats["transactions_delta_ms"] += ms - x.op.ms
+            x.op = x.op._replace(ms=ms, hbm=bus)
             x.detail.update(sector_bytes=volume, l2_hit_bytes=hit + whit)

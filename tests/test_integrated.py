@@ -1362,3 +1362,54 @@ class MicrobatchLimits(unittest.TestCase):
         self.assertEqual(
             x.metrics["peak_bytes"], max(r["peak_bytes"] for r in x.metrics["runs"])
         )
+
+
+class Attribution(unittest.TestCase):
+    def test_static(self):
+        self.assertNotIn("pricing", s.analyze(M, prompt=16, output=3))
+        x = s.analyze(
+            M,
+            s.Plan(tp=2),
+            prompt=16,
+            output=4,
+            exact_decode=True,
+            prefill_chunk_size=8,
+            integrated=dict(
+                kernel_us=0.1,
+                network=dict(startup_us=0.2),
+                transactions=dict(offset=7),
+                host=dict(tokenize_us=0.5),
+                events=dict(hbm_reserved=0.1),
+            ),
+            cuda=dict(launch_us=0.2),
+            theory=dict(verification=dict(strict=True)),
+        )
+        for label, field in (("prefill", "ttft_ms"), ("decode", "tpot_ms")):
+            p = x["pricing"]["phases"][label]
+            self.assertAlmostEqual(
+                p["base_ms"]
+                + sum(p["effects_ms"].values())
+                + sum(p["additional_ms"].values()),
+                x["prediction"][field],
+            )
+            self.assertGreater(p["effects_ms"]["network"], 0)
+            self.assertGreater(p["effects_ms"]["transactions"], 0)
+            self.assertTrue(p["reconciled"])
+
+    def test_service(self):
+        x = s.analyze(M, requests=[s.Request("a", 16, 4)], integrated=True)
+        p = x["pricing"]
+        self.assertEqual(p["scope"], "recorded_rounds")
+        self.assertEqual(p["phases"]["decode"]["rounds"], 3)
+        self.assertAlmostEqual(
+            sum(k["compiled_ms"] for k in p["phases"].values()), p["elapsed_ms"]
+        )
+
+    def test_effect_corruption(self):
+        from ifsim.validation.verification import verification
+
+        r = price(integrated=True)
+        r.prefill_work["integrated_fusion_delta_ms"] -= 0.1
+        self.assertIn(
+            "integrated.attribution", verification(r, M, dict(output=4), {})["failed"]
+        )

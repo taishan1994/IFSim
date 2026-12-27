@@ -1376,6 +1376,8 @@ def predict(
             cp_chunks=cp_chunk_sizes,
             dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)),
         )
+        if integration:
+            result.metrics["integrated"]=integration.describe()
         if custom:
             result.metrics["architecture"] = dict(
                 layers=[

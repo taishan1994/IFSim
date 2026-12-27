@@ -197,3 +197,11 @@ rows = s.search(m, 3, pd={"bandwidth_gbs":50}, batches=[1,2], prompt=16, output=
 对于同步静态批，顶层 TPOT 表示末批屏障的平均间隔。PP 或异步出口下，每条请求都可能有不同的首 Token 时刻。certify 对每条请求计算 (末 Token − 首 Token)/(输出长度 − 1)，按真实微批人数加权，还原 DP 和 EP 的用户数。若设置 host 则直接取客户端时间。输出一个 Token 时不计算间隔，搜索把其 TPOT 约束贡献记为零。总吞吐仍为全部用户输出量除以最后交付时间。
 
 例如 `Plan(pp=2,batch=3)`，`experiment={'pipeline':{'batches':[1,1,1],'prefill':[4,1],'decode':[1,0.5]}}`，输出 4。三个微批的首末时刻分别是 (5,19.5)、(9,20.5)、(13,21.5) ms。整批 TPOT 为 (21.5−13)/3 = 2.833 ms，最慢请求为 (19.5−5)/3 = 4.833 ms，故 max_tpot_ms=4 时拒绝。显式时长只用于手算；移除 prefill 和 decode 后，Planner 会从各阶段真实算子组成推导理论时间。
+
+## v2.8.23 从分项变化还原 TTFT、TPOT 与实际计费时间
+
+读取 `s.analyze(m, prompt=16, output=4, integrated=True)['pricing']['phases']`。对同步批，prefill 取所有分块之和，decode 取各位置的加权平均。用 base_ms 加 effects_ms 的全部带符号变化得到 compiled_ms，再加 additional_ms 的 CUDA 提交、KV 导入、PP、投机或客户端增量得到 total_ms。residual_ms 是实际总时间与该重建值的差。验证模式下 `integrated.attribution` 检查此式。
+
+按融合、访存事务、Tile 搬运、设备固定开销、资源预留、可并行分支和通信依次计算差分。改变顺序可能改变单项归因，不能把各自单独开启的差分再次相加。base_ms 是该次编译替换内核价格之前的时间，已包含按当前策略确定的形状、路由或专家负载。要对比完整旧策略需重新运行 integrated=False。
+
+动态运行中按观测到的 Prefill、混合轮、Decode 和种子归类，scope 为 recorded_rounds。各组是已记录轮次的累计服务时间，可能跨实例并发。实际总耗时和吞吐使用事件时钟；PD 和开放流量加 `trace=True` 到相应场景配置才能保留明细。

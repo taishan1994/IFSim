@@ -94,10 +94,12 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
         m = replace(m, window=options["sliding_window"])
     result = predict(m, p, **options)
     inventory, layers = _inventory(m, p, options)
+    from .attribution import attribution
+    integrated_report=attribution(result)
     if options.get("traffic") is not None or options.get("requests") is not None or options.get("pd") is not None or options.get("prefix_cache") is not None:
         if overlap_fraction:
             raise ValueError("continuous replay uses serial kernel timing")
-        return dict(prediction=asdict(result), parameters=inventory, **({'layers':layers} if layers else {}))
+        return dict(prediction=asdict(result), parameters=inventory, **integrated_report, **({'layers':layers} if layers else {}))
     device = options.get("device", DEVICES["h100"])
     dtype = options.get("dtype", "bf16")
     w = WIDTH[dtype]
@@ -122,7 +124,7 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
         critical = tensor_crossover(k, n, spec, hw)
     else:
         critical = critical_rows(n, k, hw, w)
-    report = dict(prediction=asdict(result), parameters=inventory,
+    report = dict(prediction=asdict(result), parameters=inventory, **integrated_report,
                   global_requests=p.requests, cards=p.cards, peak_gib=result.peak.total/GIB,
                   ridge_flop_per_byte=hw.tensor/hw.hbm,
                   projection=name, critical_projection_rows=critical,

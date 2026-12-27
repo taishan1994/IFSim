@@ -111,6 +111,22 @@ def reconcile(x, options):
             "skipped" if ok is None else "checked" if ok else "failed"
         )
 
+    from .attribution import schedule, phase
+
+    if hasattr(x, "stages"):
+        records_by_phase = schedule(x)
+        check(
+            "attribution",
+            all(r["reconciled"] for r in records_by_phase.values())
+            if records_by_phase
+            else None,
+        )
+    else:
+        summaries = [t["integrated"] for t in timeline if "integrated" in t]
+        check(
+            "attribution",
+            all(phase(r)["reconciled"] for r in summaries) if summaries else None,
+        )
     traces = list(execution.get("integrated_trace", ()))
     traces.extend(t["integrated_trace"] for t in timeline if t.get("integrated_trace"))
     check("kernels", all(map(check_kernel_bill, traces)) if traces else None)

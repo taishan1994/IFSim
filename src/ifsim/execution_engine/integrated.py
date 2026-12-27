@@ -87,7 +87,9 @@ def price_local(steps, resources, policy, stats, phase):
     if policy.fusion:
         from ifsim.operators.automatic import optimize
 
+        before = sum(x.op.ms for x in steps)
         steps = optimize(steps, resources, policy, stats)
+        stats["fusion_delta_ms"] += sum(x.op.ms for x in steps) - before
     if policy.transactions:
         from ifsim.hardware.traffic import price_traffic
 
