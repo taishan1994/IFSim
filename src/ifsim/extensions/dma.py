@@ -4,6 +4,7 @@
 class Engines:
     def __init__(self, cuda, serving, fabric):
         self.fabric = fabric
+        self.kernel_mode = getattr(serving, "dma_policy", None) == "kernel"
         self.mode = serving.contention
         self.reserved = []
         n = getattr(cuda, "dma_engines", None) or serving.max_inflight
@@ -127,6 +128,9 @@ class Engines:
         yield e["write_ms"], {k: n / e["max_receive_bytes"] for k, n in write.items()}
 
     def stage(self, d, stage, start, duration, traffic):
+        return self.price(start, duration, self.demand(d, stage, duration, traffic))
+
+    def demand(self, d, stage, duration, traffic):
         f = self.fabric
         use = {}
         for rank, row in enumerate(traffic):
@@ -145,7 +149,11 @@ class Engines:
                     for direction in ("tx", "rx"):
                         for key, ratio in f.port(gpu, cross, direction).items():
                             use[key] = 1000 * n * ratio / (duration * bw)
-        return self.price(start, duration, use)
+        return {
+            k: min(1, v)
+            for k, v in use.items()
+            if v > 0 and (self.mode == "full" or k.startswith("hbm/"))
+        }
 
 
 def summary(events):

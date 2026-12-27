@@ -334,7 +334,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         serving = ServingConfig(**serving)
     if serving is not None and (requests is None or not isinstance(serving, ServingConfig)):
         raise ValueError("serving requires requests and a ServingConfig")
-    if serving and serving.dma_policy in ("fair","joint") and (not _streaming or serving.contention == "none"):
+    if serving and serving.dma_policy in ("fair","joint","kernel") and (not _streaming or serving.contention == "none"):
         raise ValueError("fair DMA requires streaming and hbm or full contention")
     if serving and serving.kv_lookahead is not None and not _streaming:
         raise ValueError("kv_lookahead requires streaming pipeline")
@@ -1330,6 +1330,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                 per_stage[stage][i] += volume
                         traffic.append(per_stage)
                     result["_stage_traffic"] = traffic
+                    if serving.dma_policy == "kernel":
+                        result["_rank_programs"] = [costs[i]["_program"] for i in range(p.ep)]
                 result["_profile"] = list(map(max, zip(*rows)))
                 if split and not _streaming:
                     return round_pipeline(result, parts, _microbatch, cuda,

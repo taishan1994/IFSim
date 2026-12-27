@@ -1930,3 +1930,37 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(
             predict(M, Plan(pcp=2), **opts).timeline[1]["work"]["tree_pairs"], 130
         )
+
+    def test_kernel_arbitration(self):
+        opts = {
+            "requests": [Request("a", 8, 5), Request("b", 8, 5)],
+            "experiment": {
+                "pipeline": {"microbatch_size": 1},
+                "speculation": {
+                    "k": 2,
+                    "acceptance": 1,
+                    "draft": Model(64, 1, 4, 2, 16, 128, 512, 4096),
+                },
+            },
+        }
+        x = predict(
+            M,
+            Plan(pp=2, batch=2),
+            serving={"dma_policy": "kernel", "contention": "full"},
+            **opts,
+        )
+        for r in x.timeline:
+            for e in r["pipeline"]["events"] + r.get("draft", {}).get("passes", []):
+                self.assertAlmostEqual(
+                    sum((s["end"] - s["start"]) * s["speed"] for s in e["segments"]),
+                    e["ms"],
+                )
+                self.assertTrue(all(s["kernels"] for s in e["segments"]))
+                self.assertGreater(len(e["segments"]), 1)
+        self.assertTrue(
+            any(
+                "lm_head" in name
+                for s in x.timeline[0]["pipeline"]["events"][-1]["segments"]
+                for name in s["kernels"]
+            )
+        )

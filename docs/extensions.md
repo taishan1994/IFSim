@@ -340,3 +340,9 @@ draft_pool 设置 `workers=2,min_workers=1,startup_ms=2,idle_ms=10,shared_gbps=2
 动态 sparse 验证可指定 `tree_tile=[2,4]`。算子计算每行有效键数 min(历史+深度+1,窗口,DSA TopK)，无窗口或 TopK 时忽略对应上限。标准 Ring 路径按 CP×PCP 交错划分查询，MLA 和窗口路径按 PCP 分查询、CP 均匀分键并向上取整。每个 Q Tile 按组内最长压紧键数向上取整至 K Tile，包含尾部填充。取发射对数最大的 rank，tree_tile_utilization=tree_pairs/tree_padded_pairs。每对每头 MLA 计 2×(nope+rope+value) FLOPs。沿用原布局的索引、访存、交换及归并估算，按紧凑列估计计算利用率，未模拟稀疏地址的逐事务映射。
 
 H=8、宽度 [2,4,4]、CP2、DSA TopK=3 时每层最忙分片有效对 22、发射对 48，利用率 45.83%。原 v1.20.31 的 CP 和 MLA 限制在此路径解除。
+
+## v1.20.37 逐 Kernel 动态公平仲裁
+
+在 streaming 中使用 `serving={"dma_policy":"kernel","contention":"full","copy_overlap":1}`。Execution Engine 读取每个 EP rank 的实际算子顺序，合并各 rank 的 Kernel 起止边界。区间内每个 Kernel 对资源 r 的归一需求为 min(1,字节数/(独占秒数×峰值带宽))。控制器将同一级各 rank 作为同步组，与其他 PP 级和 DMA 共同进行最大最小分配，每次 Kernel 切换、DMA 切换或到达后重新计算。共置独立 Draft 同样细分。远端池有独立设备和通道。
+
+timeline.pipeline.events 中 segments.kernels 按 rank/层/算子列出名称。各段长度乘 speed 求和应等于独占服务量，回滚另算。阶段平均策略 joint 继续保留。同步组假设不表示同级各 rank 可以自由漂移。

@@ -92,6 +92,7 @@ class Fair(Engines):
                         "start": now,
                         "end": wake,
                         "speed": speed,
+                        **({"kernels": e["_names"][-len(ph)]} if "_names" in e else {}),
                         "load": {k: v * speed for k, v in load.items()},
                     }
                 )
@@ -103,6 +104,7 @@ class Fair(Engines):
                 e.update(
                     end_ms=wake, resource_wait_ms=max(0, wake - e["start_ms"] - e["ms"])
                 )
+                e.pop("_names", None)
                 if "engine" not in e:
                     self.complete(e, wake)
                     continue
@@ -144,7 +146,13 @@ class Joint(Fair):
                 e = events[0]
                 e.update(start_ms=now, wait_ms=now - ready)
                 phases = [[max(0, e["ms"]), e.pop("demand")]]
+                slices = e.pop("_slices", None)
+                if slices:
+                    phases = [[duration, demand] for duration, demand, _ in slices]
+                    e["_names"] = [names for _, _, names in slices]
                 if e.get("rollback"):
+                    if slices:
+                        e["_names"].append(["rollback"])
                     phases.append([e["rollback"], {}])
                 self.tasks[id(e)] = (key, events, finish)
                 self.compute[key] = (e, phases)

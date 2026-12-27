@@ -157,6 +157,7 @@ class Draft:
             service = 0
             traffic = []
             rows = {}
+            programs = []
             for rank, group in enumerate(ranks):
                 lanes = []
                 for key in group:
@@ -180,6 +181,7 @@ class Draft:
                     work = cost["work"]
                     size = work["hbm_bytes"]
                     link = work.get("link_bytes", 0) + work.get("intra_bytes", 0)
+                programs.append(cost["_program"] if lanes else [])
                 traffic.append([(0, 0, 0)] * stage + [(size, link, 0)])
             end, segments = t + service, []
             if dma:
@@ -195,6 +197,13 @@ class Draft:
                 }
             )
             t = end
+            if dma and dma.kernel_mode:
+                from ..execution_engine.kernel import price
+
+                adjusted = [
+                    [(stage, l, k) for _, l, k in program] for program in programs
+                ]
+                passes[-1]["_slices"] = price(adjusted, stage, dma, d)
         return t, passes
 
     def dispatch(self, jobs, depths, now, tree):

@@ -115,7 +115,7 @@ def main():
     parser.add_argument("--replay-us", type=float)
     parser.add_argument("--max-inflight", type=int)
     parser.add_argument("--inflight-limits", nargs="+", type=int)
-    parser.add_argument("--dma-policy", choices=("fifo", "fair", "joint"))
+    parser.add_argument("--dma-policy", choices=("fifo", "fair", "joint", "kernel"))
     parser.add_argument("--contention", choices=("none", "hbm", "full"))
     parser.add_argument("--contention-modes", nargs="+", choices=("none", "hbm", "full"))
     parser.add_argument("--copy-overlap", type=float)

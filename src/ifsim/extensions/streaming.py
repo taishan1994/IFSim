@@ -81,7 +81,7 @@ def replay(
     copying = []
     from .fair import Fair, Joint
 
-    joint = serving.dma_policy == "joint"
+    joint = serving.dma_policy in ("joint", "kernel")
     fair = joint or serving.dma_policy == "fair"
     dma = (Joint if joint else Fair if fair else Engines)(cuda, serving, fabric)
     loaded = set()
@@ -434,6 +434,13 @@ def replay(
                 seen[d].add(cost.pop("_graph_key"))
                 if pools:
                     pools[d].commit(cost.pop("_pool_pending"))
+            if "_rank_programs" in cost:
+                from ..execution_engine.kernel import price
+
+                programs = cost.pop("_rank_programs")
+                for stage, event in enumerate(events):
+                    overhead = cost["cuda"]["overhead_ms"] if cuda and not stage else 0
+                    event["_slices"] = price(programs, stage, dma, d, overhead)
             if "reshard" in cost:
                 dma.commit(cost["reshard"])
             for event in events:
