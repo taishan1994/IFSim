@@ -4,6 +4,7 @@ from dataclasses import replace
 from functools import wraps
 
 from ..validation.metrics import token_metrics
+from .integration import scoped
 
 
 def extended_predict(fn):
@@ -280,7 +281,7 @@ def extended_predict(fn):
         result.metrics["tokens"] = report
         return result
 
-    return wrapped
+    return scoped(wrapped)
 
 
 def extended_search(fn):
@@ -347,4 +348,4 @@ def extended_search(fn):
                 )
         return rows
 
-    return wrapped
+    return scoped(wrapped)

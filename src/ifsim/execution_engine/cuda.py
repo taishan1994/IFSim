@@ -93,12 +93,16 @@ class Program:
     def __init__(self):
         self.blocks = defaultdict(list)
         self.key = "input"
+        self.demands = {}
+        self.settled = self.breakdown = None
 
     def add(self, name, ms, hbm=0, local=0, remote=0, shape=(), cta=None):
         if ms > 0:
             self.blocks[self.key].append(Kernel(name, ms, hbm, local, remote, shape, cta))
 
     def expand(self, keys, pp, depths=None):
+        if self.settled is not None:
+            return self.settled
         sequence = [(0, -1, op) for op in self.blocks["input"]]
         index = 0
         for stage in range(pp):

@@ -86,6 +86,8 @@ class Ledger:
 def compile_phase(
     ledger,
     *,
+    graph,
+    integration,
     model,
     p,
     sm,
@@ -174,6 +176,9 @@ def compile_phase(
         program=None,
         algorithm="ring" if auto else cp_algorithm,
     ):
+        if integration and program is None:
+            from .cuda import Program
+            program=Program()
         handoff = algorithm == "handoff"
         layer_usage.clear()
         m = model
@@ -227,7 +232,7 @@ def compile_phase(
             cost = wop.on(hw)
             us = cost.us
             traffic = wop.hbm_bytes
-            grid = None
+            grid = estimate = None
             compute_us, memory_us = cost.compute_s * 1e6, cost.memory_s * 1e6
             if (
                 (profile or tiled or moe or cp)
@@ -376,6 +381,9 @@ def compile_phase(
                         shape=op.shape,
                         cta=grid,
                     )
+                if integration and program and count and exposed*us>0 and not wop.link_bytes:
+                    from .integrated import record
+                    record(program,op,estimate,compute_us,memory_us,operand_bytes,input_bytes)
                 times[op.name] += exposed * count * us / 1000
 
         def run_attention(op, count):
@@ -1110,6 +1118,10 @@ def compile_phase(
                 lm_head(rows, m.hidden, m.vocab, p.tp, w, gather=gather_logits),
                 1,
             )
+        if integration:
+            from .integrated import lower
+            lower(program,graph,p,resources,integration,times,work,topology=topology,
+                  phase="decode" if decoding else "mixed" if background or (lanes and any(x.decode for x in lanes)) else "prefill")
         work["linear_ms"] = sum(times[name] for name in matrix_names)
         return times, work, selected
 

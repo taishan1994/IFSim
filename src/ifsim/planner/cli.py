@@ -143,6 +143,8 @@ def main():
     parser.add_argument("--token-slo",help="JSON object of token limits")
     parser.add_argument("--holdout-seeds",type=int,nargs="+")
     parser.add_argument("--frontier",help="scenario envelope JSON file for search")
+    parser.add_argument("--integrated",action="store_true",help="Use integrated end-to-end pricing")
+    parser.add_argument("--integrated-config",help="Integrated pricing JSON settings")
     parser.add_argument("--experiment",help="Planner experiment JSON file")
     parser.add_argument("--traffic",help="open-loop TrafficConfig JSON file")
     parser.add_argument("--qps-values",type=float,nargs="+")
@@ -287,6 +289,11 @@ def main():
                 parser.error("--frontier requires search")
             with open(a.frontier,encoding="utf-8-sig") as f:
                 options["frontier"]=json.load(f)
+        if a.integrated:
+            options['integrated']=True
+        if a.integrated_config:
+            with open(a.integrated_config,encoding='utf-8-sig') as file:
+                options['integrated']=json.load(file)
         if a.experiment:
             with open(a.experiment,encoding="utf-8-sig") as f:
                 options["experiment"]=json.load(f)

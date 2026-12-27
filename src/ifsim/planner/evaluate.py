@@ -326,6 +326,8 @@ def predict(
             raise Incompatible(
                 "Ulysses requires divisible local Q and KV heads and no ring overlap"
             )
+    from .integration import current
+    integration=current()
     if kernel_details and not (profile or tiled or moe or cp):
         raise ValueError(
             "kernel_details requires hardware_aware, scenario, grouped MoE or tiled attention"
@@ -335,6 +337,9 @@ def predict(
         if profile
         else None
     )
+    if integration:
+        execution=execution or dict(mode=performance_model)
+        execution['integrated']=integration.describe()
     if cuda:
         execution = execution or dict(mode=performance_model)
         execution["cuda"] = asdict(cuda)
@@ -565,6 +570,8 @@ def predict(
     ledger = Ledger(states, storage, used, audit if custom else None, layer_usage)
     phase = compile_phase(
         ledger,
+        graph=graph,
+        integration=integration,
         pooled=pooled,
         factors=factors,
         model=model,
@@ -646,9 +653,9 @@ def predict(
     pre, pre_work = Counter(), Counter()
     reports = []
     for i, segment in enumerate(rounds, 1):
-        program = Program() if cuda and requests is None else None
+        program = Program() if (cuda or integration and integration.trace) and requests is None else None
         times, work, selected = phase(segment.query, False, segment, program=program)
-        if program:
+        if program and cuda:
             submit_static(
                 program,
                 times,
@@ -656,6 +663,8 @@ def predict(
                 segment,
                 work,
             )
+        if integration and program and program.breakdown:
+            execution.setdefault('integrated_trace',[]).append(dict(program.breakdown,index=i))
         if importer and requests is None and i == 1:
             event = importer()
             execution["reshard"] = event
@@ -716,6 +725,7 @@ def predict(
                 else 0,
                 flops=work["flops"],
                 ops_ms=dict(times),
+                **({'integrated':{k[11:]:v for k,v in work.items() if k.startswith('integrated_')}} if integration else {}),
                 **(
                     {"moe": {k: v for k, v in work.items() if k.startswith("moe_")}}
                     if moe
@@ -904,7 +914,7 @@ def predict(
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
             program = (
-                Program() if cuda or _microbatch or requests is KERNEL_ENGINE else None
+                Program() if cuda or _microbatch or requests is KERNEL_ENGINE or integration and integration.trace else None
             )
             if lanes:
                 times, work, selected = phase(
@@ -1033,7 +1043,9 @@ def predict(
                 peak_bytes=peak.total,
                 peak_stage=vars(peak),
                 ops_ms=dict(times),
-                **({"_program": program.expand(keys, p.pp, graph.depths)} if program else {}),
+                **({'integrated':{k[11:]:v for k,v in work.items() if k.startswith('integrated_')}} if integration else {}),
+                **({"_program": program.expand(keys, p.pp, graph.depths)} if program and (cuda or _microbatch or requests is KERNEL_ENGINE) else {}),
+                **({"integrated_trace": program.breakdown} if program and program.breakdown else {}),
                 **({"_stage_memory": local} if pooled else {}),
                 **({"kernels": selected} if selected else {}),
                 work={k: v for k, v in work.items() if "." not in k},
@@ -1332,9 +1344,11 @@ def predict(
                 if bg
                 else None
             )
-            program = Program() if cuda else None
+            program = Program() if cuda or integration and integration.trace else None
             times, work, selected = phase(prompt + step, True, segment, program=program)
-            if program:
+            if integration and program and program.breakdown:
+                execution.setdefault('integrated_trace',[]).append(dict(program.breakdown,step=step,weight=length/len(steps)))
+            if program and cuda:
                 submit_static(
                     program,
                     times,
