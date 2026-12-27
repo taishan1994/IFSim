@@ -33,3 +33,7 @@ print(r.extensions["tokens"])
 ## v1.16.0 统一依赖图与资源仲裁
 
 静态 predict、analyze、search 使用 `experiment={"graph":{"prefill":[{"id":"copy","ms":2,"load":{"hbm":1}}]}}`，命令行使用 --experiment JSON文件。报告位于 extensions.graph。prefill 和 decode 可分别设置。节点提供 deps、stream 与资源占比 load；operator 可引用阶段账本中的 GEMM、Attention 或通信项并替换原耗时，不得重复引用。未引用的项目仍串行，显式 ms 为附加工作。默认图按原账本串行展开。独立节点按共享容量最大最小公平推进，输出资源忙时、含争用的完成时间及依赖关键路径。图粒度是汇总算子或用户拆分的事件，开放流量仍走原事件时钟。
+
+## v1.16.1 分配生命周期与峰值显存
+
+`experiment={"lifetime":{"allocations":[{"storage":"kv","bytes":1025,"stage":0,"start":0,"end":3}]}}`。起止可填毫秒或 graph 节点名。同一 stage 内同 storage 共享引用，写时复制与迁移目标使用新 storage，按半开区间先释放再申请。按 alignment 向上对齐，输出碎片、峰值时刻及首次新增分配越界。默认叠加在原容量上，完整提供工作区时间线时可用 replace_workspace=true 替换静态 activation。权重、KV、图池与预留仍保留。

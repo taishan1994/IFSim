@@ -61,3 +61,25 @@ class ExtensionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             schedule([dict(id=1, ms=2, deps=[1])])
         self.assertAlmostEqual(predict(M, experiment={"graph": {}}).ttft_ms, predict(M).ttft_ms)
+
+    def test_lifetime(self):
+        a = dict(bytes=101, start=0, end=2, storage="kv")
+        alloc = [
+            a,
+            dict(a, start=1, end=3),
+            dict(a, start=2, end=4, storage="copy"),
+            dict(a, start=4, end=5, storage="tmp"),
+        ]
+        r = predict(M, experiment={"lifetime": {"allocations": alloc}})
+        report = r.extensions["lifetime"][0]
+        self.assertEqual(report["peak_extra"], 512)
+        self.assertEqual(report["timeline"][-1]["used_bytes"], 0)
+        self.assertFalse(predict(M, experiment={"lifetime": {"allocations": [dict(a, bytes=2**40)]}}).fits)
+        r = predict(
+            M,
+            experiment={
+                "graph": {"prefill": [dict(id="a", ms=1)]},
+                "lifetime": {"allocations": [dict(a, start="a", end="a")]},
+            },
+        )
+        self.assertEqual(r.extensions["lifetime"][0]["peak_extra"], 256)
