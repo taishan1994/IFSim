@@ -53,3 +53,7 @@ Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"pref
 ## v1.17.1 物理链路与联合路由
 
 `experiment={"network":{"links":{"nic":10,"switch":20},"flows":[{"id":"kv","bytes":10000000,"paths":[["nic","switch"]]}]}}`。用有向资源名表达 NUMA、PCIe、NIC 和交换出口，反向独立带宽需单独命名。每条流按最慢链路定峰值，在每一跳占用峰值与该跳容量之比。对 TP、EP、CP、KV 等显式流的备选路径进行笛卡尔枚举，选取公平仲裁下最短完工时间。可用 deps、stream、startup_us 描述集合通信各轮，replace_ops 指定被替换的阶段项。路径数量宜小。
+
+## v1.17.2 专家容量与副本选择
+
+`experts` 输入 routes[源卡][token][有序候选专家] 和 replicas 列表 [专家,目标卡]。每副本容量为 ceil(系数×总分配数/专家数)，选择最轻负载副本，超限 drop 或按候选顺序 reroute。对最慢卡按活跃权重、处理行数与收发端点重算阶段时间，cold 可加入副本复制时间。适用 BF16、PP=1、每层相同路由、无共享专家的基础 EP 模型，额外权重按单卡峰值保守计入。

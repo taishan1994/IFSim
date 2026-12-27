@@ -155,3 +155,21 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(x["ms"], 1)
         self.assertEqual(x["link_bytes"]["leaf"], 20000000)
         self.assertEqual(x["paths"]["kv"][0], "nic1")
+
+    def test_experts(self):
+        m = replace(M, experts=4, top=1, expert_dim=64)
+
+        def run(**kw):
+            return predict(
+                m,
+                Plan(ep=2),
+                prompt=2,
+                output=2,
+                experiment={"experts": dict(routes=[[[0, 1], [0, 2]], [[0, 3], [0, 2]]], **kw)},
+            ).extensions["experts"]
+
+        self.assertEqual(run()["dropped"], 3)
+        x = run(replicas=[[0, 1]], overflow="reroute")
+        self.assertEqual(x["accepted"] + x["dropped"], 4)
+        self.assertGreater(x["replica_bytes"], 0)
+        self.assertGreater(x["rerouted"], 0)
