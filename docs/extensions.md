@@ -334,3 +334,9 @@ streaming 下设置 `serving={"dma_policy":"joint","contention":"full","copy_ove
 draft_pool 设置 `workers=2,min_workers=1,startup_ms=2,idle_ms=10,shared_gbps=20,dynamic_kv=True`。搜索保留最大库存。每次派发检查空闲超时，由高编号起回收空闲 worker 及其历史。新请求遇到全部 worker 忙碌或已分配时启动下一台，启动时间计入排队。metrics.speculation.scaling 记录变更。
 
 共享通道按半双工传输预约空闲区间，先预约的传输优先。时长为字节数除以 min(独立带宽,共享带宽)，两者按 GB/s 计。每个 worker 的 transfers 列出发送、返回和等待。动态 KV 按 ceil((历史+1+末层之前各层节点总数)/页长) 计每请求临时页。提交后收缩至有效前缀，退出、抢占或缩容时释放。可设 max_pages 作为每 worker 上限，超额布局不参与搜索。
+
+## v1.20.36 树形验证与 CP、MLA、DSA 及 Tile
+
+动态 sparse 验证可指定 `tree_tile=[2,4]`。算子计算每行有效键数 min(历史+深度+1,窗口,DSA TopK)，无窗口或 TopK 时忽略对应上限。标准 Ring 路径按 CP×PCP 交错划分查询，MLA 和窗口路径按 PCP 分查询、CP 均匀分键并向上取整。每个 Q Tile 按组内最长压紧键数向上取整至 K Tile，包含尾部填充。取发射对数最大的 rank，tree_tile_utilization=tree_pairs/tree_padded_pairs。每对每头 MLA 计 2×(nope+rope+value) FLOPs。沿用原布局的索引、访存、交换及归并估算，按紧凑列估计计算利用率，未模拟稀疏地址的逐事务映射。
+
+H=8、宽度 [2,4,4]、CP2、DSA TopK=3 时每层最忙分片有效对 22、发射对 48，利用率 45.83%。原 v1.20.31 的 CP 和 MLA 限制在此路径解除。

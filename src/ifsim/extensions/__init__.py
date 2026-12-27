@@ -105,6 +105,7 @@ def extended_predict(fn):
                     "draft_pool",
                     "tree",
                     "verify_kernel",
+                    "tree_tile",
                     "width_model",
                     "seed",
                     "accepted",

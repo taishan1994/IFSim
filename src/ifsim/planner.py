@@ -568,6 +568,14 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         policy_sm = phase_sm if sm and sm.preempt_layer is None else quiet
 
         def add(op, count=1, hardware=None, input_bytes=None, operand_bytes=2, custom=None, info=None, exposed=1.):
+            if op.tree and op.name in ("attention","mla_prefill"):
+                from .operators.tree import sparse_work
+                tile = _speculation.get("tree_tile",(1,1))
+                op,useful,issued=sparse_work(op,m,p,tile)
+                work["tree_pairs"]+=count*useful
+                work["tree_padded_pairs"]+=count*issued
+                work["tree_tile_utilization"]=work["tree_pairs"]/work["tree_padded_pairs"]
+                custom=info=None
             hw = hardware or (tensor if op.matrix else base)
             wop = op.work
             work["flops"] += wop.flops*count
@@ -716,6 +724,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                         shape = (stats["splits"],)
                     add(replace(op, name=name, shape=shape, work=kernel), count,
                         custom=estimate, info=stats, exposed=exposed)
+                return
+            if op.tree and not m.latent:
+                add(op,count)
                 return
             if m.latent:
                 kernels = cost_latent(m, b, 1 if decoding else n, n-1 if decoding else offset,

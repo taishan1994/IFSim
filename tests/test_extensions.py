@@ -1889,3 +1889,44 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(x.timeline[-2]["draft"]["workers"][0]["pages"], 10)
         pool["max_pages"] = 9
         self.assertFalse(search(M, 3, batches=[2], **opts))
+
+    def test_sparse_tree_distributed_tiles(self):
+        opts = {
+            "requests": [Request("a", 8, 5)],
+            "experiment": {
+                "speculation": {
+                    "k": 3,
+                    "tree": [2, 4, 4],
+                    "acceptance": 1,
+                    "verify_kernel": "sparse",
+                    "tree_tile": [2, 4],
+                }
+            },
+        }
+        for top, pairs, issued in [(0, 126, 192), (3, 44, 96)]:
+            m = Model(
+                128,
+                2,
+                8,
+                2,
+                16,
+                256,
+                512,
+                4096,
+                latent=32,
+                rope=8,
+                nope=16,
+                value=16,
+                index_heads=4 if top else 0,
+                index_dim=8 if top else 0,
+                index_top=top,
+            )
+            x = predict(m, Plan(cp=2), **opts)
+            w = x.timeline[1]["work"]
+            self.assertEqual(w["tree_pairs"], pairs)
+            self.assertEqual(w["tree_padded_pairs"], issued)
+            self.assertEqual(w["tree_attention_flops"], 2 * 8 * 40 * issued)
+            self.assertAlmostEqual(w["tree_tile_utilization"], pairs / issued)
+        self.assertEqual(
+            predict(M, Plan(pcp=2), **opts).timeline[1]["work"]["tree_pairs"], 130
+        )

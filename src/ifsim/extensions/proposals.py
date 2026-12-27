@@ -35,6 +35,7 @@ class Proposals:
         draft_pool=None,
         tree=None,
         verify_kernel="dense",
+        tree_tile=(1, 1),
         width_model=None,
         seed=0,
         acceptance=None,
@@ -59,10 +60,11 @@ class Proposals:
         self.nodes = list(accumulate(self.tree, initial=1))
         if verify_kernel not in ("dense", "sparse"):
             raise ValueError("unknown verify_kernel")
-        if verify_kernel == "sparse" and plan.prefill_ranks > 1:
-            from ..schedule import Incompatible
+        from ..core import dimensions
 
-            raise Incompatible("tree sparse kernel requires local prefill")
+        if not isinstance(tree_tile, (list, tuple)) or len(tree_tile) != 2:
+            raise ValueError("tree_tile needs Q and K dimensions")
+        dimensions(tree_q=tree_tile[0], tree_k=tree_tile[1])
         self.sparse = verify_kernel == "sparse"
         if width_model is not None and (
             not isinstance(width_model, dict)

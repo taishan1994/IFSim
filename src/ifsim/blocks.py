@@ -17,6 +17,7 @@ class Op:
     # M, K, N, resident copies, expected active copies on this rank.
     shape: tuple = ()
     background: bool = False
+    tree: tuple = ()
     span: tuple = ()  # local batch, sequence, decode, history for ragged kernels
 
 
@@ -255,8 +256,6 @@ def packed_layer(m, p, kind, lanes, width, kv, routing, *, chunk, detailed, fuse
         groups = Counter((x.query, int(bool(x.history)), x.decode, ()) for x in lanes)
     projections = Counter()
     for (q, past, decode, tree), batch in groups.items():
-        if tree and m.latent:
-            raise ValueError("tree sparse attention requires standard KV heads")
         part = replace(p, batch=batch)
         seq, history = (past+1, 0) if decode else (q, past)
         if kind == "linear_attention":
@@ -272,14 +271,8 @@ def packed_layer(m, p, kind, lanes, width, kv, routing, *, chunk, detailed, fuse
                 rows, *shape = op.shape
                 projections[(op.name, *shape)] += rows
             else:
-                if tree and op.name == "attention":
-                    rows = (1, *tree)
-                    pairs = sum(n*min(past+i+1, m.window or past+i+1) for i,n in enumerate(rows))
-                    indices = sum(n*min(i+1, m.window or i+1) for i,n in enumerate(rows))
-                    metadata = 4*batch*(q+1+indices)
-                    op = Op("tree_attention", replace(op.work,
-                            flops=4*batch*(m.heads//p.tp)*m.dim*pairs,
-                            hbm_bytes=op.work.hbm_bytes+metadata, auxiliary_ops=batch*indices))
+                if tree and op.name in ("attention","mla_prefill"):
+                    op=replace(op,tree=tree)
                 yield replace(op, span=(batch, seq, decode, history))
     for (name, k, n, copies, active), rows in projections.items():
         yield linear(name, rows, k, n, width, copies, active)
