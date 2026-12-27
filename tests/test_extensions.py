@@ -895,3 +895,77 @@ class ExtensionTests(unittest.TestCase):
                 **opts,
             )
         )
+
+        for deficit in (0, 1):
+            opts["device"] = replace(
+                DEVICES["b200"], gib=(a.peak.total - deficit) / 2**30
+            )
+            result = search(
+                M,
+                8,
+                batches=[1],
+                pp_sizes=[2],
+                ep_sizes=[2],
+                cp_sizes=[2],
+                cuda={
+                    "cuda_graph": True,
+                    "graph_pool": "private",
+                    "graph_extra_bytes": 37,
+                },
+                **opts,
+            )
+            self.assertEqual(bool(result), deficit == 0)
+
+    def test_streaming_closed_loop(self):
+        req = [Request(str(i), 16, 3) for i in range(6)]
+        cfg = {"pipeline": {"streaming": True, "microbatch_size": 1}}
+        r = predict(
+            M, Plan(pp=2, batch=2), requests=req, closed_loop=True, experiment=cfg
+        )
+        self.assertAlmostEqual(
+            r.requests[2]["arrival_ms"], r.requests[0]["completion_ms"]
+        )
+        self.assertGreater(r.metrics["pipeline"]["max_inflight"], 1)
+        self.assertTrue(
+            all(
+                v <= r.elapsed_ms + 1e-9 for v in r.metrics["pipeline"]["stage_busy_ms"]
+            )
+        )
+        self.assertTrue(all(x["completion_ms"] > x["arrival_ms"] for x in r.requests))
+
+    def test_qwen_layer_pool(self):
+        m = Model.from_hf("examples/qwen3.8-27b")
+        p = Plan(pp=2, cp=2)
+        opts = {
+            "device": DEVICES["b200"],
+            "prompt": 128,
+            "output": 4,
+            "prefill_chunk_size": 64,
+            "cuda": {"cuda_graph": True, "graph_pool": "private"},
+            "cp_algorithm": "handoff",
+            "quant": "nvfp4",
+            "exact_decode": True,
+        }
+        a = predict(m, p, experiment={"architecture": {}}, **opts)
+        x = predict(
+            m,
+            p,
+            experiment={
+                "architecture": {"layers": a.extensions["architecture"]["layers"]}
+            },
+            **opts,
+        )
+        self.assertAlmostEqual(x.ttft_ms, a.ttft_ms)
+        self.assertAlmostEqual(x.tpot_ms, a.tpot_ms)
+        for old, new in zip(a.stages, x.stages):
+            self.assertEqual((old.weights, old.cache), (new.weights, new.cache))
+            self.assertLessEqual(new.graph_pool, old.graph_pool)
+        for i, stage in enumerate(x.stages):
+            self.assertEqual(
+                stage.graph_pool,
+                sum(
+                    256 * ((item["workspace_by_stage"][i] + 255) // 256)
+                    for item in x.execution["submissions"]
+                    if item["captured"]
+                ),
+            )

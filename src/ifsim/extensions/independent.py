@@ -202,7 +202,10 @@ def independent(
         else:
             times[i].extend([end] * emit)
             if index + 1 < len(chains[i]):
-                heappush(queue, (end, i, index + 1, 0))
+                first_stage = (
+                    p.pp - 1 if heads and chains[i][index + 1][0] == "draft" else 0
+                )
+                heappush(queue, (end, i, index + 1, first_stage))
     barrier = [max(t) for t in zip(*times)]
     gaps = [b - a for a, b in itertools.pairwise(barrier)]
     extra += (

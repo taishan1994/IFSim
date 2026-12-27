@@ -1387,7 +1387,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                         scratch, att, experts = usage[keys[j]]
                         if last and j == model.layers-1:
                             scratch = max(scratch, usage.get(head_key, (0,))[0])
-                        mem = layer_memory(j, last, scratch, [seg], att, experts, decode)
+                        mem = layer_memory(j, j == model.layers-1, scratch, [seg], att, experts, decode)
                         peak = max(peak, mem.activation)
                     local.append(replace(stages[i], activation=peak, checkpoint=checkpoint_at(i, checkpoint)))
                     start += depth

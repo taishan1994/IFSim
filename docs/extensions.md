@@ -167,3 +167,9 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 在逐层配置上同时传入 `moe={}`、`cuda={"cuda_graph":True,"graph_pool":"private"}` 以及 CP、PP 和 EP 并行度。每次提交记录各层的量化临时区、注意力工作区和专家工作区，按原内存公式求层内需求，再取每段最大值 W。对于图签名 g 和阶段 s，保留量为该签名历次 align(W+graph_extra_bytes) 的最大值。private 对各签名求和，shared 取最大值。未捕获的提交在已有池之上加临时区，捕获时不重复叠加。KV、状态和权重始终驻留。逐阶段峰值参加 fits 与 search 的容量筛选。
 
 `execution.submissions` 含 workspace_by_stage、pool_by_stage，`execution.cuda_totals.pool_bytes_by_stage` 为最终预留。使用 exact_decode=True 可以检查全部 Decode 形状。仓库示例 `python examples/planner_joint.py` 使用合成两层模型和 B200 参数，在 CP2、PP2、EP2、NVFP4 与 Split-KV 下，两段私有池分别为 79,616 和 241,408 字节。数值是该配置的理论结果。
+
+### 如何核对池大小
+
+在 Qwen3.8-27B、B200、CP2、PP2、handoff、NVFP4、输入 128、输出 4、分块 64、exact_decode=True 下，先用 `architecture={}` 导出 layers，再将其作为自定义层传回。两条路径的 TTFT 约 4.7972 ms，TPOT 约 1.9180 ms，权重及 KV 相同。原生阶段估算把阶段内最大注意力工作区加到阶段临时区，逐层路径按每层同时存活的部分计费，再取最大值。因此 GDN 和 Gated GQA 混合时，两条路径的私有池可以不同。逐层路径假定阶段内串行层能复用临时区。
+
+检查私有池时，对每个签名先取该阶段对齐后的最大需求，再累加不同签名。重复回放相同大小不会增长。测试 test_custom_graph_joint 还验证了容量等于峰值时保留方案、比峰值少 1 字节时拒绝。测试 test_qwen_layer_pool 按捕获记录复核本例中无后续扩容的池。
