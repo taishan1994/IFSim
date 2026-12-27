@@ -73,3 +73,58 @@ class Billing(unittest.TestCase):
             price(traffic=t, **opts).requests[0]["ttft_ms"],
             price(traffic=t).requests[0]["ttft_ms"],
         )
+
+
+class Fusion(unittest.TestCase):
+    def test_gate_and_search(self):
+        a = price()
+        b = price(integrated=dict(auto=False, fusion=True, trace=True))
+        self.assertEqual(
+            b.prefill_work["integrated_fusion_saved_bytes"], 2 * 8 * 16 * 256
+        )
+        self.assertEqual(b.decode_work["integrated_fusion_saved_bytes"], 2 * 8 * 256)
+        for k in ("ttft_ms", "tpot_ms"):
+            self.assertLess(getattr(b, k), getattr(a, k))
+        self.assertGreater(b.output_tps, a.output_tps)
+        self.assertIn(
+            ("gate_up", "silu_mul"),
+            [k["origin"] for k in b.execution["integrated_trace"][0]["kernels"]],
+        )
+        opts = dict(
+            prompt=16, output=4, batches=[1], max_tpot_ms=(a.tpot_ms + b.tpot_ms) / 2
+        )
+        self.assertFalse(s.search(M, 1, **opts))
+        self.assertEqual(
+            len(s.search(M, 1, integrated=dict(auto=False, fusion=True), **opts)), 1
+        )
+        limited = price(integrated=dict(auto=False, fusion=dict(registers=32)))
+        self.assertAlmostEqual(limited.output_tps, a.output_tps)
+
+    def test_no_duplicate_submission(self):
+        cfg = dict(kernel_trace=True, launch_us=1)
+        r = price(integrated=True, cuda=cfg)
+        sub = r.execution["submissions"][0]
+        self.assertAlmostEqual(sub["kernels"] / 1000, sub["overhead_ms"])
+        self.assertAlmostEqual(
+            r.ttft_ms,
+            sub["overhead_ms"] + sum(x["isolated_ms"] for x in sub["program"]),
+        )
+        self.assertEqual(sub["kernels"], r.prefill_work["integrated_kernels"])
+
+    def test_mixed_layers(self):
+        q = s.Model.from_hf("examples/qwen3.8-27b")
+        x = s.predict(
+            q, prompt=8, output=2, integrated=dict(auto=False, fusion=True, trace=True)
+        )
+        for trace in x.execution["integrated_trace"]:
+            self.assertEqual(
+                sum(k.get("fusion") == "rotary" for k in trace["kernels"]),
+                q.layers - q.gdn_layers,
+            )
+            self.assertEqual(
+                sum(k.get("fusion") == "gate" for k in trace["kernels"]), q.layers
+            )
+        batch = s.Plan(batch=2)
+        req = [s.Request("x", 8, 3), s.Request("y", 4, 2)]
+        a = price(plan=batch, requests=req, integrated=dict(auto=False, fusion=True))
+        self.assertTrue(any(x["work"]["integrated_fusions"] for x in a.timeline))

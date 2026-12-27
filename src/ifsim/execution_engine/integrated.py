@@ -85,6 +85,13 @@ def lower(program, graph, plan, resources, policy, times, work, *, topology, pha
         for stage, layer, k in path
     ]
     stats = Counter(base_ms=before, original_kernels=len(steps))
+    stats.update(
+        fusions=0, fusion_candidates=0, fusion_saved_bytes=0, recompute_flops=0
+    )
+    if policy.fusion:
+        from ifsim.operators.automatic import optimize
+
+        steps = optimize(steps, resources, policy, stats)
     # Price in the order of the actual PP layout, never in template order.
     for step in steps:
         if step.demand is not None and policy.kernel_us:

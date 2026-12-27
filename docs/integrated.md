@@ -15,3 +15,9 @@ print(x.ttft_ms, x.tpot_ms, x.output_tps)
 ```
 
 每个 Prefill 分块、混合轮和 Decode 位置先按实际层次、分片、精度和局部行数编译一次，核对时间之和，然后替换对应算子的价格。每个本地内核可额外指定设备侧固定启动微秒数 kernel_us，默认 0，与 CUDA 主机提交分开。未融合时每相增量等于本地内核数乘 kernel_us 除千。结果写入 `prefill_work` 和 `decode_work` 的 integrated_ 字段，动态回放查每轮 work。trace 开关保留逐核明细。未开启精确 Decode 时遵循原有按区间中点采样。所有候选先计价后检查约束，显式附加的 theory 报告不重复计费。
+
+## v2.8.2 自动识别张量与融合候选
+
+自动策略的 fusion 根据行数、局部列数和 TensorSpec 推导中间张量，例如 gate_up 的 [M, 2I] 在 BF16 下占 4MI 字节，融合激活节约 8MI 字节。Gated GQA 只消除 Q、K 临时量，Z 和 V 保留。也识别 SiLU 与乘法、路由投影与 TopK。每一阶段在合法相邻边上用动态规划选择代价最小的互斥融合对，合并内核归入矩阵名称，origin 保留原名称。通信、跨层和显式 CTA 调度边界不跨越。
+
+`integrated={'fusion':{'registers':128,'smem':65536,'recompute':True,'convert':True},'trace':True}` 可另开激活重算与独立量化转换融合。按输出列 Tile 数估计重算次数，节约非正时放弃。寄存器按每线程计，SMEM 按 CTA 计，额外默认 8 寄存器和 0 字节，未指定硬件 Tile 时按 32 寄存器检查。默认保留显式独立转换。融合后使用计算和片上服务量的保守串行和，HBM 扣减读写，再取瓶颈。显存预留仍可保守包含原始转换临时区。
