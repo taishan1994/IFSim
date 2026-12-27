@@ -1391,3 +1391,20 @@ class ExtensionTests(unittest.TestCase):
                 **opts,
             )
         )
+
+    def test_speculation_seeds(self):
+        cfg = {"k": 3, "acceptance": 0.6, "seeds": [2, 5, 7, 11, 19]}
+        opts = {"experiment": {"speculation": cfg}, "prompt": 8, "output": 12}
+        x = predict(M, Plan(batch=2), **opts)
+        mc = x.extensions["monte_carlo"]
+        self.assertEqual(
+            mc, predict(M, Plan(batch=2), **opts).extensions["monte_carlo"]
+        )
+        self.assertAlmostEqual(x.output_tps, 24000 / mc["stats"]["elapsed_ms"]["mean"])
+        self.assertGreater(mc["ci95"]["output_tps"][1], mc["ci95"]["output_tps"][0])
+        self.assertFalse(
+            search(M, 1, batches=[2], token_slo={"max_itl_ms": 1e-12}, **opts)
+        )
+        cfg["seeds"] = [2, 2]
+        with self.assertRaises(ValueError):
+            predict(M, **opts)

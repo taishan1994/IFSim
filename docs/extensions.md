@@ -223,3 +223,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.22 未知输出长度的逐页预留与按需扩展
 
 在 streaming 流水中使用 `serving={"estimator":"online","initial_output":128,"kv_lookahead":0}`。未指定 kv_lookahead 时保留完整预测预留。0 表示按需，正整数表示最多前瞻多少行。准入时按历史和下一行检查页，选定实际输入块后按 ceil(min(窗口,历史+查询行数)/逻辑页跨度) 扩展，各请求必要页先于可选前瞻。若可选页使硬件容量检查失败则尝试只用必要页。提交后固定到末段完成，再按实际提交量重算，结束释放。timeline.allocation 包含 minimum、reserved 和各请求 pins。预测仍参与负载均衡。实际必要容量不足时允许在安全点抢占，单请求必要页都不够则判不可行。
+
+## v1.20.23 逐请求投机的多种子重复仿真
+
+`experiment={"speculation":{"k":3,"acceptance":0.6,"seeds":[2,5,7,11,19]}}` 为每个请求单独抽样。也可用 request_paths 指定各自条件概率。seeds 要求互异整数，不能同时给 seed。对每个候选用同一组种子重跑完整路径。总体吞吐取总 token / 总秒数，TTFT 和 TPOT 分别取各次均值，Token SLO 每个种子都必须通过。extensions.monte_carlo.runs 逐次报告，stats 是种子间统计，ci95 按整条仿真有放回抽样 1000 次取均值或总体吞吐的百分位区间。单种子不估区间。trace_seed 指明最接近平均时长的代表轨迹，其事件和算子分解只对应该次。区间仅反映给定假设下的抽样波动。

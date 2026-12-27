@@ -56,6 +56,14 @@ def extended_predict(fn):
 
         plan = Plan() if plan is None else plan
         experiment = options.pop("experiment", None)
+        if (
+            isinstance(experiment, dict)
+            and isinstance(experiment.get("speculation"), dict)
+            and "seeds" in experiment["speculation"]
+        ):
+            from .ensemble import ensemble
+
+            return ensemble(wrapped, model, plan, options, experiment)
         review = options.pop("review_decode", False)
         audit = options.pop("_candidate_log", None)
         slo = options.pop("token_slo", None)
