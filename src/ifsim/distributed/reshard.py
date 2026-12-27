@@ -45,6 +45,12 @@ def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topolog
                kv_dtype="bf16", kv_group_size=None, block=1, page_bytes=0,
                startup_us=0., routes=None, row_start=0, include_state=True, layer=None, custom=None):
     """One synchronous import. Routes are (source group, target group, requests)."""
+    return _reshard_layout(**locals())
+
+
+def _reshard_layout(model, source, target, tokens, *, device, topology, kv_dtype, kv_group_size,
+                    block, page_bytes=0, startup_us, routes, row_start=0, include_state=True,
+                    layer=None, custom=None, target_depths=None):
     from ifsim.planner import validate
 
     dimensions(tokens=tokens, block=block)
@@ -60,9 +66,14 @@ def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topolog
     if not isinstance(source, Plan) or not isinstance(target, Plan):
         raise ValueError("expected source and target Plan")
     stages = Counter()
+    dest=None
+    if target_depths is not None:
+        if len(target_depths)!=target.pp or sum(target_depths)!=depth or any(type(x) is not int or x<1 for x in target_depths):
+            raise Incompatible("invalid target stage depths")
+        dest=[i for i,n in enumerate(target_depths) for _ in range(n)]
     for idx in (range(depth) if layer is None else [layer]):
         shape, kind = custom[idx] if custom else (model, model.layer_types[idx] if model.layer_types else None)
-        stages[_stage(idx, source, depth), _stage(idx, target, depth), kind == "linear_attention", shape] += 1
+        stages[_stage(idx, source, depth), dest[idx] if dest else _stage(idx, target, depth), kind == "linear_attention", shape] += 1
     for plan in (source, target):
         for _, _, recurrent, shape in stages:
             validate(shape, replace(plan, ep=1) if custom and not shape.experts else plan)

@@ -114,7 +114,7 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
     k = (m.q_rank or m.hidden) if m.latent else m.hidden
     quant = options.get("quant") or ("nvfp4" if dtype == "nvfp4" else None)
     overrides = options.get("quant_overrides") or {}
-    index = m.layer_types.index("full_attention") if m.layer_types else 0
+    index = m.layer_types.index("full_attention") if "full_attention" in m.layer_types else 0
     q = overrides.get(f"{index}.{name}", overrides.get(name, quant))
     if q is not None:
         spec = policy(q)
@@ -145,7 +145,8 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
     if result.execution:
         report["critical_rows_basis"] = "ideal_tensor_hbm"
     if quant or overrides:
-        report["projection_layer"] = index
+        if not layers:
+            report["projection_layer"] = index
         report["conversion_tops"] = (hw.conversion or hw.scalar)/1e12
         report["quantization"] = dict(default=asdict(policy(quant or "bf16")),
                                       overrides={k: asdict(policy(v)) for k, v in overrides.items()})

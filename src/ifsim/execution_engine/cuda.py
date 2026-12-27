@@ -98,11 +98,12 @@ class Program:
         if ms > 0:
             self.blocks[self.key].append(Kernel(name, ms, hbm, local, remote, shape, cta))
 
-    def expand(self, keys, pp):
+    def expand(self, keys, pp, depths=None):
         sequence = [(0, -1, op) for op in self.blocks["input"]]
         index = 0
         for stage in range(pp):
-            for _ in range(len(keys)//pp+int(stage < len(keys)%pp)):
+            depth = depths[stage] if depths is not None else len(keys)//pp+int(stage < len(keys)%pp)
+            for _ in range(depth):
                 sequence.extend((stage, index, op) for op in self.blocks[keys[index]])
                 index += 1
             if stage+1 < pp:

@@ -2,6 +2,49 @@
 
 以下示例使用 `import ifsim as s`。时间使用毫秒，容量使用字节。所有结果依赖输入假设，不包含实测校准。
 
+## 快速上手
+
+```python
+import ifsim as s
+m = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
+x = s.predict(m, s.Plan(tp=2), prompt=8, output=2, theory={
+    "tensors": {},
+    "collective": {"size": 4096, "choose": True},
+    "mesh": {"flows": [{"id": "pd", "src": 0, "dst": 1, "bytes": 2048}]},
+    "verification": {"strict": True},
+})
+t = x.extensions["theory"]
+print(x.ttft_ms, t["mesh"]["ms"], t["verification"]["checks"])
+```
+
+### 如何解读结果
+
+- 默认 `predict` 和 `search` 保留原有时间口径。逐层配置、`pp_depths`、`experiment.multimodal` 参与主预测。使用 `capacity` 或 `refinement` 会改变候选筛选。
+- `theory` 是同一候选上的可选分析，静态查 `extensions`，动态查 `metrics`。子图、网络与主预测可以覆盖同一工作，禁止把它们直接相加。报告不会自动替换主预测，也不自动改变排序。
+- `tensors → fusion → events → arena` 依次描述张量、选择连续融合组、回放事件、追踪分配。另一条链路 `collective → mesh` 在逐轮流量上调度共享链路。不同报告的绝对时钟按各自输入定义。
+- 可省略任意独立分析项。没有显式缓存轨迹时不猜测 L2 命中率。功率、流量、发射率、接受率和服务时间均为条件输入。
+- `verification` 的 checked 仅代表对应恒等式成立。skipped 表示没有执行。检查通过无法证明硬件预测误差。跨版本对比请固定设备、模型、输入、随机种子和同一统计窗口。
+- 一键复现用 `python examples/theory_v2.py`。全部版本专项回归用 `python -m unittest discover -s tests -p test_theory_v2.py`。
+
+### B200 闭环示例
+
+在仓库根目录运行 `python examples/theory_v2.py --b200`。单卡 B200，Qwen3.8-27B，输入 8192，输出 1024，KV BF16，理想 Roofline。每个并发 C 运行 10C 个请求。chunk 为 8192，每轮 token 预算 16384，TTFT ≤ 2000 ms，逐请求平均 TPOT ≤ 30 ms，零违约。下表为理论值，吞吐包含首 token 及 Prefill 时间。
+
+|quant 预设|并发|最大 TTFT (ms)|最大逐请求平均 TPOT (ms)|输出 token/s|
+|---|---:|---:|---:|---:|
+|bf16|1|204.81|6.774|143.52|
+|bf16|2|409.27|6.893|274.50|
+|fp8|1|116.07|3.448|281.07|
+|fp8|2|231.96|3.567|527.77|
+|int8|1|204.64|3.448|274.40|
+|int8|2|409.11|3.567|504.73|
+|int4|1|204.56|1.835|491.90|
+|int4|2|409.02|1.954|850.63|
+|nvfp4|1|71.71|1.991|485.67|
+|nvfp4|2|143.32|2.110|889.87|
+
+INT8 和 INT4 使用默认低位权重、BF16 激活预设，FP8 和 NVFP4 使用低位激活。并发 2 时，INT4 的最大平均 TPOT 较低，但 NVFP4 的 Prefill 更短，因此 NVFP4 的全程输出吞吐更高。这里只扫描两档，不推定上限或开放系统稳定性。要扩大范围请修改示例的 `batches`，并检查 log 中的失败原因。
+
 ## v2.0.1 逐层参数与缓存统计
 
 `analyze` 按编译后的每层几何在单逻辑副本上统计权重，分开列出本地各级驻留、存储和 KV。SwiGLU 每层增量为 3 × hidden × Δintermediate。GDN 状态不随位置线性增长。混合层不再套用单一投影拐点。用 `experiment={'architecture':{'layers':specs}}` 覆盖并查看 `layers`。

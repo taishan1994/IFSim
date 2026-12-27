@@ -474,3 +474,32 @@ class Theory(unittest.TestCase):
                     "verification"
                 ]["failed"]
             )
+
+    def test_uneven_pp_placement(self):
+        from dataclasses import replace
+
+        model = replace(M, layers=4)
+        p = s.Plan(pp=2)
+        r = s.predict(
+            model,
+            p,
+            pp_depths=[1, 3],
+            prompt=16,
+            output=2,
+            cuda=dict(kernel_trace=True, arbitration="kernel"),
+        )
+        program = r.execution["submissions"][0]["program"]
+        self.assertEqual(
+            [k["stage"] for k in program if k["op"] == "qkv"], [0, 1, 1, 1]
+        )
+        y = s.predict(
+            model,
+            p,
+            pp_depths=[1, 3],
+            prompt=16,
+            output=2,
+            cached_tokens=8,
+            kv_source=s.Plan(),
+        )
+        self.assertEqual(y.execution["reshard"]["max_receive_bytes"], 3072)
+        self.assertEqual(y.execution["reshard"]["bytes"], 4096)

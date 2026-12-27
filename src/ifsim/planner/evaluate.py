@@ -10,7 +10,7 @@ from ifsim.operators.attention import AttentionConfig
 from ..operators.blocks import kv_heads
 from ifsim.serving.continuous import simulate
 from ifsim.serving.router import replay as replay_scenario
-from ifsim.distributed.reshard import reshard_kv
+from ifsim.distributed.reshard import _reshard_layout, reshard_kv as reshard_kv
 from ifsim.serving.pd import ROUND_ENGINE, KERNEL_ENGINE
 from ifsim.distributed.context_layout import ALGORITHMS
 from ifsim.distributed.context import split_dense, validate_context
@@ -387,7 +387,7 @@ def predict(
 
         @lru_cache(maxsize=128)
         def importer(routes=None):
-            return reshard_kv(
+            return _reshard_layout(
                 model,
                 kv_source,
                 target,
@@ -400,6 +400,7 @@ def predict(
                 page_bytes=attn.page_bytes if attn.paged else 0,
                 startup_us=reshard_startup_us,
                 routes=routes,
+                target_depths=depths,
                 custom=custom,
             )
 
@@ -606,7 +607,7 @@ def predict(
     static_pools = []
 
     def submit_static(program, times, batch, segment, work, weight=1):
-        path = program.expand(keys, p.pp)
+        path = program.expand(keys, p.pp, graph.depths)
         key = signature(path, batch) if cuda.cuda_graph else None
         info = submission(
             cuda, len(path), key not in seen_graphs, batch[0] == "decode", weight
@@ -1032,7 +1033,7 @@ def predict(
                 peak_bytes=peak.total,
                 peak_stage=vars(peak),
                 ops_ms=dict(times),
-                **({"_program": program.expand(keys, p.pp)} if program else {}),
+                **({"_program": program.expand(keys, p.pp, graph.depths)} if program else {}),
                 **({"_stage_memory": local} if pooled else {}),
                 **({"kernels": selected} if selected else {}),
                 work={k: v for k, v in work.items() if "." not in k},
