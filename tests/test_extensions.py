@@ -1964,3 +1964,33 @@ class ExtensionTests(unittest.TestCase):
                 for name in s["kernels"]
             )
         )
+
+    def test_correlated_nonstationary(self):
+        from ifsim.extensions.ensemble import workload_rows
+        from ifsim.serving.workloads import piecewise
+
+        advance = piecewise([[0, 1000], [1, 0], [3, 2000]])
+        self.assertEqual(advance(0, 2), 3.5)
+        cfg = {
+            "prompt": {"uniform": [4, 16]},
+            "output": {"uniform": [4, 16]},
+            "count": 8,
+            "length_correlation": 1,
+        }
+        trace = [Request("a", 8, 4)]
+        self.assertTrue(all(r.prompt == r.output for r in workload_rows(trace, cfg, 8)))
+        cfg["lag_correlation"] = 1
+        opts = {
+            "requests": trace,
+            "experiment": {
+                "workload": cfg,
+                "arrivals": {"schedule": [[0, 0], [1, 1000]]},
+                "speculation": {"k": 2, "acceptance": 0.5, "seeds": [1, 2]},
+            },
+        }
+        for run in predict(M, Plan(batch=2), **opts).metrics["monte_carlo"]["runs"]:
+            self.assertEqual(len({tuple(v) for v in run["lengths"].values()}), 1)
+            self.assertGreater(run["arrival_ms"]["a/1"], 1)
+        cfg["lag_correlation"] = 1.1
+        with self.assertRaises(ValueError):
+            predict(M, Plan(), **opts)

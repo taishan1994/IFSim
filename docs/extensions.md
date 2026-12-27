@@ -346,3 +346,9 @@ H=8、宽度 [2,4,4]、CP2、DSA TopK=3 时每层最忙分片有效对 22、发�
 在 streaming 中使用 `serving={"dma_policy":"kernel","contention":"full","copy_overlap":1}`。Execution Engine 读取每个 EP rank 的实际算子顺序，合并各 rank 的 Kernel 起止边界。区间内每个 Kernel 对资源 r 的归一需求为 min(1,字节数/(独占秒数×峰值带宽))。控制器将同一级各 rank 作为同步组，与其他 PP 级和 DMA 共同进行最大最小分配，每次 Kernel 切换、DMA 切换或到达后重新计算。共置独立 Draft 同样细分。远端池有独立设备和通道。
 
 timeline.pipeline.events 中 segments.kernels 按 rank/层/算子列出名称。各段长度乘 speed 求和应等于独占服务量，回滚另算。阶段平均策略 joint 继续保留。同步组假设不表示同级各 rank 可以自由漂移。
+
+## v1.20.38 长度相关性、非平稳到达和跨请求相关性
+
+workload 可指定 `length_correlation=0.7,lag_correlation=0.4`。Serving 分别生成两条独立的标准正态 AR(1) 序列 X、Y，递推 Xᵢ=λXᵢ₋₁+√(1−λ²)εᵢ。输入与输出的分位数为 Φ(X) 和 Φ(ρX+√(1−ρ²)Y)，分别套用均匀、截断 Pareto 或排序经验分布逆函数。ρ、λ 在 [−1,1]，是潜变量相关系数，离散化后的长度 Pearson 系数一般不同。未指定时保留旧随机流。
+
+`arrivals={"schedule":[[0,1000],[1,0],[3,2000]]}` 从 0 ms 起按分段常数 QPS 生成非齐次泊松流，首请求仍固定在 0。其后抽取单位指数变量，跨区间逐段扣除 QPS × 毫秒/1000。例中抽到 2 时第二个请求在 3.5 ms 到达，允许中间零流量，末段须为正。

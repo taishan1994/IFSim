@@ -13,6 +13,19 @@ def resample(trace, config, seed):
 
     from ..continuous import Request
 
+    if isinstance(config, dict) and set(config) == {"schedule"}:
+        from ..serving.workloads import piecewise
+
+        advance = piecewise(config["schedule"])
+        rng = Random(f"arrivals/{seed}")
+        t = 0
+        result = []
+        for i, r in enumerate(trace):
+            t = advance(t, rng.expovariate(1)) if i else 0
+            result.append(
+                replace(Request(**r) if isinstance(r, dict) else r, arrival_ms=t)
+            )
+        return result
     if not isinstance(config, dict) or set(config) - {"process", "qps", "burst_size"}:
         raise ValueError("invalid arrivals configuration")
     process = config.get("process", "poisson")
@@ -54,46 +67,73 @@ def workload_rows(trace, config, seed):
     if (
         not trace
         or not isinstance(config, dict)
-        or set(config) - {"count", "prompt", "output"}
+        or set(config)
+        - {"count", "prompt", "output", "length_correlation", "lag_correlation"}
     ):
         raise ValueError(
             "expected request templates and count/prompt/output distributions"
         )
 
-    def draw(key, default, index=0):
+    def draw(key, default, index=0, u=None):
         law = config.get(key, default)
         rng = Random(f"workload/{seed}/{key}/{index}")
         if isinstance(law, dict):
             if set(law) == {"uniform"}:
                 lo, hi = law["uniform"]
                 dimensions(minimum=lo, maximum=hi)
+                if lo > hi:
+                    raise ValueError("inverted uniform bounds")
+                if u is not None:
+                    return min(hi, lo + int(u * (hi - lo + 1)))
                 return rng.randint(lo, hi)
             if set(law) - {"minimum", "maximum", "alpha"} or not {
                 "minimum",
                 "maximum",
             } <= set(law):
                 raise ValueError("invalid Pareto distribution")
-            return Length(**law).sample(rng)
+            dist = Length(**law)
+            if u is not None:
+                mass = 1 - (dist.minimum / (dist.maximum + 1)) ** dist.alpha
+                return min(
+                    dist.maximum,
+                    int(
+                        dist.minimum
+                        * (1 - min(u, 1 - 1e-15) * mass) ** (-1 / dist.alpha)
+                    ),
+                )
+            return dist.sample(rng)
         if isinstance(law, (tuple, list)):
             if not law:
                 raise ValueError("empty empirical distribution")
             for v in law:
                 dimensions(value=v)
-            return rng.choice(law)
+            return (
+                rng.choice(law)
+                if u is None
+                else sorted(law)[min(len(law) - 1, int(u * len(law)))]
+            )
         dimensions(value=law)
         return law
 
     templates = [Request(**r) if isinstance(r, dict) else r for r in trace]
     rows = []
-    for i in range(draw("count", len(trace))):
+    from ..serving.workloads import uniforms
+
+    n = draw("count", len(trace))
+    pairs = (
+        uniforms(config, seed, n)
+        if {"length_correlation", "lag_correlation"} & set(config)
+        else [(None, None)] * n
+    )
+    for i, (u, v) in enumerate(pairs):
         r = templates[i % len(trace)]
         key = r.id if i < len(trace) else f"{r.id}/{i}"
         rows.append(
             replace(
                 r,
                 id=key,
-                prompt=draw("prompt", r.prompt, i),
-                output=draw("output", r.output, i),
+                prompt=draw("prompt", r.prompt, i, u),
+                output=draw("output", r.output, i, v),
             )
         )
     return rows

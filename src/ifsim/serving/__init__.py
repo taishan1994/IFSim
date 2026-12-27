@@ -3,8 +3,8 @@ from bisect import bisect_right
 from dataclasses import dataclass, replace
 from math import ceil, isfinite
 
-from .core import dimensions
-from .schedule import Incompatible
+from ..core import dimensions
+from ..schedule import Incompatible
 
 
 @dataclass(frozen=True)
