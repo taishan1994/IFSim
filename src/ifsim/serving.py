@@ -21,9 +21,12 @@ class ServingConfig:
     copy_overlap: float = 0
     max_inflight: int = 1
     contention: str = "none"
+    kv_lookahead: int | None = None
 
     def __post_init__(self):
         dimensions(initial_output=self.initial_output, max_inflight=self.max_inflight)
+        if self.kv_lookahead is not None and (type(self.kv_lookahead) is not int or self.kv_lookahead<0):
+            raise ValueError("kv_lookahead must be nonnegative")
         if self.contention not in ("none", "hbm", "full"):
             raise ValueError("contention must be none, hbm or full")
         if self.estimator not in ("oracle", "fixed", "online"):

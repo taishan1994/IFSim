@@ -1354,3 +1354,40 @@ class ExtensionTests(unittest.TestCase):
                 **opts,
             )
         )
+
+    def test_on_demand(self):
+        opts = {
+            "requests": [Request("a", 8, 5)],
+            "max_cache_pages": 6,
+            "block": 2,
+            "prefill_chunk_size": 4,
+            "experiment": {"pipeline": {"microbatch_size": 1, "streaming": True}},
+        }
+        cfg = {"estimator": "online", "initial_output": 128}
+        self.assertFalse(search(M, 2, pp_sizes=[2], batches=[1], serving=cfg, **opts))
+        x = predict(M, Plan(pp=2), serving=dict(cfg, kv_lookahead=0), **opts)
+        self.assertEqual([r["reserved"][0] for r in x.timeline], [2, 4, 5, 5, 6, 6])
+        y = predict(M, Plan(pp=2), serving=dict(cfg, kv_lookahead=8), **opts)
+        self.assertEqual(y.timeline[0]["reserved"], [6])
+        self.assertAlmostEqual(x.elapsed_ms, y.elapsed_ms)
+        self.assertTrue(
+            search(
+                M,
+                2,
+                pp_sizes=[2],
+                batches=[1],
+                serving=dict(cfg, kv_lookahead=1),
+                **opts,
+            )
+        )
+        opts["requests"] = [Request("a", 8, 6)]
+        self.assertFalse(
+            search(
+                M,
+                2,
+                pp_sizes=[2],
+                batches=[1],
+                serving=dict(cfg, kv_lookahead=0),
+                **opts,
+            )
+        )

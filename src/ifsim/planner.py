@@ -331,6 +331,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         serving = ServingConfig(**serving)
     if serving is not None and (requests is None or not isinstance(serving, ServingConfig)):
         raise ValueError("serving requires requests and a ServingConfig")
+    if serving and serving.kv_lookahead is not None and not _streaming:
+        raise ValueError("kv_lookahead requires streaming pipeline")
     if serving and serving.migration != "off" and plan.ep < 2:
         raise Incompatible("KV migration requires multiple EP ranks")
     if serving and serving.dp_migration != "off" and plan.dp < 2:
@@ -1332,7 +1334,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             critical_rows = max(shard_rows)
             stage_totals = []
             resident = [j for j in queue if j.context]+[job]
-            required = sum(ceil(rows(j.planned_context if preemption == "none" else j.context)/span)
+            required = sum(ceil(rows(j.planned_context if preemption == "none" and serving.kv_lookahead is None else j.context)/span)
                            for j in resident)
             if max_cache_pages is not None and required > max_cache_pages:
                 return None

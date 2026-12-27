@@ -219,3 +219,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.21 外部 KV、运行中迁移与 PP 计算共享带宽
 
 在 streaming 模式设置 `serving={"contention":"full","max_inflight":2,"copy_overlap":1}`。none 不仲裁，hbm 仅仲裁 HBM，full 还包含逐方向链路与拓扑端口。迁移分阶段读、传输、写入，外部导入按源和目标 GPU 流量分摊，计算按各 EP rank 每个 PP 段的内核字节和独占时间折算平均带宽占比。使用先接纳先预留的策略。对资源 r，已有占比 u、新任务独占需求 d，推进速度取 min(1,minᵣ((1−uᵣ)/dᵣ))，在预约边界重新计算。仅提交选中的候选。导入完成后首段才启动，copy_overlap 控制迁移对新发射的门控，不免除带宽竞争。segments 给出分段占用，pipeline.compute_stall_ms 与 pipeline.dma.resource_wait_ms 分别统计阶段和 DMA 的累计等待，不能直接当成端到端增量。
+
+## v1.20.22 未知输出长度的逐页预留与按需扩展
+
+在 streaming 流水中使用 `serving={"estimator":"online","initial_output":128,"kv_lookahead":0}`。未指定 kv_lookahead 时保留完整预测预留。0 表示按需，正整数表示最多前瞻多少行。准入时按历史和下一行检查页，选定实际输入块后按 ceil(min(窗口,历史+查询行数)/逻辑页跨度) 扩展，各请求必要页先于可选前瞻。若可选页使硬件容量检查失败则尝试只用必要页。提交后固定到末段完成，再按实际提交量重算，结束释放。timeline.allocation 包含 minimum、reserved 和各请求 pins。预测仍参与负载均衡。实际必要容量不足时允许在安全点抢占，单请求必要页都不够则判不可行。

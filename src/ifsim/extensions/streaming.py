@@ -34,9 +34,18 @@ def replay(
     background,
     fabric,
 ):
-    def pages(j):
-        n = j.planned_context
+    dynamic = serving.kv_lookahead is not None
+    held = {}
+
+    def count(n):
         return ceil(min(model.window or n, n) / block)
+
+    def pages(j):
+        if not dynamic:
+            return count(j.planned_context)
+        if j.request.id in held:
+            return held[j.request.id]
+        return count(max(j.context or j.cached, j.high) + 1)
 
     free = [[0.0] * plan.pp for _ in range(plan.dp)]
     seen = [set() for _ in free]
@@ -73,6 +82,7 @@ def replay(
             finish, chosen, record = inflight.pop(0)
             for job, lane in chosen:
                 busy.remove(lane.id)
+                held.pop(lane.id, None)
                 job.context = lane.history + lane.query
                 job.high = max(job.high, job.context)
                 job.replay += lane.replay
@@ -228,6 +238,8 @@ def replay(
                 raise Incompatible("forecast exceeds KV capacity")
             candidates = []
             for cap in cp_chunks or [chunk or budget]:
+                required = list(reserved[d])
+                pin = {}
                 groups = [[] for _ in counts[d]]
                 remaining = [budget - (bg[d]["rows"] if bg[d] else 0)] * plan.ep
                 chosen = []
@@ -235,12 +247,45 @@ def replay(
                     i = j.source
                     if len(groups[i]) >= size or not remaining[i]:
                         continue
-                    lane = j.lane(min(cap, remaining[i]))
+                    width = min(cap, remaining[i])
+                    if (
+                        dynamic
+                        and limit is not None
+                        and (
+                            not model.window
+                            or model.window > (limit - required[i] + pages(j)) * block
+                        )
+                    ):
+                        width = min(
+                            width,
+                            (limit - required[i] + pages(j)) * block
+                            - (j.context or j.cached),
+                        )
+                    lane = j.lane(width)
+                    if dynamic:
+                        pin[lane.id] = count(lane.history + lane.query)
+                        required[i] += pin[lane.id] - pages(j)
                     groups[i].append(lane)
                     remaining[i] -= lane.query
                     chosen.append((j, lane))
+                hard = list(required)
+                hard_pin = pin.copy()
+                if dynamic:
+                    for j, lane in chosen:
+                        i = j.source
+                        wanted = count(
+                            min(
+                                j.planned_context,
+                                lane.history + lane.query + serving.kv_lookahead,
+                            )
+                        )
+                        delta = max(0, wanted - pin[lane.id])
+                        if limit is not None:
+                            delta = min(delta, limit - required[i])
+                        required[i] += delta
+                        pin[lane.id] += delta
                 parts = [
-                    (g, reserved[d][i], counts[d][i] - len(g))
+                    (g, required[i], counts[d][i] - len(g))
                     for i, g in enumerate(groups)
                 ]
                 imported = import_cost(parts, d) if import_cost else None
@@ -249,6 +294,15 @@ def replay(
                         [(g, n - bg[d]["pages"], held) for g, n, held in parts], bg[d]
                     )
                 probe = evaluate(parts, steps[d])
+                if required != hard and (
+                    not probe or not any(probe.get("_layouts", {None: probe}).values())
+                ):
+                    required, pin = hard, hard_pin
+                    parts = [
+                        (g, required[i], paused)
+                        for i, (g, _, paused) in enumerate(parts)
+                    ]
+                    probe = evaluate(parts, steps[d])
                 if not probe:
                     continue
                 for name, cost in probe.get("_layouts", {None: probe}).items():
@@ -256,6 +310,11 @@ def replay(
                         continue
                     if name:
                         cost["cp_layout"] = name
+                    cost["allocation"] = {
+                        "minimum": hard,
+                        "reserved": required,
+                        "pins": pin,
+                    }
                     profile = cost.pop("_profile")
                     if imported:
                         cost["reshard"] = dma.preview(now, imported, d)
@@ -304,6 +363,7 @@ def replay(
             if bg[d]:
                 background.commit(d, t, bg[d])
                 cost["background"] = bg[d]
+            held.update(cost["allocation"]["pins"])
             clock[:] = [e["end_ms"] for e in events]
             steps[d] += 1
             for j, _ in chosen:
@@ -326,7 +386,7 @@ def replay(
                 finished=[],
                 preempted=pending[d],
                 lanes=[dict(vars(l), ep_rank=j.source) for j, l in chosen],
-                reserved=list(reserved[d]),
+                reserved=cost["allocation"]["reserved"],
                 predicted_outputs={j.request.id: j.prediction for j in ready},
                 history_count=len(history[d]),
                 chunk_decision={
