@@ -181,3 +181,13 @@ rows = s.search(m, 3, pd={"bandwidth_gbs":50}, batches=[1,2], prompt=16, output=
 内核明细同时返回 `matrix` 与 `shape`。矩阵只按原始算子声明识别，形状依次表示 M、K、N、常驻副本和活跃副本。CP 内的 `mla_decode` 可以带单元素形状 (splits,)，表示分片数。此时按实际读写量做事务取整，KV 归约单独计价，不再把分片数当成 K 维 Tile 数。
 
 当 CTA 被挂起再恢复时，写出和恢复的流量已经在程序的 HBM 字节里。迁移调度器直接使用该数值，只有旧的逻辑字节口径需要额外加检查点流量。
+
+## v2.8.21 异构精度候选隔离与搜索日志导出
+
+在 search 时，已知计算格式缺少设备峰值会写入拒绝原因，例如默认 H100 的 NVFP4。无效参数、未知精度或错误配置仍然抛错。单次 predict 保留 ValueError 语义。CLI 可在 `--certify grid.json` 后增加 `--certificate-log results.json`，记录全部枚举方案，包括被 --limit 截去的方案。若无可行解，标准输出是空数组，退出码为 1，日志仍含各方案拒绝原因。
+
+```json
+{"plans":[{}],"variants":{"bf16":{},"nvfp4":{"quant":"nvfp4"}}}
+```
+
+在仓库根目录将以上内容保存为 grid.json，执行 `python -m ifsim search examples/qwen3.8-27b --cards 1 --device h100 --batches 1 --prompt 16 --output 2 --certify grid.json --certificate-log results.json`。

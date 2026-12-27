@@ -5,7 +5,7 @@ from itertools import product
 from math import isfinite
 from ifsim.distributed.plan import Plan, validate
 from ifsim.hardware.core import dimensions, positive
-from ifsim.hardware.device import DEVICES
+from ifsim.hardware.device import DEVICES, UnsupportedPrecision
 from ifsim.serving.continuous import Request, distribution
 from ifsim.serving.schedule import Incompatible
 from ifsim.serving.traffic import TrafficConfig
@@ -450,7 +450,7 @@ def certify(
                 if traffic and not r.metrics.get("tokens", {}).get("met", True):
                     for row in results:
                         row["failures"].append("token_slo")
-            except Incompatible as error:
+            except (Incompatible, UnsupportedPrecision) as error:
                 results = [dict(failures=[str(error)])]
             for row in results:
                 if traffic:

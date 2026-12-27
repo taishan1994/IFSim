@@ -2,7 +2,7 @@
 
 from itertools import product
 from math import ceil
-from ifsim.hardware.device import DEVICES, WIDTH
+from ifsim.hardware.device import DEVICES, WIDTH, UnsupportedPrecision
 from ifsim.hardware.core import dimensions
 from ifsim.distributed.plan import Plan, validate
 from ifsim.serving.schedule import Incompatible
@@ -103,13 +103,13 @@ def refine(
                 raise Incompatible("resident memory")
             row.update(status="pending", fast_tps=x.output_tps)
             queue.append((score(x, o), p, o, row))
-        except Incompatible as e:
+        except (Incompatible, UnsupportedPrecision) as e:
             row.update(status="pruned", reason=str(e))
     winners = []
     for _, p, o, row in sorted(queue, key=lambda q: q[0])[:limit]:
         try:
             x = predict(model, p, **dict(o, exact_decode=True))
-        except Incompatible as e:
+        except (Incompatible, UnsupportedPrecision) as e:
             row.update(status="rejected", reason=str(e))
             continue
         reason = (

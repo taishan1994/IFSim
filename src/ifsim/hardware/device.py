@@ -4,6 +4,10 @@ from .core import Hardware, positive
 from ifsim.hardware.systems import ALIASES, SYSTEMS
 
 
+class UnsupportedPrecision(ValueError):
+    """Known compute format missing from a device's theoretical peak table."""
+
+
 @dataclass(frozen=True)
 class Device:
     gib: float
@@ -28,6 +32,8 @@ class Device:
         rates = {"bf16": self.bf16, "fp16": self.bf16, "fp8": self.fp8,
                  "int4": self.bf16, "int8": self.bf16, "nvfp4": self.fp4,
                  "int8_native": self.int8, "int4_native": self.int4}
+        if dtype in rates and rates[dtype] is None:
+            raise UnsupportedPrecision(f"Unsupported compute precision: {dtype}")
         if not rates.get(dtype):
             raise ValueError(f"Unsupported compute precision: {dtype}")
         return Hardware(rates[dtype]*1e12, self.bandwidth*1e9,

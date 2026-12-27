@@ -1251,3 +1251,67 @@ class Metadata(unittest.TestCase):
         z = x.timeline[0]
         self.assertGreater(z["work"]["checkpoint_traffic"], 0)
         self.assertEqual(z["rank_traffic"][0][0], z["work"]["integrated_hbm_bytes"])
+
+
+class PrecisionGrid(unittest.TestCase):
+    def test_rejection_is_local(self):
+        for method in ("refinement", "capacity", "certify"):
+            log = []
+            v = dict(a={}, b=dict(quant="nvfp4"))
+            cfg = dict(log=log, variants=v if method == "certify" else list(v.values()))
+            x = s.search(
+                M, 1, **{method: cfg}, integrated=True, batches=[1], prompt=16, output=2
+            )
+            self.assertEqual(len(x), 1)
+            self.assertIn("Unsupported compute precision", str(log[-1]))
+        with self.assertRaises(ValueError):
+            s.search(
+                M,
+                1,
+                certify=dict(variants={"oops": dict(quant="invalid")}),
+                batches=[1],
+            )
+
+    def test_cli_empty(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import json, subprocess, sys
+
+        with TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "grid.json"
+            out = Path(tmp) / "results.json"
+            cfg.write_text(
+                json.dumps(
+                    dict(plans=[{}], variants=dict(bf16={}, nvfp4=dict(quant="nvfp4")))
+                )
+            )
+            run = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "ifsim",
+                    "search",
+                    "examples/qwen3.8-27b",
+                    "--certify",
+                    str(cfg),
+                    "--certificate-log",
+                    str(out),
+                    "--cards",
+                    "1",
+                    "--prompt",
+                    "16",
+                    "--output",
+                    "2",
+                    "--batches",
+                    "1",
+                    "--max-ttft-ms",
+                    "0.0001",
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(run.returncode, 1, run.stderr)
+            self.assertEqual(json.loads(run.stdout), [])
+            a, b = json.loads(out.read_text(encoding="utf8"))
+            self.assertIn("base/max_ttft_ms", a["reasons"])
+            self.assertIn("nvfp4", str(b["reasons"]))

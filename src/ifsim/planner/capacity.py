@@ -4,6 +4,7 @@ from dataclasses import replace
 from math import isfinite
 from itertools import product
 from ifsim.hardware.core import dimensions
+from ifsim.hardware.device import UnsupportedPrecision
 from ifsim.distributed.plan import Plan
 from ifsim.serving.continuous import Request, distribution
 from ifsim.serving.traffic import TrafficConfig
@@ -148,7 +149,7 @@ def capacity(
                     ttft=distribution(a["ttft_ms"] for a in x.requests),
                     tpot=distribution(a["tpot_ms"] for a in x.requests),
                 )
-        except Incompatible as e:
+        except (Incompatible, UnsupportedPrecision) as e:
             info.update(reason=str(e))
             continue
         price = hourly if hourly is not None else traffic.gpu_hourly if traffic else 0

@@ -143,6 +143,7 @@ def main():
     parser.add_argument("--token-slo",help="JSON object of token limits")
     parser.add_argument("--holdout-seeds",type=int,nargs="+")
     parser.add_argument("--frontier",help="scenario envelope JSON file for search")
+    parser.add_argument("--certificate-log",help="Write accepted and rejected candidates as a JSON array")
     parser.add_argument("--certify",help="Exhaustive integrated search grid JSON file")
     parser.add_argument("--integrated",action="store_true",help="Use integrated end-to-end pricing")
     parser.add_argument("--integrated-config",help="Integrated pricing JSON settings")
@@ -290,11 +291,21 @@ def main():
                 parser.error("--frontier requires search")
             with open(a.frontier,encoding="utf-8-sig") as f:
                 options["frontier"]=json.load(f)
+        if a.certificate_log and not a.certify:
+            parser.error("--certificate-log requires --certify")
         if a.certify:
             if a.command!="search":
                 parser.error("--certify requires search")
             with open(a.certify,encoding="utf-8-sig") as f:
                 options["certify"]=json.load(f)
+            if not isinstance(options["certify"],dict):
+                parser.error("--certify expects a JSON object")
+            if a.certificate_log:
+                from pathlib import Path
+                destination = Path(a.certificate_log)
+                if destination.resolve()==Path(a.certify).resolve():
+                    parser.error("--certificate-log must be distinct from --certify")
+                options["certify"]["log"]=[]
         if a.integrated:
             options['integrated']=True
         if a.integrated_config:
@@ -443,6 +454,9 @@ def main():
                           arbitrations=a.arbitrations, priorities=a.priorities,
                           inflight_limits=a.inflight_limits, contention_modes=a.contention_modes,
                           objective=a.objective or "throughput", **options)[:a.limit or 5]
+            if a.certificate_log:
+                destination.write_text(json.dumps(options["certify"]["log"],ensure_ascii=False,
+                                                   indent=2,allow_nan=False)+"\n",encoding="utf-8")
         else:
             if any(x is not None for x in (a.cards, a.tp_sizes, a.pp_sizes, a.rank_orders, a.cp_algorithms, a.ring_overlaps, a.cp_sizes, a.pcp_sizes, a.dcp_sizes, a.batches, a.max_ttft_ms,
                                            a.max_tpot_ms, a.objective, a.limit, a.chunk_sizes, a.kv_split_sizes, a.dsa_fusion_sizes, a.dsa_fusion_modes, a.moe_chunk_counts, a.moe_placements, a.ep_policies, a.ep_sizes, a.migration_policies, a.dp_sizes, a.dp_policies, a.dp_migration_policies, a.copy_overlaps, a.inflight_limits, a.contention_modes, a.cuda_graph_modes,
