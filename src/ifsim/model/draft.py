@@ -3,8 +3,8 @@
 from math import ceil
 
 from ..config import Model, Plan
-from ..continuous import Lane
-from ..schedule import Incompatible
+from ifsim.serving.continuous import Lane
+from ifsim.serving.schedule import Incompatible
 
 
 def pool_cards(pool):
@@ -31,7 +31,7 @@ def pool_cards(pool):
 
 class Draft:
     def __init__(self, model, plan, device, target, block, requests, pool=None):
-        from ..pd import KERNEL_ENGINE
+        from ifsim.serving.pd import KERNEL_ENGINE
         from ..planner import predict
 
         self.model = Model(**model) if isinstance(model, dict) else model

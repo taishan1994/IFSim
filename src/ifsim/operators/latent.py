@@ -5,7 +5,7 @@ from ifsim.operators.attention import AttentionConfig, split_reduction
 from ifsim.core import Work, dimensions
 from ifsim.hardware.execution import Scenario, _cost
 from ifsim.operators.sparse import causal_count, gather, page_count, positions, rank_slice, sparse_groups
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 
 def sort_work(sort_rows, top, mode):

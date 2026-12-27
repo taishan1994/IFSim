@@ -6,7 +6,7 @@ from math import ceil, lcm
 from ifsim.config import DEVICES, Plan
 from ifsim.core import dimensions
 from ifsim.operators.precision import kv_width
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 
 def _owners(model, plan, stage, replica, rank, topology):

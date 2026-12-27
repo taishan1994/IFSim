@@ -7,7 +7,7 @@ from ifsim.core import Work
 from ifsim.hardware.execution import _cost
 from ifsim.distributed.sparse import distributed_core, reorder
 from ifsim.operators.sparse import positions
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 
 def subset_counts(end, window, top, ranks, layout, sinks):

@@ -35,7 +35,7 @@ def apply(
         tiles = k.get("tiles", 1)
         dimensions(tiles=tiles)
         if buffers * k.get("tile_bytes", 0) > smem_bytes:
-            from ..schedule import Incompatible
+            from ifsim.serving.schedule import Incompatible
 
             raise Incompatible("staging exceeds shared memory")
         read = write = hit = saved = 0

@@ -72,7 +72,7 @@ def apply(r, m, o, batches, prefill=None, decode=None):
         raise ValueError("provide both explicit stage arrays")
     steps = o.get("output", 128)
     if sum(batches) != p.batch or not batches or o.get("decode_batch"):
-        from ifsim.schedule import Incompatible
+        from ifsim.serving.schedule import Incompatible
 
         raise Incompatible("partition the foreground batch only")
     for b in batches:

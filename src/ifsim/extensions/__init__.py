@@ -4,7 +4,7 @@ import itertools
 from dataclasses import replace
 from functools import wraps
 
-from ..continuous import distribution
+from ifsim.serving.continuous import distribution
 from ..core import positive
 
 
@@ -324,7 +324,7 @@ def extended_search(fn):
             return frontier(wrapped, args, kwargs, **robust)
         holdout = kwargs.pop("holdout_seeds", None)
         if holdout is not None:
-            from ..traffic import TrafficConfig
+            from ifsim.serving.traffic import TrafficConfig
 
             train = kwargs.get("traffic")
             if isinstance(train, dict):

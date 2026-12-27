@@ -132,3 +132,22 @@ class Architecture(unittest.TestCase):
         self.assertEqual(topology.traffic(p, "pipeline", 32, 1), (0, 32))
         with self.assertRaises(ValueError):
             Topology(3, 200, 50).placement(p)
+
+    def test_serving_routes(self):
+        from ifsim.serving.router import route
+        from ifsim.serving.continuous import Request
+        from ifsim.traffic import TrafficConfig
+
+        self.assertIs(sim.Request, Request)
+        self.assertIs(sim.TrafficConfig, TrafficConfig)
+        self.assertEqual(route(dict(requests=[], agent={}, traffic={})), "traffic")
+        self.assertEqual(route(dict(requests=[], agent={})), "agent")
+        self.assertEqual(route(dict(prefix_cache={})), "pd")
+        self.assertEqual(route(dict(requests=[])), "continuous")
+        self.assertEqual(route({}), "static")
+
+    def test_submodule_does_not_shadow_kernel(self):
+        from ifsim.attention import AttentionConfig
+
+        self.assertIs(AttentionConfig, sim.AttentionConfig)
+        self.assertTrue(callable(sim.attention))

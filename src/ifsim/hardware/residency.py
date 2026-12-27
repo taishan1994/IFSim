@@ -1,7 +1,7 @@
 """CTA admission and a single, explicitly specified interruption per matching grid."""
 from math import ceil, floor
 
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 
 def align(n, unit):

@@ -1,7 +1,7 @@
 """Physical rank strides and link traffic."""
 from dataclasses import dataclass
 from ..hardware.core import dimensions, positive
-from ..schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 @dataclass(frozen=True)
 class Topology:

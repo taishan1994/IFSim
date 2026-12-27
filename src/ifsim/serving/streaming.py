@@ -5,7 +5,7 @@ from dataclasses import replace
 from math import ceil, inf
 
 from ifsim.execution_engine.cuda import price_round
-from ..schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 
 def replay(

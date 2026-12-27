@@ -28,7 +28,7 @@ class ModelGraph:
         return tuple((i-1,i) for i in range(1,len(self.layers)))
 
 def compile_model(model,plan,*,overrides=(),preempt=None,custom=None):
-    from ..schedule import Incompatible
+    from ifsim.serving.schedule import Incompatible
     if plan.pp>model.layers:
         raise Incompatible("pipeline has more stages than layers")
     if preempt is not None and not 0<=preempt<model.layers:

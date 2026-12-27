@@ -134,3 +134,7 @@ V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共
 ## v1.25.0 Distributed 布局与物理网络
 
 `distributed.plan.Plan` 定义 TP、PP、DP、EP、CP、PCP 和 DCP。`Topology.placement(plan)` 在生成通信成本前统一校验跨节点对齐，返回物理步长。`traffic` 划分机内与跨机字节。物理 Fabric、分布式稀疏计算、分片 KV、重分片及缓存网络共处 Distributed。示例中 TP2、CP2、PP2 在每节点 4 卡时，一级流水传输的全部 32 字节跨节点。
+
+## v1.26.0 Serving 请求路由与缓存管理
+
+统一的 `serving.router.route` 根据输入选择开放流量、Agent、PD/前缀缓存、连续请求或静态模式。上层场景可以携带子请求，路由按此前优先级选最外层。Continuous 复用模型编译后的成本回调，不重复执行静态整批。所有排队、按页分配、迁移、抢占、弹性角色、工作负载与 MPC 实现均已归入 Serving。

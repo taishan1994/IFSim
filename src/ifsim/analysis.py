@@ -6,10 +6,10 @@ from .blocks import layer, kv_heads, layer_groups
 from ifsim.hardware.execution import ExecutionProfile, Scenario, resolve_execution
 from ifsim.execution_engine.cuda import CudaConfig
 from .serving import ServingConfig
-from .continuous import ContinuousResult
+from ifsim.serving.continuous import ContinuousResult
 from .config import Plan, WIDTH, DEVICES
 from .core import dimensions
-from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
+from ifsim.serving.schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
 from .planner import predict, Incompatible, GIB
 from ifsim.operators.precision import policy, kv_width, tensor_crossover
 from ifsim.operators.moe import MoEConfig

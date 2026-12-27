@@ -4,7 +4,7 @@ from collections import Counter
 from math import ceil
 
 from ifsim.core import positive
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 from ifsim.extensions.engine import charge, device
 
 

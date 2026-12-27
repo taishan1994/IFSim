@@ -5,7 +5,7 @@ from math import ceil, isfinite
 
 from ifsim.config import DEVICES
 from ifsim.core import Work, dimensions
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 from ifsim.hardware.residency import capacity, schedule_grid
 from ifsim.theory import tiling
 

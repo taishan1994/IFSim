@@ -6,7 +6,7 @@ from ifsim.blocks import kv_heads
 from ifsim.distributed.context_layout import layout
 from ifsim.core import Work
 from ifsim.hardware.execution import _cost
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 
 def validate_context(m, p, config):

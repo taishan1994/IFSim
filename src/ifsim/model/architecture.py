@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from ifsim.core import dimensions
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 
 def apply(r, m, o, layers=None):

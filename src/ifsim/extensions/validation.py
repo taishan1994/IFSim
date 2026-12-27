@@ -3,10 +3,10 @@
 from dataclasses import asdict
 
 from ..config import DEVICES
-from ..continuous import Request
+from ifsim.serving.continuous import Request
 from ..core import dimensions
-from ..pd import PDConfig
-from ..traffic import RolePool, TrafficConfig
+from ifsim.serving.pd import PDConfig
+from ifsim.serving.traffic import RolePool, TrafficConfig
 
 
 def crosscheck(

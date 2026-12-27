@@ -1,7 +1,7 @@
 """Physical deployment shape and invariant checks."""
 from dataclasses import dataclass
 from ..hardware.core import dimensions
-from ..schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 @dataclass(frozen=True)
 class Plan:

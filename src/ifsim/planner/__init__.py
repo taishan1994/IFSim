@@ -12,12 +12,13 @@ from ifsim.operators.latent import latent_cost
 from ifsim.operators.attention import AttentionConfig, attention_cost, local_splits, nested_workspace
 from ifsim.operators.hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
 from ..operators.blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
-from ..continuous import simulate
+from ifsim.serving.continuous import simulate
+from ifsim.serving.router import replay as replay_scenario
 from ifsim.distributed.reshard import reshard_kv
-from ..prefix_cache import search_cache
-from ..stochastic import simulate as simulate_agent
-from ..traffic import simulate as simulate_traffic, search_traffic
-from ..pd import ROUND_ENGINE, KERNEL_ENGINE, run_pd, search_pd
+from ifsim.serving.prefix_cache import search_cache
+from ifsim.serving.stochastic import simulate as simulate_agent
+from ifsim.serving.traffic import simulate as simulate_traffic, search_traffic
+from ifsim.serving.pd import ROUND_ENGINE, KERNEL_ENGINE, run_pd, search_pd
 from ifsim.distributed.context_kv import sharded_ops
 from ifsim.distributed.context_layout import ALGORITHMS, hidden_ms
 from ifsim.distributed.context import context_ops, split_dense, validate_context
@@ -31,7 +32,7 @@ from ..core import Work, dimensions
 from ifsim.hardware.execution import Scenario, kernel_cost, resolve_execution
 from ifsim.operators.kernels import rmsnorm, p2p
 from ..theory import Topology
-from ..schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS, Incompatible, Round, schedule
+from ifsim.serving.schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS, Incompatible, Round, schedule
 from ..extensions import extended_predict, extended_search
 from ifsim.operators.precision import policy, quantized_linear, kv_width
 
@@ -135,13 +136,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     With pd, plan and device describe a Decode instance. PDConfig defines the
     Prefill plan, worker counts, arrivals and shared transfer resources.
     """
-    if traffic is not None:
-        return simulate_traffic(**locals())
+    if traffic is not None or agent is not None or pd is not None or prefix_cache is not None:
+        return replay_scenario(locals())
     del traffic
-    if agent is not None:
-        return simulate_agent(**locals())
-    if pd is not None or prefix_cache is not None:
-        return run_pd(**locals())
     if sliding_window is not None:
         if type(sliding_window) is not int or sliding_window < 0:
             raise ValueError("sliding_window must be a nonnegative integer")
@@ -284,7 +281,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("reshard_startup_us requires kv_source")
     background_cohort = None
     if requests is not None and custom and decode_batch:
-        from ..extensions.background import Background
+        from ifsim.serving.background import Background
         dimensions(decode_batch=decode_batch)
         if type(decode_history) is not int or decode_history<0:
             raise ValueError("invalid background history")

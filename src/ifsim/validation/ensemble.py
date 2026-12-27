@@ -5,13 +5,13 @@ from dataclasses import replace
 from random import Random
 from statistics import fmean
 
-from ..continuous import distribution
+from ifsim.serving.continuous import distribution
 
 
 def resample(trace, config, seed):
     from math import isfinite
 
-    from ..continuous import Request
+    from ifsim.serving.continuous import Request
 
     if isinstance(config, dict) and set(config) == {"schedule"}:
         from ..serving.workloads import piecewise
@@ -60,9 +60,9 @@ def resample(trace, config, seed):
 
 
 def workload_rows(trace, config, seed):
-    from ..continuous import Request
+    from ifsim.serving.continuous import Request
     from ..core import dimensions
-    from ..traffic import Length
+    from ifsim.serving.traffic import Length
 
     if (
         not trace

@@ -4,7 +4,7 @@ from math import ceil
 from ifsim.core import Work
 from ifsim.hardware.execution import _cost
 from ifsim.operators.latent import sort_work
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 from ifsim.operators.sparse import gather, local_runs, positions, rank_slice, sparse_groups, GroupCosts
 
 

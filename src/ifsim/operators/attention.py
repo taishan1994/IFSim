@@ -5,7 +5,7 @@ from math import ceil, isfinite
 from ifsim.core import Work, dimensions
 from ifsim.hardware.execution import Scenario, _cost
 from ifsim.operators.sparse import FUSION_MODES, LAYOUTS, SORTS
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 
 BACKENDS = ("ideal", "flash", "paged", "split_kv")
 

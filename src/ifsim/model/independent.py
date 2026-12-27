@@ -9,7 +9,7 @@ from random import Random
 
 from ifsim.config import Model
 from ifsim.core import dimensions
-from ifsim.schedule import Incompatible
+from ifsim.serving.schedule import Incompatible
 from ifsim.extensions.engine import charge, device
 
 
@@ -148,7 +148,7 @@ def independent(
 
     @lru_cache(None)
     def engine(drafting):
-        from ifsim.pd import KERNEL_ENGINE
+        from ifsim.serving.pd import KERNEL_ENGINE
 
         return predict(d if drafting else m, p, requests=KERNEL_ENGINE, **pricing)
 
@@ -157,7 +157,7 @@ def independent(
         nonlocal space
         from math import ceil
 
-        from ifsim.continuous import Lane
+        from ifsim.serving.continuous import Lane
         from ifsim.execution_engine.cuda import CudaConfig, price_round
 
         b = len(shapes)
