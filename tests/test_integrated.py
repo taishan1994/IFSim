@@ -416,3 +416,75 @@ class Arena(unittest.TestCase):
             price(
                 integrated=dict(arena=dict(allocations=[opts, dict(opts, bytes=512)]))
             )
+
+
+class Client(unittest.TestCase):
+    def test_simultaneous(self):
+        cfg = dict(auto=False, host=dict(tokenize_us=125, sample_us=1000))
+        base = price(plan=s.Plan(batch=2))
+        r = price(plan=s.Plan(batch=2), integrated=cfg, token_slo=dict(max_itl_ms=0.5))
+        self.assertAlmostEqual(r.ttft_ms, base.ttft_ms + 6)
+        self.assertAlmostEqual(r.tpot_ms, 2)
+        self.assertAlmostEqual(sum(r.decode_ms.values()), r.tpot_ms)
+        self.assertAlmostEqual(r.output_tps, 8000 / (r.ttft_ms + 3 * r.tpot_ms))
+        self.assertFalse(r.extensions["tokens"]["met"])
+        self.assertAlmostEqual(
+            price(output=1, integrated=cfg).ttft_ms, price(output=1).ttft_ms + 3
+        )
+        self.assertIsNone(price(output=1, integrated=cfg).tpot_ms)
+        with self.assertRaises(ValueError):
+            price(integrated=dict(host=dict(bytes_per_token=4)))
+
+    def test_arrival(self):
+        r = price(
+            requests=[s.Request("a", 16, 3), s.Request("b", 2, 2, 1)],
+            integrated=dict(host=dict(tokenize_us=1000, workers=2, sample_us=1000)),
+            target_ttft_ms=10,
+            target_tpot_ms=0.5,
+        )
+        rows = {x["id"]: x for x in r.requests}
+        self.assertEqual(r.timeline[0]["start_ms"], 3)
+        self.assertGreater(rows["a"]["ttft_ms"], 16)
+        self.assertFalse(r.tpot_slo["met"])
+        self.assertFalse(r.ttft_slo["met"])
+        self.assertFalse(r.joint_slo["met"])
+        self.assertAlmostEqual(r.output_tps, 5000 / rows["a"]["completion_ms"])
+
+    def test_capacity_credit(self):
+        cfg = dict(
+            auto=False, host=dict(schedule_us=1000, sample_us=2000, outbound_ms=0.5)
+        )
+        r = price(
+            requests=[s.Request(str(i), 16, 3) for i in range(3)],
+            closed_loop=True,
+            integrated=cfg,
+        )
+        for a, b in zip(r.requests, r.requests[1:]):
+            self.assertEqual(a["completion_ms"], b["arrival_ms"])
+        self.assertAlmostEqual(r.elapsed_ms, 3 * (7.5 + price(output=3).ttft_ms))
+        self.assertFalse(
+            s.search(
+                M,
+                1,
+                integrated=cfg,
+                prompt=16,
+                output=3,
+                batches=[1],
+                capacity={"multiple": 2},
+                max_ttft_ms=2,
+            )
+        )
+        self.assertFalse(
+            s.search(
+                M, 1, integrated=cfg, prompt=16, output=3, batches=[1], max_tpot_ms=1
+            )
+        )
+
+    def test_pipeline(self):
+        r = price(
+            plan=s.Plan(batch=2),
+            experiment={"pipeline": {"batches": [1, 1]}},
+            integrated=dict(host=dict(bytes_per_token=125, mbps=1)),
+        )
+        self.assertAlmostEqual(r.tpot_ms, 2)
+        self.assertGreater(r.ttft_ms, 34)

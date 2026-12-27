@@ -158,22 +158,30 @@ def extended_predict(fn):
             if not static:
                 raise ValueError("review_decode requires static input")
             options["exact_decode"] = True
-        try:
-            result = fn(model, plan, **options)
+        def evaluate(inputs):
+            x = fn(model, plan, **inputs)
             if experiment is not None:
                 from ifsim.planner.engine import run
 
-                result = run(result, model, options, experiment)
+                x = run(x, model, inputs, experiment)
+            return x
+
+        def execute(inputs):
+            from .integration import current
+            cfg=current()
+            if cfg and cfg.host:
+                from ifsim.serving.client import serve
+                return serve(evaluate,plan,inputs,cfg.host)
+            return evaluate(inputs)
+
+        try:
+            result = execute(options)
         except ValueError as exc:
             if audit is not None:
                 audit[0].append({"plan": vars(plan), "reason": str(exc)})
             raise
         if review:
-            approximate = fn(model, plan, **dict(options, exact_decode=False))
-            if experiment is not None:
-                approximate = run(
-                    approximate, model, dict(options, exact_decode=False), experiment
-                )
+            approximate = execute(dict(options, exact_decode=False))
             window = options.get("sliding_window", model.window)
             if window is None:
                 window = model.window
@@ -237,7 +245,9 @@ def extended_predict(fn):
             times = [t]
             for gap in result.decode_intervals:
                 times.append(times[-1] + gap)
-            if "pipeline" in result.extensions:
+            if "client" in result.extensions:
+                report = token_metrics(result.extensions["client"]["requests"],slo)
+            elif "pipeline" in result.extensions:
                 pp = result.extensions["pipeline"]
                 report = token_metrics(
                     [

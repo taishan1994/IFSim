@@ -61,3 +61,11 @@ print(r.execution['integrated_memory'])
 ```
 
 每个块的 start、end、delay_ms（默认 0）单位为毫秒，表示相对于一次局部工作区生命周期的时间。stage 可指定零基阶段，默认每阶段都应用。共享 storage 名称时引用计数，释放发生在最后一个引用结束并经过延迟后。先释放后分配，首个适配空洞满足块的 page 对齐，地址不会搬迁。上述例子中同时存活最多 350 字节，150 字节放不下第一个空洞，因此需要额外 450 字节连续地址空间。峰值按 $B+$ extra_extent_bytes 检查，差额计入 Memory.reserve。静态超限令 fits 为 False，动态候选不准入或重排，无可行轮时沿用 Incompatible。动态 trace 查看每轮 integrated_memory。这是单次工作区约束，跨轮长驻分配应计入 reserve 或图池。
+
+## v2.8.8 客户端排队与闭环反馈
+
+没有 CPU 与外网的理论参数时不做额外假设。开启 `integrated={'host':{'workers':2,'tokenize_us':1,'schedule_us':5,'output_workers':1,'sample_us':2,'detokenize_us':1,'bytes_per_token':4,'mbps':100,'inbound_ms':0.1,'outbound_ms':0.1}}` 后，静态和 Continuous Batching 都按客户端观察计算。两个方向各一条串行带宽队列，每个 Token 在线上需要 $8b/(1000R)$ 毫秒，R 以 Mbps 计。输入按到达顺序传输，再等最早空闲的 CPU，耗时为 $(L_{in}t_{tok}+t_{sched})/1000$ 毫秒。同步批等待最后一条就绪，动态批把各自 CPU 完成时间交给 GPU 调度。
+
+每条输出流先等自己的上一条 CPU 任务完成，再和其他流竞争输出 CPU，每 Token 耗时 $(t_{sample}+t_{detok})/1000$ 毫秒，回传后记为客户端时刻 $e_{ij}$。这里的 CPU 任务是可与后续 GPU 工作重叠的输出处理。逐请求 TTFT 为 $e_{i1}-a_i$，TPOT 为 $(e_{iN}-e_{i1})/(N-1)$。静态整批每一位置取所有请求的最晚完成时刻，client 项记录相对于设备时延的增量。原始设备时刻可在静态 extensions.client.requests 或动态 requests 中的 device_token_ms 查看。动态结果按原请求到达时间重算分布、逐 Token SLO 和总吞吐，客户端排队计入端到端约束。
+
+闭环按 plan.requests 初始化并发，按最后一个 Token 交付时刻释放名额，按最早完成的一组名额重新重放已提交请求。该方法保留混合批次和投机同一时刻发出多个 Token 的情况，代价随补位次数增加，metrics.client.passes 给出重放次数。调度器内部的分块决策仍看 GPU 时钟。

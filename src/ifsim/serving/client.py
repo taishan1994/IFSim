@@ -1,0 +1,235 @@
+"""Client-side FCFS queues and causal closed-loop admission over Planner events."""
+
+from contextvars import ContextVar
+from dataclasses import replace
+from heapq import heapify, heappop, heappush
+from itertools import accumulate, pairwise
+from .continuous import Request, distribution
+
+_active = ContextVar("ifsim_client", default=False)
+
+
+def ingress(trace, cfg):
+    pool = [0.0] * cfg.workers
+    link = 0.0
+    rows = {}
+    ready = []
+    for r in sorted(trace, key=lambda r: r.arrival_ms):
+        at = r.arrival_ms + cfg.inbound_ms
+        link = max(link, at) + r.prompt * cfg.wire
+        start = max(link, heappop(pool))
+        end = start + (cfg.schedule_us + r.prompt * cfg.tokenize_us) / 1000
+        heappush(pool, end)
+        rows[r.id] = dict(
+            id=r.id,
+            arrival_ms=r.arrival_ms,
+            ingress_ms=end - r.arrival_ms,
+            ingress_queue_ms=start - link,
+            ready_ms=end,
+            token_ms=[],
+        )
+        ready.append(replace(r, arrival_ms=end))
+    return ready, rows
+
+
+def deliver(times, rows, cfg):
+    """One outstanding CPU task per request. Different streams can make progress."""
+    pool = [0.0] * cfg.output_workers
+    releases = [(ts[0], k, 0) for k, ts in times.items() if ts]
+    heapify(releases)
+    link = 0.0
+    while releases:
+        at, key, i = heappop(releases)
+        start = max(at, heappop(pool))
+        end = start + (cfg.sample_us + cfg.detokenize_us) / 1000
+        heappush(pool, end)
+        link = max(link, end) + cfg.wire
+        rows[key]["token_ms"].append(link + cfg.outbound_ms)
+        if i + 1 < len(times[key]):
+            heappush(releases, (max(times[key][i + 1], end), key, i + 1))
+    for k, r in rows.items():
+        ts = r["token_ms"]
+        if ts:
+            r.update(
+                ttft_ms=ts[0] - r["arrival_ms"],
+                completion_ms=ts[-1],
+                latency_ms=ts[-1] - r["arrival_ms"],
+                device_token_ms=times[k],
+                tpot_ms=(ts[-1] - ts[0]) / (len(ts) - 1) if len(ts) > 1 else None,
+            )
+    return rows
+
+
+def static_client(result, opts, cfg):
+    count = result.plan.requests
+    n = opts.get("output", 128)
+    ready, rows = ingress(
+        [Request(str(i), opts.get("prompt", 512), n) for i in range(count)], cfg
+    )
+    start = max(r.arrival_ms for r in ready)
+    pp = result.extensions.get("pipeline", {})
+    if "token_ms" in pp:
+        paths = [
+            t
+            for t, w in zip(pp["token_ms"], pp.get("token_weights", pp["batches"]))
+            for _ in range(w)
+        ]
+        if count % len(paths):
+            raise ValueError("invalid pipeline token weights")
+        paths *= count // len(paths)
+    else:
+        gaps = result.decode_intervals or [result.tpot_ms] * (n - 1)
+        paths = [list(accumulate([result.ttft_ms, *gaps]))] * count
+    if any(len(t) != n for t in paths):
+        raise ValueError("incomplete GPU token trace")
+    times = {str(i): [start + t for t in ts] for i, ts in enumerate(paths)}
+    deliver(times, rows, cfg)
+    batch = [max(ts) for ts in zip(*(r["token_ms"] for r in rows.values()))]
+    gaps = tuple(b - a for a, b in pairwise(batch))
+    tpot = (batch[-1] - batch[0]) / (n - 1) if n > 1 else None
+    summary = dict(
+        requests=list(rows.values()),
+        device_ttft_ms=result.ttft_ms,
+        device_tpot_ms=result.tpot_ms,
+        first_ready_ms=start,
+        completion_ms=batch[-1],
+    )
+    dec = result.decode_ms.copy()
+    if n > 1:
+        dec["client"] = tpot - result.tpot_ms
+    return replace(
+        result,
+        ttft_ms=batch[0],
+        tpot_ms=tpot,
+        decode_intervals=gaps,
+        output_tps=1000 * count * n / batch[-1],
+        combined_output_tps=1000 * (count * n + result.background_tokens) / batch[-1],
+        prefill_ms=dict(result.prefill_ms, client=batch[0] - result.ttft_ms),
+        decode_ms=dec,
+        extensions=dict(result.extensions, client=summary),
+    )
+
+
+def deadlines(reports, first, slo):
+    joint = None
+    if slo:
+        for r in reports:
+            r["missed_intervals"] = sum(
+                b - a > slo["target_ms"] + 1e-9 for a, b in pairwise(r["token_ms"])
+            )
+        missed = sum(r["missed_intervals"] for r in reports)
+        total = sum(len(r["token_ms"]) - 1 for r in reports)
+        slo = dict(
+            slo,
+            missed=missed,
+            met=not missed,
+            intervals=total,
+            attainment=1 - missed / total if total else None,
+        )
+    if first:
+        for r in reports:
+            r["ttft_slack_ms"] = first["target_ms"] - r["ttft_ms"]
+            r["missed_ttft"] = r["ttft_slack_ms"] < -1e-9
+        missed = sum(r["missed_ttft"] for r in reports)
+        first = dict(
+            first, missed=missed, met=not missed, attainment=1 - missed / len(reports)
+        )
+        if slo:
+            for r in reports:
+                r["joint_met"] = not (r["missed_intervals"] or r["missed_ttft"])
+            failures = [r["id"] for r in reports if not r["joint_met"]]
+            joint = dict(
+                failed_requests=failures,
+                met=not failures,
+                attainment=1 - len(failures) / len(reports),
+            )
+    return first, slo, joint
+
+
+def continuous_result(x, rows, passes):
+    reports = [dict(r, **rows[r["id"]]) for r in x.requests]
+    for r in reports:
+        r["device_queue_ms"] = r["queue_ms"]
+        r["queue_ms"] = r["start_ms"] - r["arrival_ms"]
+    elapsed = max(r["completion_ms"] for r in reports) - min(
+        r["arrival_ms"] for r in reports
+    )
+    metrics = x.metrics.copy()
+    for k in (
+        "queue_ms",
+        "ttft_ms",
+        "tpot_ms",
+        "latency_ms",
+        "ingress_ms",
+        "ingress_queue_ms",
+        "device_queue_ms",
+    ):
+        metrics[k] = distribution(r[k] for r in reports)
+    metrics["itl_ms"] = distribution(
+        b - a for r in reports for a, b in pairwise(r["token_ms"])
+    )
+    metrics["client"] = dict(
+        passes=passes, device_elapsed_ms=x.elapsed_ms, device_output_tps=x.output_tps
+    )
+    tokens = sum(len(r["token_ms"]) for r in reports)
+    if "background" in metrics:
+        bg = metrics["background"]
+        metrics["background"] = dict(
+            bg, combined_output_tps=1000 * (tokens + bg["tokens"]) / elapsed
+        )
+    first, slo, joint = deadlines(reports, x.ttft_slo, x.tpot_slo)
+    return replace(
+        x,
+        requests=reports,
+        metrics=metrics,
+        elapsed_ms=elapsed,
+        output_tps=1000 * tokens / elapsed,
+        ttft_ms=metrics["ttft_ms"]["mean"],
+        tpot_ms=(metrics["tpot_ms"] or {}).get("mean"),
+        ttft_slo=first,
+        tpot_slo=slo,
+        joint_slo=joint,
+    )
+
+
+def serve(run, plan, options, cfg):
+    req = options.get("requests")
+    if _active.get() or (req is not None and not isinstance(req, (list, tuple))):
+        return run(options)
+    if any(
+        options.get(k) is not None for k in ("pd", "agent", "traffic", "prefix_cache")
+    ):
+        raise ValueError("integrated host requires static or continuous requests")
+    mark = _active.set(True)
+    try:
+        if req is None:
+            return static_client(run(options), options, cfg)
+        trace = [Request(**r) if isinstance(r, dict) else r for r in req]
+        loop = options.get("closed_loop", False)
+        if loop and any(r.arrival_ms for r in trace):
+            raise ValueError("closed_loop requires zero initial arrival_ms")
+        if len({r.id for r in trace}) != len(trace):
+            raise ValueError("duplicate request id")
+        sent = trace[: plan.requests] if loop else trace
+        passes = 0
+        while True:
+            passes += 1
+            ready, rows = ingress(sent, cfg)
+            x = run(dict(options, requests=ready, closed_loop=False))
+            deliver({r["id"]: r["token_ms"] for r in x.requests}, rows, cfg)
+            if len(sent) == len(trace):
+                return continuous_result(x, rows, passes)
+            # Replay only through the next completion frontier. Future arrivals
+            # cannot change the token that released this concurrency slot.
+            frontier = sorted(r["completion_ms"] for r in rows.values())
+            cursor = len(sent) - plan.requests
+            when = frontier[cursor]
+            while (
+                cursor < len(frontier)
+                and frontier[cursor] == when
+                and len(sent) < len(trace)
+            ):
+                sent.append(replace(trace[len(sent)], arrival_ms=when))
+                cursor += 1
+    finally:
+        _active.reset(mark)

@@ -179,10 +179,50 @@ class Arena:
 
 
 @dataclass(frozen=True)
+class Host:
+    workers: int = 1
+    output_workers: int = 1
+    tokenize_us: float = 0
+    schedule_us: float = 0
+    sample_us: float = 0
+    detokenize_us: float = 0
+    inbound_ms: float = 0
+    outbound_ms: float = 0
+    bytes_per_token: float = 0
+    mbps: float | None = None
+
+    def __post_init__(self):
+        from ifsim.hardware.core import positive
+
+        dimensions(workers=self.workers, output_workers=self.output_workers)
+        for name in (
+            "tokenize_us",
+            "schedule_us",
+            "sample_us",
+            "detokenize_us",
+            "inbound_ms",
+            "outbound_ms",
+            "bytes_per_token",
+        ):
+            nonnegative(**{name: getattr(self, name)})
+        if self.mbps is not None:
+            positive(mbps=self.mbps)
+        elif self.bytes_per_token:
+            raise ValueError("bytes_per_token requires mbps")
+
+    @property
+    def wire(self):
+        return (
+            8 * self.bytes_per_token / (1000 * self.mbps) if self.bytes_per_token else 0
+        )
+
+
+@dataclass(frozen=True)
 class Integration:
     auto: bool = True
     kernel_us: float = 0
     trace: bool = False
+    host: object = None
     arena: object = None
     network: object = None
     events: object = None
@@ -194,6 +234,7 @@ class Integration:
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
         nonnegative(kernel_us=self.kernel_us)
+        section(self, "host", Host, False)
         section(self, "arena", Arena, self.auto)
         section(self, "network", Network, self.auto)
         section(self, "events", EventSchedule, self.auto)
