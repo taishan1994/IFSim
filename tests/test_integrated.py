@@ -903,3 +903,73 @@ class Auxiliary(unittest.TestCase):
         self.assertFalse(r.fits)
         self.assertGreater(r.execution["integrated_memory"][0]["peak_bytes"], cap)
         self.assertEqual(r.peak.total % 1024, 0)
+
+
+class ProposalPricing(unittest.TestCase):
+    spec = dict(k=2, heads=2, tree=[2, 1], acceptance=0.25)
+
+    def test_history(self):
+        r = price(
+            integrated=True,
+            exact_decode=True,
+            output=6,
+            experiment={"speculation": self.spec},
+        )
+        trace = r.extensions["speculation"]["verify"]
+        self.assertEqual([v["history"] for v in trace], list(range(16, 21)))
+        for v in trace:
+            n = v["nodes"] + 1
+            ref = price(
+                integrated=True,
+                prompt=v["history"] + n,
+                cached_tokens=v["history"],
+                output=1,
+                logits_to_keep=n,
+            )
+            self.assertAlmostEqual(v["verify_ms"], ref.ttft_ms)
+        self.assertAlmostEqual(sum(r.decode_intervals), r.tpot_ms * 5)
+
+    def test_grouped_head_and_inventory(self):
+        r = price(
+            integrated=dict(kernel_us=2),
+            plan=s.Plan(batch=2, pp=2),
+            requests=[s.Request(k, 16, 6) for k in ("a", "b")],
+            experiment=dict(speculation=self.spec),
+        )
+        q = r.timeline[0]["draft"]["passes"][0]["projections"][0]
+        self.assertEqual(q["rows"], (4, 2))
+        self.assertEqual(
+            q["hbm_bytes"], 2 * (2 * M.hidden * M.vocab + 6 * (M.hidden + M.vocab))
+        )
+        self.assertGreater(q["ms"], 0.002)
+        cfg = dict(
+            pipeline=dict(batches=[1, 1]),
+            speculation=dict(
+                k=2,
+                heads=2,
+                tree=[2, 1],
+                request_paths=[dict(acceptance=0.7), dict(acceptance=0.8)],
+            ),
+        )
+        x = price(plan=s.Plan(pp=2, batch=2), output=6, integrated=True, experiment=cfg)
+        self.assertEqual(
+            x.extensions["speculation"]["stage_proposal_weights"],
+            [0, 2 * 2 * M.hidden * M.vocab],
+        )
+        self.assertAlmostEqual(sum(x.decode_intervals), x.tpot_ms * 5)
+
+    def test_auxiliary_envelope(self):
+        opts = dict(
+            plan=s.Plan(pp=2),
+            integrated=True,
+            exact_decode=True,
+            performance_model="hardware_aware",
+        )
+        a = price(**opts)
+        b = price(
+            **opts, experiment=dict(speculation=dict(draft=M, k=2, acceptance=0.6))
+        )
+        for x, y in zip(a.stages, b.stages):
+            self.assertEqual(y.weights, 2 * x.weights)
+            self.assertGreaterEqual(y.cache, 2 * x.cache)
+        self.assertAlmostEqual(sum(b.decode_intervals), b.tpot_ms * 3)

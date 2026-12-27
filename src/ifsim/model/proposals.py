@@ -44,7 +44,9 @@ class Proposals:
         accepted=None,
         request_paths=None,
         rollback_us=0,
+        _resources=None,
     ):
+        self.resources = _resources
         if type(seed) is not int or not isfinite(rollback_us) or rollback_us < 0:
             raise ValueError("invalid seed or rollback_us")
         from ..model.tree import Tree
@@ -226,6 +228,7 @@ class Proposals:
         ):
             traffic = []
             service = 0
+            quotes = []
             for group in ranks:
                 widths = [
                     max(0, min(self.heads, self.depth[key] - offset)) for key in group
@@ -235,14 +238,37 @@ class Proposals:
                     for key, width in zip(group, widths)
                 )
                 size = 2 * (max(widths, default=0) * h * v + rows * (h + v))
+                if self.resources:
+                    from .mtp import projection
+                    from ifsim.planner.integration import current
+
+                    groups = tuple(
+                        sum(
+                            self.trees[key][offset + i]
+                            for key, width in zip(group, widths)
+                            if i < width
+                        )
+                        for i in range(max(widths, default=0))
+                    )
+                    info = projection(groups, self.model, p, self.resources, current())
+                    quotes.append(info)
+                    size = info["hbm_bytes"]
+                    service = max(service, info["ms"])
+                else:
+                    service = max(
+                        service, 1000 * max(2 * rows * h * v / hw.tensor, size / hw.hbm)
+                    )
                 traffic.append([(0, 0, 0)] * (p.pp - 1) + [(size, 0, 0)])
-                service = max(
-                    service, 1000 * max(2 * rows * h * v / hw.tensor, size / hw.hbm)
-                )
             end, spans = dma.stage(d, p.pp - 1, t, service, traffic)
             dma.reserved.extend(spans)
             passes.append(
-                {"start_ms": t, "end_ms": end, "service_ms": service, "segments": spans}
+                {
+                    "start_ms": t,
+                    "end_ms": end,
+                    "service_ms": service,
+                    "segments": spans,
+                    **({"projections": quotes} if quotes else {}),
+                }
             )
             t = end
         return t, passes

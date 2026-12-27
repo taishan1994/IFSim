@@ -30,6 +30,13 @@ def independent(
     from ifsim.planner import predict
 
     p = r.plan
+    from ifsim.planner.integration import current
+    from ifsim.execution_engine.auxiliary import resolve
+    from .mtp import projection, runs
+    from math import ceil
+
+    policy = current()
+    pricing_heads = resolve(device(o), o) if policy and heads else None
     dimensions(k=k)
     per_request = request_paths is not None
     if per_request:
@@ -98,9 +105,15 @@ def independent(
     times = [[] for _ in paths]
     space = max(s.activation for s in r.stages)
     extra = 0
+    dr = None
+    peaks = [[0, 0, 0] for _ in r.stages]
     if output > 1:
         if heads:
-            extra = heads * m.hidden * m.vocab * 2 / p.tp
+            extra = (
+                heads * m.hidden * ceil(m.vocab / p.tp) * 2
+                if policy
+                else heads * m.hidden * m.vocab * 2 / p.tp
+            )
         else:
             dr = predict(d, p, prompt=prompt, output=output, **pricing)
             extra = max(s.weights + s.cache for s in dr.stages)
@@ -139,6 +152,10 @@ def independent(
         )
         if not x.fits:
             raise Incompatible("microbatch exceeds stage capacity")
+        if policy:
+            from .mtp import remember
+
+            remember(peaks, x, not phase.startswith("draft"))
         space = max(space, max(s.activation for s in x.stages))
         return [
             e["end_ms"] - e["start_ms"]
@@ -188,6 +205,12 @@ def independent(
             )
             row[0] += cost["cuda"]["overhead_ms"]
         space = max(space, cost["peak_stage"]["activation"])
+        if policy:
+            for peak_row, stage in zip(peaks, cost["_integrated_stages"]):
+                if not drafting:
+                    peak_row[0] = max(peak_row[0], stage["cache"])
+                peak_row[1] = max(peak_row[1], stage["activation"])
+                peak_row[2] = max(peak_row[2], stage["graph_pool"])
         return row
 
     chains = []
@@ -233,6 +256,13 @@ def independent(
                         for j in range(0, depth, heads)
                     )
                 )
+                if pricing_heads:
+                    for j, shape in enumerate(runs(widths, depth, heads, weight)):
+                        if j == len(draft_steps):
+                            draft_steps.append([0] * heads)
+                        for head, rows in enumerate(shape):
+                            draft_steps[j][head] += rows
+                    count = 0
                 for j in range(count):
                     if j == len(draft_steps):
                         draft_steps.append([])
@@ -253,7 +283,11 @@ def independent(
                 pos[i] += a + 1
                 peak = max(peak, nodes)
             for shapes in draft_steps:
-                chain.append(("draft", packed("draft", tuple(shapes)), {}))
+                if pricing_heads:
+                    ms = projection(shapes, m, p, pricing_heads, policy)["ms"]
+                    chain.append(("draft", [0.0] * (p.pp - 1) + [ms], {}))
+                else:
+                    chain.append(("draft", packed("draft", tuple(shapes)), {}))
             row = packed("verify", tuple(verify)).copy()
             row[-1] += released * rollback_us / 1000
             chain.append(("verify", row, emit))
@@ -311,8 +345,12 @@ def independent(
         spec,
         barrier[0] - r.ttft_ms,
         sum(gaps) / max(1, len(gaps)) - (r.tpot_ms or 0),
-        extra,
+        0 if policy else extra,
     )
+    if policy and output > 1:
+        from .mtp import residency
+
+        out = residency(out, o, m, heads, dr, peaks)
     flow = {"ms": barrier[-1], "batches": batches, "token_ms": times, "events": events}
     if per_request:
         flow["token_weights"] = [1] * len(times)

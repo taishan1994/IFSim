@@ -137,3 +137,9 @@ Qwen3.8-27B，单卡 B200，BF16，输入 8192，输出 1024，分块 8192，总
 静态 `experiment.multimodal` 叠加 integrated 后，视觉编码器按 Patch 投影、每层 QKV、双向注意力、输出投影、四倍宽度 FFN 的升维与降维、视觉到文本投影逐项定价。对于每张图 $P$ 个 Patch 和隐藏维 $D$，无因果掩码的 QK 与 AV 共 $4P^2D$ FLOP，按流式读 Q、K、V 并写结果计 $8PD$ 字节，保留原模型不另计归一化与激活的假设。视觉行数只在文字模型前插入一次。LoRA 每份副本都计算 $[T,K][K,r]$ 和 $[T,r][r,N]$，按适配器实际处理的请求数分别计算 Prefill 和 Decode。计价结果查 extensions.multimodal 的 vision 和 adapters。
 
 额外库存、辅助 Draft 权重与 KV、视觉和适配器临时区按指定 Stage 合并。先扣除原对齐和地址上界增量，再对新库存完整重算，避免重复收取原有空洞。原有静态多模态限定 EP=1 与本地上下文。辅助 Draft 随每个目标步串行执行，逐位置模式使用其对应位置的间隔，不假定接受率。独立 PD 工作进程的 CUDA Graph 池也遵守同一容量配额。
+
+## v2.8.15 逐位置投机验证与多预测头分组矩阵
+
+同一轮同时提交 $H$ 个预测头时，第 $i$ 个头有 $r_i$ 行。令 $R=\sum r_i$，局部词表 $V_t=\lceil V/TP\rceil$，隐藏维 $D$。以 BF16 计，运算量 $2RDV_t$，访存 $2[HDV_t+R(D+V_t)]$ 字节，只有活跃头读取权重。逐个头的 $r_i$ 还用于硬件 Tile 填充与 Wave 计价。每个树层的节点宽度由实际参与该头的请求累加，未到达相应深度的请求不贡献行数。动态流水在 draft.passes 的 projections 中记录各 EP 端点。固定独立 Draft 与目标设备相同时继承硬件配置。
+
+`experiment={'speculation':{'k':2,'tree':[2,1],'heads':2,'acceptance':0.7}}` 结合 integrated 和 exact_decode=True 后，对已提交 $i$ 个额外输出的每个可达状态，携带 $L_{in}+i$ 的历史长度重新执行验证。验证查询为树节点总数加 1，保留所有验证行的 logits。独立 Draft 使用对应位置的间隔。验收结果查看 extensions.speculation.verify 的 history 和 verify_ms。未开逐位置模式时沿用中点历史近似。此静态概率模型取期望提交时间，非均匀树拓扑和单请求随机路径可用动态流水。预测头权重只驻留最后一个 Stage，独立 Draft 对应 Stage 的 KV 和权重相加，串行工作区取最大。

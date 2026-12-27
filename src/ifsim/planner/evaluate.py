@@ -236,6 +236,10 @@ def predict(
         raise ValueError("attention_saturation_ctas requires a tiled attention backend")
     if cuda and (cuda.copy_streams or cuda.dma_engines) and requests is None:
         raise ValueError("copy streams and DMA queues require requests")
+    from .integration import current
+    integration=current()
+    if _speculation and integration:
+        _speculation=dict(_speculation,_resources=resources)
     if _speculation and "draft" in _speculation:
         from ..model.draft import Draft
 
@@ -249,6 +253,7 @@ def predict(
                 block,
                 requests,
                 _speculation.get("draft_pool"),
+                resources=resources if integration else None,
             ),
         )
     if isinstance(serving, dict):
@@ -326,8 +331,6 @@ def predict(
             raise Incompatible(
                 "Ulysses requires divisible local Q and KV heads and no ring overlap"
             )
-    from .integration import current
-    integration=current()
     from ..execution_engine.reservation import charge, aligned_size
     arena = integration.arena if integration else None
     capacity = resources.capacity
@@ -1080,6 +1083,7 @@ def predict(
                 peak_bytes=peak.total,
                 peak_stage=vars(peak),
                 **({'integrated_memory':allocation} if allocation else {}),
+                **({'_integrated_stages': [vars(z) for z in local]} if integration and requests is KERNEL_ENGINE else {}),
                 ops_ms=dict(times),
                 **({'integrated':{k[11:]:v for k,v in work.items() if k.startswith('integrated_')}} if integration else {}),
                 **({"_program": program.expand(keys, p.pp, graph.depths)} if program and (cuda or _microbatch or requests is KERNEL_ENGINE) else {}),

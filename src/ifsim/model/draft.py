@@ -31,7 +31,9 @@ def pool_cards(pool):
 
 
 class Draft:
-    def __init__(self, model, plan, device, target, block, requests, pool=None):
+    def __init__(
+        self, model, plan, device, target, block, requests, pool=None, *, resources=None
+    ):
         from ifsim.serving.pd import KERNEL_ENGINE
         from ..planner import predict
 
@@ -96,11 +98,19 @@ class Draft:
                     raise ValueError("unknown draft device")
                 device = DEVICES[name]
             plan = Plan(tp=pool.get("tp", 1), batch=plan.requests)
+        options = {}
+        if resources and resources.profile and resources.device == device:
+            options = dict(
+                performance_model="scenario",
+                execution_profile=resources.profile,
+                scenario=resources.scenario,
+            )
         self.engine = predict(
             self.model,
             Plan(tp=plan.tp, batch=plan.batch),
             device=device,
             requests=KERNEL_ENGINE,
+            **options,
             reserve=0,
             block=block,
         )

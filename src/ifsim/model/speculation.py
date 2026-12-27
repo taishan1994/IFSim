@@ -53,6 +53,14 @@ def apply(
     d = Model(**draft) if isinstance(draft, dict) else draft or m
     p = r.plan
     gpu = device(o)
+    from ifsim.planner.integration import current
+    from ifsim.execution_engine.auxiliary import resolve
+    from .mtp import projection, runs
+    from math import ceil
+
+    policy = current()
+    exact = bool(policy and o.get("exact_decode"))
+    resources = resolve(gpu, o) if policy and heads else None
     pricing = {
         x: y
         for x, y in o.items()
@@ -71,24 +79,33 @@ def apply(
     if not heads:
         if d.vocab != m.vocab:
             raise ValueError("draft vocabulary mismatch")
-        dr = predict(d, p, prompt=start, output=n + 1, **pricing)
+        dr = predict(d, p, prompt=start, output=n + 1, exact_decode=exact, **pricing)
         initial = dr.ttft_ms
         extra = max(s.weights + s.cache for s in dr.stages)
         draft_ms = dr.tpot_ms
     else:
         params = m.hidden * m.vocab / p.tp
-        extra = heads * params * 2
+        extra = (
+            heads * m.hidden * ceil(m.vocab / p.tp) * 2
+            if policy
+            else heads * params * 2
+        )
         draft_ms = max(
             2 * params * p.batch / (gpu.bf16 * 1e9), 2 * params / (gpu.bandwidth * 1e6)
         )
 
     verify_flows = {}
+    peaks = [[0, 0, 0] for _ in r.stages]
 
     @lru_cache(None)
-    def cost(depth):
+    def cost(depth, position=None):
         nodes = sum(widths[:depth])
         queries = nodes + 1
         history = min(start + n // 2, m.context - queries - 1)
+        if position is not None:
+            history = start + position
+            if history + queries >= m.context:
+                raise Incompatible("tree exceeds model context at verification")
         if history < start:
             raise Incompatible("tree exceeds model context")
         verify = predict(
@@ -103,8 +120,14 @@ def apply(
             else None,
             **pricing,
         )
+        if policy:
+            from .mtp import remember
+
+            remember(peaks, verify)
         if _verify_batches:
-            verify_flows[depth] = verify.extensions["pipeline"]
+            verify_flows[depth if position is None else position] = verify.extensions[
+                "pipeline"
+            ]
         if not verify.fits:
             raise Incompatible("verify workspace")
         draft_time = draft_ms * (
@@ -112,6 +135,15 @@ def apply(
             if not heads
             else sum(max(widths[i : i + heads]) for i in range(0, depth, heads))
         )
+        if policy and heads:
+            draft_time = sum(
+                projection(group, m, p, resources, policy)["ms"]
+                for group in runs(widths, depth, heads, p.batch)
+            )
+        elif exact and position is not None:
+            draft_time = sum(
+                dr.decode_intervals[position + j] * widths[j] for j in range(depth)
+            )
         return (
             nodes,
             draft_time,
@@ -126,11 +158,19 @@ def apply(
     releases = [0.0] * n
     peak = workspace = 0
     trace = []
+    checked = {}
     for i in range(n):
         if not reach[i]:
             continue
         depth = min(k, n - i - 1)
-        nodes, dt, vt, space = cost(depth)
+        nodes, dt, vt, space = cost(depth, i if exact else None)
+        checked[i if exact else depth] = dict(
+            depth=depth,
+            nodes=nodes,
+            draft_ms=dt,
+            verify_ms=vt,
+            **({"history": start + i} if exact else {}),
+        )
         peak = max(peak, nodes)
         workspace = max(workspace, space)
         rounds += reach[i]
@@ -182,19 +222,21 @@ def apply(
         "temporary_rows": peak,
         "remaining_temporary_rows": 0,
         "expected_release_ms": releases,
-        "verify": [
-            {
-                "depth": h,
-                "nodes": cost(h)[0],
-                "draft_ms": cost(h)[1],
-                "verify_ms": cost(h)[2],
-            }
-            for h in sorted({min(k, n - i - 1) for i in range(n) if reach[i]})
-        ],
+        "verify": [checked[i] for i in sorted(checked)],
     }
     out = charge(
-        r, o, "speculation", report, initial, elapsed[n] / n - r.tpot_ms, extra
+        r,
+        o,
+        "speculation",
+        report,
+        initial,
+        elapsed[n] / n - r.tpot_ms,
+        0 if policy else extra,
     )
+    if policy:
+        from .mtp import residency
+
+        out = residency(out, o, m, heads, dr if not heads else None, peaks)
     return replace(
         out, decode_intervals=tuple(b - a for a, b in zip([0.0, *releases], releases))
     )
