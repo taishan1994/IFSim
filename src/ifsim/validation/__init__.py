@@ -7,19 +7,30 @@ from math import isclose, isfinite
 def audit(result):
     """Check completion, causal dependencies, interval budgets and service."""
     edges = defaultdict(Counter)
-    pipeline = result.metrics["pipeline"]
+    if hasattr(result,"stages"):
+        if not result.stages or any(not isfinite(v) or v<0 for stage in result.stages for v in vars(stage).values()):
+            raise ValueError("invalid allocation")
+        if not all(isfinite(v) and v>=0 for v in (result.ttft_ms,result.tpot_ms or 0,result.output_tps)):
+            raise ValueError("invalid timing")
+        return dict(stages=len(result.stages),peak_bytes=result.peak.total,fits=result.fits)
+    pipeline = result.metrics.get("pipeline",{})
     count = 0
     for request in result.requests:
         times = request["token_ms"]
         if (
             len(times) != request["output"]
+            or not all(map(isfinite,times))
             or times != sorted(times)
             or times[0] < request["arrival_ms"]
         ):
             raise ValueError("token conservation or ordering")
+    if "copies" not in pipeline:
+        return dict(requests=len(result.requests),segments=0,peak_fraction=0)
     events = pipeline["imports"] + pipeline["copies"]
     for row in result.timeline:
         stages = row["pipeline"]["events"]
+        if len(stages)!=result.plan.pp:
+            raise ValueError("missing PP stage")
         prev = row["start_ms"]
         for e in stages:
             if e["start_ms"] + 1e-10 < prev:
@@ -43,6 +54,8 @@ def audit(result):
             if s["end"] < s["start"] or not 0 <= s.get("speed", 1) <= 1 + 1e-9:
                 raise ValueError("invalid segment")
             for k, v in s["load"].items():
+                if not isfinite(v) or v<0:
+                    raise ValueError("invalid resource demand")
                 edges[s["start"]][k] += v
                 edges[s["end"]][k] -= v
             service += (s["end"] - s["start"]) * s.get("speed", 1)
@@ -74,7 +87,7 @@ def sensitivity(predict, model, plan, options, axis, values):
                 "output_tps": x.output_tps,
                 "ttft_ms": x.ttft_ms,
                 "tpot_ms": x.tpot_ms,
-                "peak_bytes": x.peak_bytes,
+                "peak_bytes": x.peak.total if hasattr(x,"stages") else x.peak_bytes,
             }
         )
     return rows

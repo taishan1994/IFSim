@@ -142,3 +142,7 @@ V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共
 ## v1.27.0 Planner 部署搜索、SLO 与成本前沿
 
 `planner.evaluate` 负责一次预测，`planner.optimization` 枚举可行布局，`planner.frontier` 计算多场景的非支配解。静态、连续请求和开放流量分别使用对应的时间与业务量。连续请求的每请求成本为总占用毫秒 × 两池卡数 × 单卡时价 / (3600000 × 总完成请求数)，多种子先汇总时长与数量。默认按库存全额计费，延迟维度使用请求 P99。实验处理器由 planner.engine 的显式模块表分派。
+
+## v1.28.0 Validation 解析对照、守恒与逐种子审计
+
+`ifsim.crosscheck` 对齐静态、连续和混合角色的同形状请求。`validation.audit` 对静态检查资源与时间合法性，普通连续请求检查 token 数量和次序，streaming 额外校验依赖、阶段服务量与资源上限。在多种子 experiment 添加 `audit=True`，将每次运行的检查摘要写入 monte_carlo.audits。`validation.sensitivity` 固定其他配置逐个扫描参数。`tests/api_v12040.json` 保存升级前公开签名和六个数值算例。

@@ -152,6 +152,9 @@ def ensemble(predict, model, plan, options, experiment):
         raise ValueError("use distinct integer seeds instead of seed")
     dynamic = options.get("requests") is not None
     experiment = dict(experiment)
+    check=experiment.pop("audit",False)
+    if type(check) is not bool:
+        raise ValueError("audit expects a boolean")
     arrivals = experiment.pop("arrivals", None)
     workload = experiment.pop("workload", None)
     if workload is not None and (
@@ -265,7 +268,10 @@ def ensemble(predict, model, plan, options, experiment):
         "trace_seed": seeds[rep],
         "pooled_tps": rate,
     }
-    from ..planner.api import token_metrics
+    if check:
+        from . import audit
+        result["monte_carlo"]["audits"]={str(seed):audit(x) for seed,x in zip(seeds,runs)}
+    from .metrics import token_metrics
 
     rows = []
     for x in runs:

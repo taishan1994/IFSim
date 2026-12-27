@@ -19,8 +19,8 @@ from ifsim.serving.prefix_cache import PrefixCacheConfig, RadixTree
 from ifsim.serving.pd import PDConfig, PDResult
 from ifsim.serving.elastic import OpenPDResult
 from .planner import Memory, Prediction, predict, search
-from .extensions.validation import crosscheck
-from .analysis import analyze, parameters, max_batch, scaling, sensitivity
+from ifsim.validation.cases import crosscheck
+from ifsim.validation.analysis import analyze, parameters, max_batch, scaling, sensitivity
 from .theory import (Topology, roofline, overlap, tiling, critical_rows, expert_coverage,
                      pages, pipeline, disaggregated, speculative)
 from .blocks import gated_gqa, gdn, lm_head, vocab_parallel_embedding

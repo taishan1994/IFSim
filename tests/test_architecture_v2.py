@@ -178,3 +178,19 @@ class Architecture(unittest.TestCase):
             report["samples"]["base"]["cost"], 2 * result.elapsed_ms * 1e-6
         )
         self.assertFalse(sim.search(model, 1, batches=[1], max_ttft_ms=1e-12))
+
+    def test_validation_all_seeds(self):
+        from ifsim.validation import audit
+
+        x = sim.predict(model, prompt=16, output=3)
+        self.assertEqual(audit(x)["peak_bytes"], x.peak.total)
+        y = sim.predict(
+            model,
+            requests=[sim.Request("a", 8, 5)],
+            experiment={
+                "audit": True,
+                "speculation": {"k": 2, "acceptance": 0.5, "seeds": [7, 13]},
+            },
+        )
+        self.assertEqual(set(y.metrics["monte_carlo"]["audits"]), {"7", "13"})
+        self.assertTrue(sim.crosscheck(model, prompt=8, output=2)["aligned"])

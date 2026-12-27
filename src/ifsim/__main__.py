@@ -12,7 +12,7 @@ from ifsim.hardware.execution import PROFILES, Scenario
 from ifsim.serving.schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
 from .planner import GIB, predict, search
 from ifsim.serving.pd import ROUTES
-from .analysis import analyze, max_batch
+from ifsim.validation.analysis import analyze, max_batch
 from .theory import Topology
 from ifsim.hardware.systems import ALIASES, SYSTEMS
 from ifsim.operators.precision import PRESETS, policy
