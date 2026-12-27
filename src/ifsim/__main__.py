@@ -115,6 +115,7 @@ def main():
     parser.add_argument("--replay-us", type=float)
     parser.add_argument("--max-inflight", type=int)
     parser.add_argument("--inflight-limits", nargs="+", type=int)
+    parser.add_argument("--dma-policy", choices=("fifo", "fair"))
     parser.add_argument("--contention", choices=("none", "hbm", "full"))
     parser.add_argument("--contention-modes", nargs="+", choices=("none", "hbm", "full"))
     parser.add_argument("--copy-overlap", type=float)
@@ -370,7 +371,7 @@ def main():
                        max_cache_pages=a.max_cache_pages, target_tpot_ms=a.target_tpot_ms,
                        target_ttft_ms=a.target_ttft_ms)
         serving = {k: getattr(a, k) for k in ("estimator", "initial_output", "kv_lookahead", "quantile",
-                   "migration", "dp_policy", "dp_migration", "copy_overlap", "max_inflight", "contention", "startup_us", "cooldown", "min_gain_ms") if getattr(a, k) is not None}
+                   "migration", "dp_policy", "dp_migration", "copy_overlap", "max_inflight", "contention", "dma_policy", "startup_us", "cooldown", "min_gain_ms") if getattr(a, k) is not None}
         if serving:
             options["serving"] = serving
         cuda = {k: getattr(a, k) for k in ("cuda_graph", "graph_scope", "copy_streams", "dma_engines", "kernel_trace",

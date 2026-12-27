@@ -615,7 +615,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         if speculation is not None:
             from .extensions.proposals import Proposals
             spec = Proposals(trace, model, plan, serving, **speculation)
-        streaming_moves = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
+        streaming_moves, async_imports = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
                max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background, fabric, spec)
     elif distributed:
         from .dp_schedule import replay_dp
@@ -657,7 +657,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         metrics["speculation"] = spec.report()
         metrics["pipeline"]["stage_busy_ms"][-1] += spec.draft_ms
     if import_cost:
-        imports = [x["reshard"] for x in timeline if "reshard" in x]
+        imports = [x["reshard"] for x in timeline if "reshard" in x] + (async_imports if streaming else [])
         metrics["reshard"] = {key: sum(e[key] for e in imports) for key in ("requests", "bytes", "ms")}
     if auto_cp:
         metrics["cp_layout_rounds"] = dict(Counter(x["cp_layout"] for x in timeline))
@@ -690,7 +690,8 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         from .extensions.dma import summary
         metrics["pipeline"]["copies"] = streaming_moves
         metrics["pipeline"]["compute_stall_ms"] = sum(e["resource_wait_ms"] for r in timeline for e in r["pipeline"]["events"])
-        metrics["pipeline"]["dma"] = summary(streaming_moves + [r["reshard"] for r in timeline if "reshard" in r])
+        metrics["pipeline"]["imports"] = async_imports
+        metrics["pipeline"]["dma"] = summary(streaming_moves + async_imports + [r["reshard"] for r in timeline if "reshard" in r])
         moves.extend(e for e in streaming_moves if e["src_replica"] == e["dst_replica"])
     if plan.dp > 1 or dp_report is not None:
         if dp_report is None:

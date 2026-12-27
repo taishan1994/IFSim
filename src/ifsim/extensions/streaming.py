@@ -62,6 +62,7 @@ def replay(
         d, i = j.replica, j.source
         counts[d][i] -= 1
         reserved[d][i] -= pages(j)
+        loaded.discard(j.request.id)
         del active[j.request.id]
         if spec:
             spec.depth.pop(j.request.id, None)
@@ -76,7 +77,12 @@ def replay(
     from .dma import Engines
 
     copying = []
-    dma = Engines(cuda, serving, fabric)
+    from .fair import Fair
+
+    fair = serving.dma_policy == "fair"
+    dma = (Fair if fair else Engines)(cuda, serving, fabric)
+    loaded = set()
+    importing = []
     prices = {}
     now = 0.0
     while waiting or active:
@@ -108,6 +114,13 @@ def replay(
                 if end <= now:
                     busy.remove(key)
                     del spec.ready[key]
+        if fair:
+            copying.sort(key=lambda pair: pair[1]["end_ms"])
+            for e in importing[:]:
+                if e["end_ms"] <= now:
+                    busy.difference_update(e["ids"])
+                    loaded.update(e["ids"])
+                    importing.remove(e)
         while copying and copying[0][1]["end_ms"] <= now:
             j, event = copying.pop(0)
             j.source = event["dst_rank"]
@@ -238,7 +251,9 @@ def replay(
             for unit in {j.replica, d}:
                 free[unit][0] = max(
                     free[unit][0],
-                    now + (e["end_ms"] - now) * (1 - serving.copy_overlap),
+                    now
+                    + (e["ms"] if fair else e["end_ms"] - now)
+                    * (1 - serving.copy_overlap),
                 )
         if copying:
             wake = min(wake, copying[0][1]["end_ms"])
@@ -250,6 +265,24 @@ def replay(
                 (j for key, j in active.items() if j.replica == d and key not in busy),
                 key=rank,
             )
+            if fair and import_cost:
+                groups = [[] for _ in range(plan.ep)]
+                for j in ready:
+                    if (
+                        not j.context
+                        and j.request.id not in loaded
+                        and len(groups[j.source]) < size
+                    ):
+                        groups[j.source].append(j.lane(1))
+                if any(groups):
+                    event = import_cost([(g, 0, 0) for g in groups], d)
+                    e = dma.preview(now, event, d)
+                    e["ids"] = [l.id for g in groups for l in g]
+                    dma.commit(e)
+                    dma.imports.append(e)
+                    importing.append(e)
+                    busy.update(e["ids"])
+                    ready = [j for j in ready if j.request.id not in busy]
             if not ready:
                 continue
             if limit is not None and max(reserved[d]) > limit:
@@ -317,7 +350,7 @@ def replay(
                     (g, required[i], counts[d][i] - len(g))
                     for i, g in enumerate(groups)
                 ]
-                imported = import_cost(parts, d) if import_cost else None
+                imported = import_cost(parts, d) if import_cost and not fair else None
                 if bg[d]:
                     parts = background.merge(
                         [(g, n - bg[d]["pages"], held) for g, n, held in parts], bg[d]
@@ -443,10 +476,12 @@ def replay(
             inflight.append((t, chosen, cost))
             inflight.sort(key=lambda x: x[0])
             wake = min(wake, t, clock[0])
+        if fair:
+            wake = dma.advance(now, wake)
         if wake == inf:
             raise Incompatible("streaming request exceeds KV reservation")
         now = wake
-    return copies
+    return copies, dma.imports if fair else []
 
 
 def choose_copy(

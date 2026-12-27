@@ -1562,3 +1562,66 @@ class ExtensionTests(unittest.TestCase):
         spec["tree"] = [1, 0, 2]
         with self.assertRaisesRegex(ValueError, "tree"):
             predict(M, Plan(), **opts)
+
+    def test_fair_progress(self):
+        from types import SimpleNamespace
+
+        from ifsim.extensions.fair import Fair, rates
+
+        self.assertEqual(
+            rates([{"a": 1}, {"a": 1, "b": 1}, {"b": 1}], {"a": 0.5}),
+            [0.25, 0.25, 0.75],
+        )
+        dma = Fair(None, SimpleNamespace(contention="full", max_inflight=2), None)
+        dma.phases = lambda e: [(e["ms"], {"port": 1})]
+        a = dma.preview(0, {"ms": 4}, 0)
+        dma.commit(a)
+        self.assertEqual(dma.advance(0, 1), 1)
+        b = dma.preview(1, {"ms": 1}, 1)
+        dma.commit(b)
+        self.assertEqual(dma.advance(1, 10), 3)
+        self.assertEqual(b["end_ms"], 3)
+        self.assertEqual(dma.advance(3, 10), 5)
+        self.assertEqual([v["speed"] for v in a["segments"]], [1, 0.5, 1])
+        self.assertEqual(a["end_ms"], 5)
+
+    def test_fair_dynamic_pipeline(self):
+        opts = {
+            "requests": [Request(str(i), 8, 10 if i % 2 == 0 else 1) for i in range(8)],
+            "experiment": {"pipeline": {"streaming": True, "microbatch_size": 4}},
+            "serving": {
+                "max_inflight": 2,
+                "dma_policy": "fair",
+                "dp_migration": "balance",
+                "copy_overlap": 1,
+                "contention": "full",
+            },
+            "cuda": {"dma_engines": 2, "copy_streams": 2},
+            "kv_source": Plan(),
+            "cached_tokens": 4,
+        }
+        x = predict(M, Plan(dp=2, pp=2, batch=4), **opts)
+        p = x.metrics["pipeline"]
+        self.assertEqual(x.metrics["reshard"]["requests"], 8)
+        self.assertEqual(p["dma"]["peak_dma"], 2)
+        self.assertTrue(p["copies"])
+        spans = [
+            s
+            for e in p["copies"]
+            + p["imports"]
+            + [v for r in x.timeline for v in r["pipeline"]["events"]]
+            for s in e["segments"]
+        ]
+        for t in {s["start"] for s in spans}:
+            loads = {}
+            for s in spans:
+                if s["start"] <= t < s["end"]:
+                    for k, v in s["load"].items():
+                        loads[k] = loads.get(k, 0) + v
+            self.assertLessEqual(max(loads.values(), default=0), 1 + 1e-9)
+        for e in p["imports"]:
+            for key in e["ids"]:
+                self.assertGreaterEqual(
+                    next(r["start_ms"] for r in x.requests if r["id"] == key),
+                    e["end_ms"],
+                )
