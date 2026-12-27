@@ -144,3 +144,27 @@ class Theory(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             solve([a], hit_rate=0.5, l2_bytes=128)
+
+    def test_v2_2_1(self):
+        def run(b, **opts):
+            cfg = dict(
+                tiles=4,
+                buffers=b,
+                load_bytes=0,
+                latency_us=2,
+                flops=0,
+                issue_ops=3000,
+                issue_gops=1,
+                **opts,
+            )
+            return s.predict(M, theory={"buffering": cfg}).extensions["theory"][
+                "buffering"
+            ]
+
+        self.assertAlmostEqual(run(1)["ms"], 0.020)
+        self.assertAlmostEqual(run(2)["ms"], 0.014)
+        self.assertAlmostEqual(
+            run(3, smem_io=1000, bank_conflict=4, smem_gbs=1)["ms"], 0.018
+        )
+        with self.assertRaises(ValueError):
+            run(2, registers=256, register_limit=255)

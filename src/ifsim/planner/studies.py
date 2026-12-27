@@ -7,6 +7,7 @@ STUDIES = {
     "tensors": "operators.tensors",
     "fusion": "operators.fusion",
     "transactions": "hardware.transactions",
+    "buffering": "hardware.buffering",
     "capabilities": "planner.studies",
 }
 

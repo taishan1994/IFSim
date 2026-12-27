@@ -25,3 +25,7 @@
 ## v2.2.0 访存事务与跨内核 L2 复用
 
 `theory={'transactions':{'line':128,'l2_bytes':256,'accesses':[{'tensor':'kv','indices':[0,64,1],'width':2}]}}` 以元素下标生成地址，每 warp 合并同一行。按给定顺序进行全相联 LRU，写分配不读旧行，脏行逐出时写回；flush 可计入结尾写回。指定 hit_rate 时关闭容量推导。省略 accesses 时重放 tensors 的输入输出，适合小块精确分析，复杂度随触及元素数增长。
+
+## v2.2.1 异步搬运与多缓冲流水
+
+`theory={'buffering':{'tiles':8,'buffers':2,'load_bytes':4096,'flops':65536}}` 每块搬运等待上次搬运及同槽前块计算结束，计算等待数据就绪及前块计算结束。算力、issue_ops / issue_gops 和 smem_io × bank_conflict / smem_gbs 取最大时间。warps 可按 loader 和 compute 数量比例分配吞吐，省略时独享各自峰值。未传工作量时分别用 transactions 和 tensors 总量均分，适用于等长 Tile。
