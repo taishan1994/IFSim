@@ -145,3 +145,9 @@ ifsim predict examples/qwen3-8b --device b200 --batch 3 --pp 2 --prompt 6 --outp
 `predict(m, Plan(pp=2,batch=4), requests=trace, experiment={"pipeline":{"microbatch_size":1,"streaming":True}})`。每个副本维护各阶段可用时刻 F，按到达、首段释放和末段完成事件推进。微批每段起点为 max(上一段结束,F)，按各 EP 源重新计价并取阶段最大值。首段可用即可接入其他就绪请求。相同请求的后续 chunk 或 token 必须等该请求离开末段。timeline 中的 pipeline.events 使用绝对毫秒，metrics.pipeline 给出最大在途微批数和阶段忙时。DP 活跃时长按区间并集合计。默认 streaming=False 保留轮末补位。
 
 固定放置，按已知输出长度预留完整 KV 页直至请求完成，满额时排队。支持分块、闭环、TP、EP 与 CUDA Graph，SLO 用于排序和结果过滤。此路径不做抢占、动态迁移、自动 CP 布局和串行内核重放。
+
+## v1.20.8 投机解码各微批独立接受路径
+
+`experiment={"pipeline":{"batches":[1,2]},"speculation":{"k":2,"seed":7,"paths":[{"accepted":[1,2,1]},{"acceptance":[0.7,0.4]}]}}` 适用于 batch=3、output=8。每个微批给定逐轮接受数或逐深度条件概率，后者用 seed 与微批序号生成独立可复现的样本。每轮剩余 R 个输出时，深度取 min(k,R−1)，接受 a 个则提交 a+1 个。按本微批已提交长度重算草稿 Decode 和目标 Verify。拒绝节点回滚占用末段。各微批独立返回首段，按就绪时刻竞争同一组 PP 阶段。支持 MTP heads 和树宽上界，省略 paths 时沿用同步期望模型。
+
+speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微批实际模拟时刻。整批输出吞吐为请求数 × 输出长度 / 最晚完成秒数。整批 TTFT 取最慢首 token，token_slo 按微批大小加权。概率路径是单种子样本，同一微批内请求共享路径。草稿和验证共享各阶段，草稿模型需兼容相同并行度，临时 KV 按全批最大树宽总行数保守预留。

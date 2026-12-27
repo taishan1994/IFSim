@@ -705,3 +705,37 @@ class ExtensionTests(unittest.TestCase):
             **opts,
         )
         self.assertTrue(x.metrics["cuda"]["captures"])
+
+    def test_independent_paths(self):
+        def run(paths, n=8, **kw):
+            return predict(
+                M,
+                Plan(pp=2, batch=3),
+                prompt=8,
+                output=n,
+                token_slo={},
+                experiment={
+                    "pipeline": {"batches": [1, 2]},
+                    "speculation": {"k": 2, "paths": paths, **kw},
+                },
+            )
+
+        x = run([{"acceptance": 0}, {"acceptance": 1}])
+        spec = x.extensions["speculation"]
+        self.assertEqual(spec["rounds"], [7, 3])
+        self.assertEqual(spec["committed"], [7, 7])
+        self.assertEqual(x.extensions["tokens"]["intervals"], 21)
+        flow = x.extensions["pipeline"]
+        self.assertLess(flow["token_ms"][1][-1], flow["token_ms"][0][-1])
+        self.assertAlmostEqual(x.ttft_ms + 7 * x.tpot_ms, flow["ms"])
+        self.assertAlmostEqual(24000 / flow["ms"], x.output_tps)
+        for i, rows in enumerate(spec["paths"]):
+            self.assertEqual(sum(v["committed"] for v in rows), 7)
+            self.assertTrue(
+                all(v["submitted"] == v["released"] + v["accepted"] for v in rows)
+            )
+        paths = [{"accepted": [1, 2, 1]}, {"acceptance": [0.7, 0.4]}]
+        self.assertEqual(run(paths, heads=2).extensions, run(paths, heads=2).extensions)
+        self.assertIsNone(run(paths, 1).tpot_ms)
+        with self.assertRaises(ValueError):
+            run([{"accepted": []}, {"acceptance": 1}])

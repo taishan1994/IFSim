@@ -202,6 +202,12 @@ def apply(
 
 def combined(r, m, o, pipeline, speculation):
     """Synchronous full-batch draft, pipelined target, barrier before rollback."""
+    if "paths" in speculation:
+        from .independent import independent
+
+        if "acceptance" in speculation or "accepted" in speculation:
+            raise ValueError("independent paths replace shared acceptance")
+        return independent(r, m, o, pipeline["batches"], **speculation)
     from .pipeline import apply as flow
 
     first = flow(r, m, dict(o, output=1), **pipeline).extensions["pipeline"]
