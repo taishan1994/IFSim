@@ -41,3 +41,7 @@
 ## v2.4.0 统一事件与关键路径回放
 
 `theory={'events':{'phase':'prefill'}}` 默认使用 CUDA program 或静态分项，连续回放按轮内算子比例分配轮时长，流式 PP 保留阶段起止约束。已争用的时间只回放一次。也可指定 source 为 branches、fusion，或传 nodes 与 extra。节点用 id、ms、release、deps、stream、load 表示。逐资源最大最小公平分配，关键路径包含释放等待与争用，resource_bound_ms 为各资源累计服务需求最大值。反事实争用实验应传独占服务时间。
+
+## v2.4.1 逐卡分配、异步释放与碎片定位
+
+`theory={'arena':{'page':256,'allocations':[{'gpu':0,'storage':'kv','bytes':350,'start':0,'end':1,'delay_ms':0.2}]}}` 按页取整，首次适配、释放后合并空洞，不搬移。可用 events 事件名指定起止。相同卡相同 storage 共用引用计数，跨卡迁移两端各计一份。默认在静态阶段峰值上追加分配；重建完整时间线请用 include_base=False 并显式列出权重、Graph 池、KV 和临时区。OOM 报告首次失败及最大连续空洞。

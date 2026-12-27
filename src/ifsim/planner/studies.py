@@ -10,6 +10,7 @@ STUDIES = {
     "buffering": "hardware.buffering",
     "branches": "model.branches",
     "events": "execution_engine.events",
+    "arena": "execution_engine.arena",
     "capabilities": "planner.studies",
 }
 

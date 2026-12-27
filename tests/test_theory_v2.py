@@ -237,3 +237,31 @@ class Theory(unittest.TestCase):
         ]
         self.assertEqual(r["critical_ms"], 4)
         self.assertEqual(r["resource_bound_ms"], 4)
+
+    def test_v2_4_1(self):
+        def alloc(k, t, u, n=4):
+            return dict(storage=k, start=t, end=u, bytes=n)
+
+        a = [alloc("a", 0, 1), alloc("b", 0, 3), alloc("c", 0, 1), alloc("d", 1, 3, 6)]
+
+        def solve(rows):
+            return s.predict(
+                M,
+                theory=dict(
+                    arena=dict(
+                        allocations=rows, page=2, capacity=12, include_base=False
+                    )
+                ),
+            ).extensions["theory"]["arena"]["gpus"][0]
+
+        self.assertTrue(solve(a)["oom"]["fragmentation"])
+        x = solve([alloc("a", 0, 2, 3), alloc("a", 1, 3, 3)])
+        self.assertEqual(x["peak"], 4)
+        self.assertEqual(x["trace"][1]["waste"], 1)
+        self.assertEqual(
+            solve([dict(alloc("a", 0, 1, 12), delay_ms=1), alloc("b", 1, 2)])["oom"][
+                "time"
+            ],
+            1,
+        )
+        self.assertIsNone(solve([alloc("a", 0, 1, 12), alloc("b", 1, 2)])["oom"])
