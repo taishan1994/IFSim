@@ -104,9 +104,9 @@ def cache_conversion(op, m, p, seq, decode, group, history=0):
         history = min(history, m.window-1)
         if decode:
             seq = min(seq, m.window)
-    if op.name == "cache_store" or (op.name == "attention" and not decode):
+    if op.name == "cache_store" or (op.name in ("attention","tree_attention") and not decode):
         writes = vectors*(1 if decode else ceil(seq/p.kv_ranks))
-        if op.name == "attention":
+        if op.name in ("attention","tree_attention"):
             reads = vectors*(min(history, m.window-1) if m.window else history)
     elif op.name == "latent_read":
         reads = vectors*history
@@ -571,6 +571,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             hw = hardware or (tensor if op.matrix else base)
             wop = op.work
             work["flops"] += wop.flops*count
+            if op.name == "tree_attention":
+                work["tree_attention_flops"] += count*wop.flops
+                work["tree_attention_bytes"] += count*wop.hbm_bytes
             cost = wop.on(hw)
             us = cost.us
             traffic = wop.hbm_bytes

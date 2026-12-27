@@ -106,6 +106,7 @@ class Lane:
     decode: bool
     emit: bool | int
     replay: int
+    tree: tuple = ()
 
 
 @dataclass

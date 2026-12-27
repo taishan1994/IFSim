@@ -1705,3 +1705,23 @@ class ExtensionTests(unittest.TestCase):
                 for e in r["pipeline"]["events"][-1:]
             ),
         )
+
+    def test_sparse_verify_kernel(self):
+        spec = {"tree": [2, 4, 4], "k": 3, "acceptance": 1}
+        opts = {"requests": [Request("a", 8, 5)], "experiment": {"speculation": spec}}
+        dense = predict(M, Plan(pp=2), **opts)
+        spec["verify_kernel"] = "sparse"
+        sparse = predict(M, Plan(pp=2), **opts)
+        r = sparse.timeline[1]
+        self.assertEqual(r["work"]["tree_attention_flops"], 4 * 8 * 16 * 121 * 2)
+        self.assertEqual(
+            dense.timeline[1]["work"]["flops"] - r["work"]["flops"],
+            4 * 8 * 16 * (154 - 121) * 2,
+        )
+        self.assertEqual(
+            r["work"]["tree_attention_bytes"],
+            2 * (16 * (4 * 8 * 11 + 2 * 2 * 19 * 2) + 4 * (12 + 33)),
+        )
+        self.assertGreater(r["ops_ms"]["tree_attention"], 0)
+        self.assertEqual(r["reserved"], dense.timeline[1]["reserved"])
+        self.assertTrue(search(M, 2, pp_sizes=[2], batches=[1], **opts))

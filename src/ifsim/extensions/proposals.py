@@ -17,6 +17,7 @@ class Proposals:
         draft=None,
         draft_pool=None,
         tree=None,
+        verify_kernel="dense",
         seed=0,
         acceptance=None,
         accepted=None,
@@ -38,6 +39,13 @@ class Proposals:
         ):
             raise ValueError("tree requires k positive level widths")
         self.nodes = list(accumulate(self.tree, initial=1))
+        if verify_kernel not in ("dense", "sparse"):
+            raise ValueError("unknown verify_kernel")
+        if verify_kernel == "sparse" and plan.prefill_ranks > 1:
+            from ..schedule import Incompatible
+
+            raise Incompatible("tree sparse kernel requires local prefill")
+        self.sparse = verify_kernel == "sparse"
         self.independent = draft
         self.oracle = serving.estimator == "oracle"
         self.rollback = rollback_us / 1000
@@ -171,7 +179,11 @@ class Proposals:
             depth -= 1
         if lane.decode and depth > 0:
             return replace(
-                lane, query=self.nodes[depth], decode=False, emit=self.nodes[depth]
+                lane,
+                query=self.nodes[depth],
+                decode=False,
+                emit=self.nodes[depth],
+                tree=tuple(self.tree[:depth]) if self.sparse else (),
             )
         return lane
 

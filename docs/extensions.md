@@ -300,3 +300,9 @@ experiment = {
 动态 speculation 同时传入 draft 和 `draft_pool={"workers":2,"tp":1,"device":"h100","link_gbps":50,"latency_us":5}`。search 从总卡数扣除 workers × tp 再枚举目标布局。predict 的 Plan 只描述目标，metrics.speculation.total_cards 包含两池。各 worker 独占一条双向串行通道，link_gbps 在这里按十进制 GB/s 计。单次往返毫秒数为 2L/1000+(输入字节+返回字节)/(带宽×10⁶)。每个 token ID 为 4 字节，首次发送历史，后续发送增量，重建后重新发送。
 
 按微批内已分配数量、空闲时间选 worker，后续请求保持亲和。各 worker 的排队、传输和独立模型算子按事件串联，返回前不能验证，其他 PP 微批可继续。timeline 中 draft.workers 列出传输和每轮生成。每个 worker 保守预留全部目标槽位的 Draft KV，容量按各自设备校验。目标峰值不包含远端常驻显存。
+
+## v1.20.31 树形稀疏验证 Kernel
+
+在动态 speculation 中指定 `verify_kernel="sparse"`。标准多头、GQA 和 Gated GQA 的验证查询按祖先链计算，普通 Prefill、Decode 继续使用原路径。设根层 w₀=1，共 Q 行，历史 H，窗口 W，局部头数 h、维度 D。可见对 P=Σwᵢmin(H+i+1,W)，祖先索引数 A=Σwᵢmin(i+1,W)。无限窗口取 W=∞。每层 QK 与 PV 共 4hDP FLOPs，额外索引读取 4(Q+1+A) 字节，A 次标量寻址。假定一个查询组只读一次共享 KV，投影、logits、暂存行和回滚保持原量。对应 timeline.work 的 tree_attention_flops、tree_attention_bytes 和 ops_ms.tree_attention。
+
+H=8、宽度 [2,4,4]、h=8、D=16 时由 154 对降至 121 对，每层少 16896 FLOPs，同时多读 180 字节索引，带宽受限时未必加速。此为融合 CSR 祖先索引的理想 Kernel，不覆盖跨 CP 分片、MLA 或 GDN 状态稀疏化。默认 dense。
