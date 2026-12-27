@@ -111,3 +111,7 @@ print(r.timeline[0]["pipeline"])
 ## v1.20.1 情景区间与成本前沿
 
 `search(m,1,batches=[1,2,4],frontier={"cases":{"long":{"prompt":2048}},"watts":500,"hourly":3})`，CLI 可用 --frontier。对每个情景重新筛选，取可行候选交集。最大化最差请求吞吐，最小化最坏延迟、单位卡毫秒和已配置的成本、焦耳数。静态用整批请求，开放流量用达标任务与任务 P99。功耗按每卡常数乘占用秒，未指定不输出。only=false 保留被支配点。frontier 报告 samples、ranges、相对基线的绝对差和吞吐排序翻转情景。区间仅覆盖指定假设，不是置信区间。相同计划出现多种无法区分的次级配置时需固定该轴。
+
+## v1.20.2 动态批次执行依赖图
+
+在 requests、PD、Prefix、Agent 和开放流量共用的轮次计费入口传入 `experiment={"graph":{"prefill":[{"id":"dma","ms":1}],"decode":[],"mixed":[]}}`。各 EP rank 先按真实 lane 形状计价，再把命中的 operator 总时长替换为共享资源 DAG 的完工时间，最后取最慢 rank。未配置的阶段保留原时钟，混合轮不重复套用纯 P 或 D。显式 ms 是新增事件。连续批次 timeline 和启用 trace 的 PD 事件含 graph，ops_ms.graph_delta 为净增量。逐层 PD 的 DMA 仲裁按调整后的轮长等比例映射原内核边界，未推导单个辅助节点的 HBM 字节。

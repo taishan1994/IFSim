@@ -83,6 +83,16 @@ def extended_predict(fn):
                 )
             options["_microbatch"] = size
             experiment = None
+        if not static and isinstance(experiment, dict) and set(experiment) == {"graph"}:
+            config = experiment["graph"]
+            if not isinstance(config, dict) or set(config) - {
+                "prefill",
+                "decode",
+                "mixed",
+            }:
+                raise ValueError("expected dynamic phase graphs")
+            options["_round_graph"] = config
+            experiment = None
         if experiment is not None and not static:
             raise ValueError("experiment requires static Planner inputs")
         if static and slo is not None:

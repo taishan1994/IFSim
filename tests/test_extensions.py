@@ -487,3 +487,31 @@ class ExtensionTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             run(0)
+
+    def test_dynamic_graph(self):
+        dag = {
+            "graph": {
+                "prefill": [{"id": "a", "ms": 1}, {"id": "b", "ms": 2}],
+                "decode": [{"id": "a", "ms": 1}],
+            }
+        }
+        for opt in [
+            dict(requests=[Request("a", 8, 3)]),
+            dict(pd=PDConfig(prefill_device="h100", trace=True)),
+            dict(
+                traffic=TrafficConfig(
+                    qps=100, duration_ms=10, warmup_ms=0, arrivals="regular"
+                )
+            ),
+        ]:
+
+            def run(exp):
+                return predict(M, prompt=8, output=3, experiment=exp, **opt)
+
+            x, y = run(None), run(dag)
+            self.assertAlmostEqual(
+                y.requests[0]["token_ms"][-1] - x.requests[0]["token_ms"][-1], 4
+            )
+        self.assertTrue(
+            search(M, 1, batches=[1], requests=[Request("a", 8, 3)], experiment=dag)
+        )

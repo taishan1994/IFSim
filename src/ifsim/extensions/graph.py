@@ -102,3 +102,30 @@ def apply(r, m, o, prefill=None, decode=None):
         report[phase] = schedule(nodes)
         deltas.append(report[phase]["ms"] - removed)
     return charge(r, o, "graph", report, *deltas)
+
+
+def price_round_graph(cost, lanes, config):
+    """Reprice each rank before choosing the EP critical rank."""
+    kinds = {lane.decode for lane in lanes}
+    phase = "mixed" if len(kinds) > 1 else "decode" if True in kinds else "prefill"
+    nodes = config.get(phase)
+    if nodes is None:
+        return
+    ledger = cost["ops_ms"]
+    used = set()
+    dag = []
+    for node in nodes:
+        row = dict(node)
+        op = row.pop("operator", None)
+        if op is not None:
+            if op in used or op not in ledger:
+                raise ValueError(f"missing or duplicated {phase} operator {op}")
+            used.add(op)
+            row["ms"] = ledger[op]
+        dag.append(row)
+    report = schedule(dag)
+    serial = sum(ledger[x] for x in used)
+    delta = report["ms"] - serial
+    cost["ms"] += delta
+    ledger["graph_delta"] = delta
+    cost["graph"] = dict(report, phase=phase, replaced_ms=serial, delta_ms=delta)

@@ -271,7 +271,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             kv_splits=None, page_entry_bytes=4, attention_saturation_ctas=None,
             dsa_layout="scattered", dsa_fusion=1, dsa_sinks=4, sliding_window=None,
             dsa_sort="presorted", dsa_transaction_bytes=0, dsa_gather_latency_ns=0,
-            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None, traffic=None, _microbatch=None):
+            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None, traffic=None, _microbatch=None, _round_graph=None):
     """Estimate serial chunk rounds followed by decode.
 
     Batch is the foreground count per replica. An optional background cohort
@@ -1122,6 +1122,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 cost = evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm)
                 if cost is None:
                     return None
+                if _round_graph is not None and lanes:
+                    from .extensions.graph import price_round_graph
+                    price_round_graph(cost, lanes, _round_graph)
                 costs[rank] = cost
             if _microbatch:
                 from .extensions.pipeline import round_pipeline

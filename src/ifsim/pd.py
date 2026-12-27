@@ -194,7 +194,7 @@ class Compute:
                 bill = self.evaluate([(group, pages, paused)], 1, self.algorithm)
                 if bill is None:
                     return None
-                return {k: bill[k] for k in ("ms", "peak_bytes", "tokens", "ops_ms")}
+                return {k: bill[k] for k in ("ms", "peak_bytes", "tokens", "ops_ms", "graph") if k in bill}
             self.cached = cached
 
     def price(self, worker, parts):
@@ -395,6 +395,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                      queries=[x.query for x in lanes], ep_tokens=[sum(x.query for x in a) for a, _, _ in parts],
                      tokens=bill["tokens"], reserved_pages=sum(x[1] for x in parts),
                      ops_ms=bill["ops_ms"], kernels=bill.get("kernels"), cuda=bill.get("cuda"))
+        if "graph" in bill:
+            event["graph"] = bill["graph"]
         if cfg.trace:
             timeline.append(event)
         key = ("read" if prefill else "write", worker)
