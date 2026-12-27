@@ -69,6 +69,14 @@ class RoleGateway(Gateway):
         if c.mpc:
             self.forecaster = OnlineForecast(c.mpc, self.cfg.scale_interval_ms)
             self.observations = Counter()
+            self.classes={}
+            self.shapes={}
+            if c.mpc.class_aware:
+                total=sum(t.share for t in self.cfg.tenants)
+                for t in self.cfg.tenants:
+                    prior=replace(c.mpc,prior_qps=c.mpc.prior_qps*t.share/total)
+                    self.classes[t.name]=OnlineForecast(prior,self.cfg.scale_interval_ms)
+                    self.shapes[t.name]=[v if isinstance(v,int) else base for v,base in zip((t.prompt,t.output),self.shape)]
             self.decisions = []
             self.control = None
         self.ready.clear()
@@ -123,7 +131,20 @@ class RoleGateway(Gateway):
         if self.pool.mpc:
             window = int((j.arrival + EPS) / self.cfg.scale_interval_ms)
             self.observations[window] += 1
+            if self.classes:
+                name=self.owners[j.req.id]
+                self.observations[window,name]+=1
+                self.learn(name,0,j.req.prompt)
         super().arrive(j)
+
+    def learn(self,name,index,length):
+        a=self.pool.mpc.alpha
+        self.shapes[name][index]+=a*(length-self.shapes[name][index])
+
+    def done(self,k):
+        if self.pool.mpc and self.classes:
+            self.learn(self.owners[k],1,self.jobs[k].req.output)
+        super().done(k)
 
     def plan_windows(self, waiting, forecast):
         c = self.pool.mpc
@@ -158,6 +179,19 @@ class RoleGateway(Gateway):
             upper = pred["upper"] * span / dt
             windows.append((span, max(0.0, upper - observed) if not h else upper))
         p, d, _ = self.demand(waiting)
+        if self.classes:
+            future=[dict(count=0.,p=0.,d=0.) for _ in windows]
+            costs={name:self.solo(max(1,round(shape[0]))) for name,shape in self.shapes.items()}
+            self.control=replace(self.control,first=max(a for a,b in costs.values()),step=max(b for a,b in costs.values()))
+            for h,(span,_) in enumerate(windows):
+                for name,(a,b) in costs.items():
+                    known=0 if h else self.observations[self.forecaster.t,name]
+                    count=max(0.,self.class_forecasts[name][h]["upper"]*span/dt-known)
+                    future[h]["count"]+=count
+                    future[h]["p"]+=count*a
+                    target=min(h+c.decode_lag_windows,len(windows)-1)
+                    future[target]["d"]+=count*b*(self.shapes[name][1]-1)
+            windows=[(span,work) for (span,_),work in zip(windows,future)]
         current = "".join(r * self.roles.count(r) for r in "PDH")
         decision = self.control.solve(State(current, p, d), windows)
         decision.update(
@@ -168,12 +202,14 @@ class RoleGateway(Gateway):
             p_ms=p,
             d_ms=d,
         )
+        if self.classes:
+            decision.update(class_shapes={k:list(v) for k,v in self.shapes.items()},class_forecasts=self.class_forecasts)
         self.decisions.append(decision)
         target = decision["path"][0]["roles"]
         self.event(
             "mpc", source=current, target=target, feasible=decision["feasible"], net_gain=decision["net_gain"]
         )
-        self.apply_roles(target, waiting, p, d, windows[0][1])
+        self.apply_roles(target, waiting, p, d, windows[0][1]["count"] if self.classes else windows[0][1])
 
     def demand(self, waiting):
         p = d = 0.0
@@ -206,11 +242,14 @@ class RoleGateway(Gateway):
         if c.mpc and EPS < self.now <= self.cfg.horizon + EPS:
             t = self.forecaster.t
             self.forecaster.close(self.observations.pop(t, 0))
+            for name,f in self.classes.items():
+                f.close(self.observations.pop((t,name),0))
         if self.now + EPS >= self.cfg.horizon or c.mode == "static":
             self.tick = inf
             return
         if c.mpc:
             forecast = self.forecaster.predict()
+            self.class_forecasts={name:f.predict() for name,f in self.classes.items()}
             if not self.pending and self.now + EPS >= self.hold:
                 self.plan_windows(waiting, forecast)
             return
@@ -384,6 +423,7 @@ class RoleGateway(Gateway):
         result = super().result(*args)
         if self.pool.mpc:
             result.update(
+                class_errors={name:f.metrics() for name,f in self.classes.items()},
                 mpc_decisions=self.decisions,
                 forecast_errors=self.forecaster.metrics(),
                 mpc_infeasible=sum(not x["feasible"] for x in self.decisions),

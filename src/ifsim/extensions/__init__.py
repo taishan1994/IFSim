@@ -149,6 +149,16 @@ def extended_predict(fn):
 def extended_search(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
+        holdout = kwargs.pop("holdout_seeds", None)
+        if holdout is not None:
+            from ..traffic import TrafficConfig
+
+            train = kwargs.get("traffic")
+            if isinstance(train, dict):
+                train = TrafficConfig(**train)
+            if not isinstance(train, TrafficConfig) or set(holdout) & set(train.seeds):
+                raise ValueError("independent holdout seeds require traffic and disjoint seeds")
+            test = replace(train, seeds=tuple(holdout))
         log = kwargs.pop("candidate_log", None)
         if log is not None:
             if not isinstance(log, list):
@@ -157,6 +167,22 @@ def extended_search(fn):
         rows = fn(*args, **kwargs)
         if kwargs.get("token_slo") is not None:
             rows = [r for r in rows if getattr(r, "extensions", getattr(r, "metrics", {}))["tokens"]["met"]]
+        if holdout is not None:
+            checks = wrapped(*args, **dict(kwargs, traffic=test))
+
+            def key(row):
+                return (
+                    row.plan,
+                    replace(row.traffic, seeds=(0,)),
+                    repr(getattr(row, "pd", None)),
+                    repr(row.metrics.get("cache")),
+                    row.metrics.get("prefill_chunk_size"),
+                )
+
+            by_key = {key(row): row.metrics["search_metrics"] for row in checks}
+            rows = [row for row in rows if key(row) in by_key]
+            for row in rows:
+                row.metrics["holdout"] = dict(seeds=list(test.seeds), **by_key[key(row)])
         return rows
 
     return wrapped

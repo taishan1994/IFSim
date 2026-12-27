@@ -10,6 +10,8 @@ from .core import dimensions
 @dataclass(frozen=True)
 class MPCConfig:
     windows: int = 4
+    class_aware: bool = False
+    decode_lag_windows: int = 0
     alpha: float = 0.5
     season: int = 1
     risk: float = 1.0
@@ -22,7 +24,11 @@ class MPCConfig:
 
     def __post_init__(self):
         dimensions(windows=self.windows, season=self.season)
+        if type(self.class_aware) is not bool or type(self.decode_lag_windows) is not int or (self.decode_lag_windows and not self.class_aware):
+            raise ValueError("decode lag requires per-class predictions")
         for name, value in vars(self).items():
+            if name=="class_aware":
+                continue
             if type(value) not in (float, int) or not isfinite(value) or value < 0:
                 raise ValueError("invalid MPC " + name)
         if not 0 < self.alpha <= 1 or not 0 < self.mixed_efficiency <= 1:
@@ -134,8 +140,14 @@ class ControlModel:
             kept, setup, lock, stops = s.retained, s.ramp, s.lock, s.retiring
             penalty = 0.0
         lost = min(setup, span)
-        p = s.p + arrivals * self.first
-        d = s.d + arrivals * self.decode
+        if isinstance(arrivals,dict):
+            count=arrivals["count"]
+            p=s.p+arrivals["p"]
+            d=s.d+arrivals["d"]
+        else:
+            count=arrivals
+            p=s.p+count*self.first
+            d=s.d+count*self.decode
         cap = {}
         for r in "PDH":
             cap[r] = self.workers * (roles.count(r) * (span - lost) + kept.count(r) * lost)
@@ -174,7 +186,8 @@ class ControlModel:
         row = {
             "roles": roles,
             "span_ms": span,
-            "upper_requests": arrivals,
+            "upper_requests": count,
+            "incoming_p_ms":p-s.p, "incoming_d_ms":d-s.d,
             "p_backlog_ms": qp,
             "d_backlog_ms": qd,
             "ttft_ms": first,

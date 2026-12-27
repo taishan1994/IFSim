@@ -231,3 +231,34 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(info["inserted_tokens"], 4)
         self.assertGreater(x.peak.cache, run().peak.cache)
         self.assertGreater(x.tpot_ms, run().tpot_ms)
+
+    def test_class_mpc(self):
+        from ifsim import Tenant
+
+        def run(prompt, output):
+            cfg = TrafficConfig(
+                qps=1000,
+                arrivals="regular",
+                duration_ms=20,
+                warmup_ms=0,
+                scale_interval_ms=5,
+                tenants=[Tenant("A", prompt=prompt, output=output), Tenant("B", prompt=4, output=2)],
+                role_pool=dict(
+                    initial="H",
+                    mpc=dict(
+                        windows=3, season=1, prior_qps=1000, risk=0, class_aware=True, decode_lag_windows=1
+                    ),
+                ),
+            )
+            opts = dict(traffic=cfg, pd=PDConfig(prefill_device="h100"), prompt=16, output=4)
+            rows = search(M, 1, batches=[4], holdout_seeds=[2], **opts)
+            self.assertEqual(rows[0].metrics["holdout"]["seeds"], [2])
+            with self.assertRaises(ValueError):
+                search(M, 1, batches=[4], holdout_seeds=[0], **opts)
+            return rows[0].metrics["runs"][0]["mpc_decisions"][0]["path"]
+
+        a = run(256, 2)
+        b = run(4, 32)
+        self.assertEqual(a[0]["incoming_d_ms"], 0)
+        self.assertGreater(a[0]["incoming_p_ms"], b[0]["incoming_p_ms"])
+        self.assertGreater(b[1]["incoming_d_ms"], a[1]["incoming_d_ms"])

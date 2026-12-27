@@ -73,3 +73,7 @@ Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"pref
 ## v1.19.1 视觉输入、适配器与共享权重
 
 `multimodal` 可设置 vision（height、width、patch、hidden、layers、merge），按图像网格向上取整。视觉塔每层按 12d² 权重、全注意力及线性投影计算，合并后的图像 token 加入文本重新调用 Planner。adapters 按 id、rank、requests 分组，低秩双矩阵每行 2r(K+N) FLOPs。models 列表用 tensors 的共享 id 和 bytes 去重，首次导入 cold 权重按 load_gbs 加载。扩展覆盖额外模型常驻与加载，不模拟多模型并发执行。
+
+## v1.20.0 多类负载预测与独立验证
+
+`MPCConfig(class_aware=True, decode_lag_windows=1)` 按租户分别更新到达预测和误差上界，提示长度在到达时更新，输出长度在根任务结束后更新。类初值用固定租户形状或全局代表值。按各类隔离耗时累加需求，延后 Decode 需求，跨越规划期的部分压到末窗避免丢失。延迟基准取各类最大值。`search(...,traffic=cfg,holdout_seeds=[31,32])` 要求与训练种子不相交；独立回放后保留两组均达标的配置，维持原排序，另报 holdout。
