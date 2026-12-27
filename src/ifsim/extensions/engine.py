@@ -6,10 +6,22 @@ from math import isfinite
 from ..config import DEVICES
 
 FEATURES = (
-    (("graph",) + ("lifetime",) + ("locality",) + ("formats",) + ("pipeline",) + ("network",) + ("experts",))
-    + ("output_path",)
-    + ("speculation",)
-) + ("architecture",)
+    (
+        (
+            ("graph",)
+            + ("lifetime",)
+            + ("locality",)
+            + ("formats",)
+            + ("pipeline",)
+            + ("network",)
+            + ("experts",)
+        )
+        + ("output_path",)
+        + ("speculation",)
+    )
+    + ("architecture",)
+    + ("multimodal",)
+)
 
 
 def run(result, model, options, experiment):

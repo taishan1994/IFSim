@@ -217,3 +217,17 @@ class ExtensionTests(unittest.TestCase):
         self.assertNotEqual(r.peak.weights, x.peak.weights)
         with self.assertRaises(ValueError):
             predict(M, experiment={"architecture": {"layers": [dict(attention="other", ffn="dense")] * 2}})
+
+    def test_multimodal(self):
+        def run(**kw):
+            return predict(M, Plan(batch=2), prompt=8, output=3, experiment={"multimodal": kw})
+
+        self.assertEqual(run().ttft_ms, predict(M, Plan(batch=2), prompt=8, output=3).ttft_ms)
+        img = dict(height=32, width=32, patch=8, hidden=32, layers=2, merge=2)
+        t = dict(id="shared", bytes=1024)
+        x = run(vision=img, adapters=[dict(id="a", rank=8)], models=[dict(tensors=[t], cold=True)] * 2)
+        info = x.extensions["multimodal"]
+        self.assertEqual(info["loaded_bytes"], 1024)
+        self.assertEqual(info["inserted_tokens"], 4)
+        self.assertGreater(x.peak.cache, run().peak.cache)
+        self.assertGreater(x.tpot_ms, run().tpot_ms)

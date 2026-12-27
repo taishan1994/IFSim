@@ -69,3 +69,7 @@ Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"pref
 ## v1.19.0 逐层组合与参数审计
 
 `experiment={"architecture":{}}` 输出原模型层类型和各段参数存储。layers 指定与层数等长的列表，每项包含 attention（gqa、gated、gdn、mla、dsa）和 ffn（dense、moe）。geometry 给局部维度，experts 给专家数、top 和 expert_dim。按原算子生成器计算新旧层差额，更新时延、权重和缓存，保留原激活工作区估计。自定义组合限单阶段、EP=1、单个 Prefill chunk、理想 BF16，详细例见测试 test_architecture。
+
+## v1.19.1 视觉输入、适配器与共享权重
+
+`multimodal` 可设置 vision（height、width、patch、hidden、layers、merge），按图像网格向上取整。视觉塔每层按 12d² 权重、全注意力及线性投影计算，合并后的图像 token 加入文本重新调用 Planner。adapters 按 id、rank、requests 分组，低秩双矩阵每行 2r(K+N) FLOPs。models 列表用 tensors 的共享 id 和 bytes 去重，首次导入 cold 权重按 load_gbs 加载。扩展覆盖额外模型常驻与加载，不模拟多模型并发执行。
