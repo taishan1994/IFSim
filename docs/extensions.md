@@ -12,6 +12,8 @@ print(r.extensions["tokens"])
 
 ## 如何选择入口
 
+运行 `python examples/planner_joint.py` 可复核不排空流水、独立接受路径和逐层混合并行三个算例。
+
 | 任务 | 参数 | 查看结果 |
 | --- | --- | --- |
 | 静态预测、分析与搜索 | `experiment`，可加 `review_decode` | Prediction 的 `extensions` 和各阶段增量 |
@@ -19,7 +21,7 @@ print(r.extensions["tokens"])
 | 静态、连续批处理、PD、开放流量 | `token_slo` | 静态看 extensions，动态看 metrics，逐种子模式另看 by_seed |
 | 静态与开放流量搜索 | `frontier` | 同一部署在各情景下的结果和支配关系 |
 
-静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 可按 v1.20.4 的同步验证策略组合。开放流量和 PD 支持分阶段依赖图，见 v1.20.2。
+静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 可按 v1.20.4 的同步策略或 v1.20.8 的独立路径组合。开放流量和 PD 支持分阶段依赖图，见 v1.20.2。
 
 在已安装当前版本的环境里，从仓库根目录运行以下命令。
 
@@ -118,7 +120,7 @@ print(r.timeline[0]["pipeline"])
 
 ## v1.20.3 连续流水逐微批提交与 EP 屏障
 
-`experiment={"pipeline":{"microbatch_size":1}}` 配合 requests 使用。每个微批从各 EP 源最多取指定条数，保留整轮 KV 页，重新分配专家并按阶段取各 rank 最大耗时。设阶段服务时间为 t，完成时刻 F(i,s)=max(F(i−1,s),F(i,s−1))+t(i,s)。请求实际发出时间为整轮结束减去末微批和该微批的完工差，TTFT、ITL 与违约记录均使用该时间。timeline 内 pipeline.release_ms 是相对流水起点的偏移，expert_groups 给出分组路由。下一轮调度仍在流水排空后执行。支持整轮 CUDA Graph 提交，关闭串行 kernel_trace、copy_streams 与 dma_engines。
+`experiment={"pipeline":{"microbatch_size":1}}` 配合 requests 使用。每个微批从各 EP 源最多取指定条数，保留整轮 KV 页，重新分配专家并按阶段取各 rank 最大耗时。设阶段服务时间为 t，完成时刻 F(i,s)=max(F(i−1,s),F(i,s−1))+t(i,s)。请求实际发出时间为整轮结束减去末微批和该微批的完工差，TTFT、ITL 与违约记录均使用该时间。timeline 内 pipeline.release_ms 是相对流水起点的偏移，expert_groups 给出分组路由。默认排空后补位。设置 streaming=True 可使用 v1.20.7 的事件调度。支持整轮 CUDA Graph 提交，关闭串行 kernel_trace、copy_streams 与 dma_engines。
 
 ## v1.20.4 PP 与投机解码共用验证时钟
 
@@ -126,7 +128,7 @@ print(r.timeline[0]["pipeline"])
 
 ## v1.20.5 逐层架构原生计费与并行量化
 
-`experiment={"architecture":{"layers":[{"attention":"gqa","ffn":"dense"},{"attention":"gqa","ffn":"moe","experts":{"experts":4,"top":1,"expert_dim":128}}]}}` 用于两层模型。可与 Plan(tp=2,pp=2,ep=2)、B200、quant="nvfp4"、kv_dtype="fp8" 和 prefill_chunk_size=8 一起使用。各层在实际 chunk 与历史长度下生成算子，再由 Planner 按 quant_overrides、EP 分派及 TP 集合通信计价。各 PP 段按连续层分配。段权重按 payload、scales、zeros 累加，KV 和 GDN 状态按层求和，临时区取段内最大值。layers 数组给出每层归属、算子参数、物理存储、缓存字节及 Prefill 时间。适用于静态、ideal Attention 和常规 EP 路由，暂不混用 CP、Grouped MoE、Graph 私有池或背景 Decode。
+`experiment={"architecture":{"layers":[{"attention":"gqa","ffn":"dense"},{"attention":"gqa","ffn":"moe","experts":{"experts":4,"top":1,"expert_dim":128}}]}}` 用于两层模型。可与 Plan(tp=2,pp=2,ep=2)、B200、quant="nvfp4"、kv_dtype="fp8" 和 prefill_chunk_size=8 一起使用。各层在实际 chunk 与历史长度下生成算子，再由 Planner 按 quant_overrides、EP 分派及 TP 集合通信计价。各 PP 段按连续层分配。段权重按 payload、scales、zeros 累加，KV 和 GDN 状态按层求和，临时区取段内最大值。layers 数组给出每层归属、算子参数、物理存储、缓存字节及 Prefill 时间。从 v1.20.9 到 v1.20.11 依次接入 CP、Grouped MoE 和 CUDA Graph 池。自定义层使用静态请求，不混入背景 Decode 或外部 KV。
 
 ## v1.20.6 从理论输入推导接受率、命中率与能耗区间
 
@@ -159,3 +161,9 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.10 逐层 Grouped MoE 与 CP 联合计费
 
 对上文 layers 中的 moe 层设置 `experts={"experts":8,"top":2,"expert_dim":128}`，在 predict 或 search 同时指定 `moe={}`、`Plan(pp=2,ep=2,cp=2)` 或对应搜索轴。每层独立生成分组 GEMM、Dispatch 与 Combine 账本，定价缓存键包含该层几何、量化、路由与形状。常规 CP 的专家层按复制的稠密输入计价，单个 EP 组每个 Prefill chunk 的总分派数为本地 token × EP × 该层 top。分片 handoff 使用本地分片行数。各 rank 接收行数与分派数求和一致。每层 expert_chunks 记录分派、各卡接收量、工作区和不可隐藏的通信，expert_workspace_bytes 取该层最大临时需求。
+
+## v1.20.11 逐层架构联合 CP、Grouped MoE 与 Graph 私有池
+
+在逐层配置上同时传入 `moe={}`、`cuda={"cuda_graph":True,"graph_pool":"private"}` 以及 CP、PP 和 EP 并行度。每次提交记录各层的量化临时区、注意力工作区和专家工作区，按原内存公式求层内需求，再取每段最大值 W。对于图签名 g 和阶段 s，保留量为该签名历次 align(W+graph_extra_bytes) 的最大值。private 对各签名求和，shared 取最大值。未捕获的提交在已有池之上加临时区，捕获时不重复叠加。KV、状态和权重始终驻留。逐阶段峰值参加 fits 与 search 的容量筛选。
+
+`execution.submissions` 含 workspace_by_stage、pool_by_stage，`execution.cuda_totals.pool_bytes_by_stage` 为最终预留。使用 exact_decode=True 可以检查全部 Decode 形状。仓库示例 `python examples/planner_joint.py` 使用合成两层模型和 B200 参数，在 CP2、PP2、EP2、NVFP4 与 Split-KV 下，两段私有池分别为 79,616 和 241,408 字节。数值是该配置的理论结果。

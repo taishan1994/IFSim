@@ -470,8 +470,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     cost_for = lru_cache(maxsize=None)(quantized_linear)
     compute_hw = lru_cache(maxsize=None)(device.hardware)
     if custom:
-        if requests is not None or decode_batch or pooled or kv_source:
-            raise Incompatible("explicit layers need static execution without private pools")
+        if requests is not None or decode_batch or kv_source:
+            raise Incompatible("explicit layers need static execution without background decode or external KV")
         if prefix and any(z.window for z in shapes):
             raise Incompatible("shared prefix with windowed layers")
         for z, tag in custom:
@@ -526,9 +526,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     cost_attention = lru_cache(maxsize=512)(attention_cost)
     cost_shards = lru_cache(maxsize=512)(sharded_ops)
     cost_context = lru_cache(maxsize=512)(context_ops)
+    layer_usage = {}
     def phase(seq, decode, segment=None, lanes=None, sources=None, step=0, ep_stages=None,
               source=0, program=None, algorithm="ring" if auto else cp_algorithm):
         handoff = algorithm == "handoff"
+        layer_usage.clear()
         m = model
         degree = p.prefill_ranks if handoff or shard_dense else 1
         times = Counter()
@@ -958,6 +960,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             if lanes:
                 work["conversion_scratch"] = max(work["conversion_scratch"], scratch)
                 return
+            if custom and pooled:
+                layer_usage[key] = (scratch, work["attention_workspace_bytes"], work["moe_workspace_bytes"])
             if key not in storage:
                 resident["scratch"] = scratch
                 storage[key] = resident
@@ -999,7 +1003,16 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     weights[op.name] += op.weights
                 entry.update(weights=dict(weights), state_bytes=sum(op.work.state_bytes for op in ops))
                 before = times.copy()
+            if custom:
+                old_attention = work.pop("attention_workspace_bytes", 0)
+                old_experts = work.pop("moe_workspace_bytes", 0)
             run(key, ops, count)
+            if custom:
+                item = audit[int(key[1])]
+                item["attention_workspace_bytes"] = max(item.get("attention_workspace_bytes", 0),
+                                                         work["attention_workspace_bytes"])
+                work["attention_workspace_bytes"] = max(old_attention, work["attention_workspace_bytes"])
+                work["moe_workspace_bytes"] = max(old_experts, work["moe_workspace_bytes"])
             if custom and not decode:
                 entry["prefill"] = dict(Counter(entry["prefill"]) + (times-before))
         m = model
@@ -1025,7 +1038,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         seen_graphs.add(key)
         if pooled:
             static_pools.append((key if info["mode"] == "graph" else None, segment, batch[0] == "decode",
-                                 work["attention_workspace_bytes"], work["moe_workspace_bytes"], work["checkpoint_bytes"]))
+                                 work["attention_workspace_bytes"], work["moe_workspace_bytes"], work["checkpoint_bytes"],
+                                 layer_usage.copy()))
         times["cuda_submit"] += info["overhead_ms"]
         if cuda.kernel_trace:
             info["program"] = [dict(stage=k, layer=i, op=op.name, isolated_ms=op.ms,
@@ -1078,6 +1092,15 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         moe_workspace = max(moe_workspace, probe["moe_workspace_bytes"])
         if moe and 0 < overlap_steps < output-1:
             moe_workspace = max(moe_workspace, phase(prompt+1, True)[1]["moe_workspace_bytes"])
+    def layer_memory(j, last, scratch, segments, att_bytes, expert_bytes, decoding=False):
+        z, tag = custom[j]
+        return memory(z, p, prompt, output, 0, kv_width(z, kv_dtype, kv_group_size),
+                      reserve, 1, int(bool(z.experts)), scratch, block, prefix,
+                      segments, int(tag == "linear_attention"), audit[j]["state_bytes"],
+                      logits, gather_logits, last, chunk, attention_config=attn, custom_tag=tag,
+                      handoff=handoff, dense_split=shard_dense, decoding=decoding,
+                      moe_workspace=expert_bytes, attention_workspace=att_bytes)
+
     stages, metadata, params, layout = [], [], [], []
     start = 0
     head_q = overrides.get("lm_head", default)
@@ -1111,13 +1134,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             cache = activation = table = 0
             for j in range(start-depth, start):
                 z, tag = custom[j]
-                mem = memory(z, p, prompt, output, 0, kv_width(z, kv_dtype, kv_group_size),
-                             reserve, 1, int(bool(z.experts)), summary["scratch"], block, prefix,
-                             rounds, int(tag == "linear_attention"), audit[j]["state_bytes"],
-                             logits, gather_logits, last, chunk, attention_config=attn, custom_tag=tag,
-                             handoff=handoff, dense_split=shard_dense,
-                             moe_workspace=audit[j].get("expert_workspace_bytes", 0),
-                             attention_workspace=pre_work["attention_workspace_bytes"])
+                mem = layer_memory(j, last, summary["scratch"], rounds, audit[j]["attention_workspace_bytes"],
+                                   audit[j].get("expert_workspace_bytes", 0))
                 if attn.paged and tag != "linear_attention":
                     entries = p.batch*ceil(min(prompt+output-1, z.window or z.context)/(block*p.kv_ranks))
                     size = entries*attn.page_bytes
@@ -1359,9 +1377,21 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     if pooled:
         pool = GraphPool(cuda, p.pp)
         peaks = [replace(x, activation=0) for x in stages]
-        for info, (key, seg, decode, att_bytes, expert_bytes, checkpoint) in zip(execution["submissions"], static_pools):
+        for info, (key, seg, decode, att_bytes, expert_bytes, checkpoint, usage) in zip(execution["submissions"], static_pools):
             local = []
+            start = 0
             for i, (weights, depth, routed, gdn_count, last) in enumerate(layout):
+                if custom:
+                    peak = 0
+                    for j in range(start, start+depth):
+                        scratch, att, experts = usage[keys[j]]
+                        if last and j == model.layers-1:
+                            scratch = max(scratch, usage.get(head_key, (0,))[0])
+                        mem = layer_memory(j, last, scratch, [seg], att, experts, decode)
+                        peak = max(peak, mem.activation)
+                    local.append(replace(stages[i], activation=peak, checkpoint=checkpoint_at(i, checkpoint)))
+                    start += depth
+                    continue
                 # Retain the static planner's full-length KV bound. Only
                 # temporary workspace is owned by a captured graph.
                 mem = memory(m, p, prompt, output, weights, kv, reserve, depth, routed,
@@ -1373,6 +1403,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             priced, pending = pool.preview(key, local)
             pool.commit(pending)
             info["pool_bytes"] = max(pool.reserved)
+            if custom:
+                info["pool_by_stage"] = list(pool.reserved)
+                info["workspace_by_stage"] = [x.activation for x in local]
             peaks = [max(a, b, key=lambda x: x.total) for a, b in zip(peaks, priced)]
         stages = peaks
         execution["cuda_totals"]["pool_bytes_by_stage"] = pool.reserved

@@ -838,3 +838,60 @@ class ExtensionTests(unittest.TestCase):
                 **opts,
             )
         )
+
+    def test_custom_graph_joint(self):
+        p = Plan(cp=2, pp=2, ep=2)
+        layers = [
+            {"attention": "gqa", "ffn": "dense"},
+            {
+                "attention": "gqa",
+                "ffn": "moe",
+                "experts": {"experts": 4, "top": 2, "expert_dim": 256},
+            },
+        ]
+        opts = {
+            "experiment": {"architecture": {"layers": layers}},
+            "prompt": 48,
+            "output": 6,
+            "exact_decode": True,
+            "moe": {},
+            "prefill_chunk_size": 16,
+            "quant": "nvfp4",
+            "device": DEVICES["b200"],
+            "attention_backend": "split_kv",
+            "kv_splits": 2,
+        }
+
+        def run(pool):
+            return predict(
+                M,
+                p,
+                **opts,
+                cuda={"cuda_graph": True, "graph_pool": pool, "graph_extra_bytes": 37},
+            )
+
+        a, b, c = run("private"), run("shared"), run("off")
+        self.assertEqual(a.stage_parameters, b.stage_parameters)
+        self.assertAlmostEqual(a.tpot_ms, c.tpot_ms)
+        for idx, s in enumerate(a.stages):
+            self.assertEqual(s.cache, c.stages[idx].cache)
+            self.assertEqual(s.activation, 0)
+            self.assertGreater(s.graph_pool, b.stages[idx].graph_pool)
+            self.assertEqual(
+                s.graph_pool, a.execution["cuda_totals"]["pool_bytes_by_stage"][idx]
+            )
+        subs = a.execution["submissions"]
+        self.assertEqual(subs[-1]["pool_by_stage"], subs[-2]["pool_by_stage"])
+        self.assertNotEqual(*subs[0]["workspace_by_stage"])
+        self.assertTrue(
+            search(
+                M,
+                8,
+                batches=[1],
+                pp_sizes=[2],
+                cp_sizes=[2],
+                ep_sizes=[2],
+                cuda={"cuda_graph": True, "graph_pool": "private"},
+                **opts,
+            )
+        )
