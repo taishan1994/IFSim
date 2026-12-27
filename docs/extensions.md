@@ -173,3 +173,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 在 Qwen3.8-27B、B200、CP2、PP2、handoff、NVFP4、输入 128、输出 4、分块 64、exact_decode=True 下，先用 `architecture={}` 导出 layers，再将其作为自定义层传回。两条路径的 TTFT 约 4.7972 ms，TPOT 约 1.9180 ms，权重及 KV 相同。原生阶段估算把阶段内最大注意力工作区加到阶段临时区，逐层路径按每层同时存活的部分计费，再取最大值。因此 GDN 和 Gated GQA 混合时，两条路径的私有池可以不同。逐层路径假定阶段内串行层能复用临时区。
 
 检查私有池时，对每个签名先取该阶段对齐后的最大需求，再累加不同签名。重复回放相同大小不会增长。测试 test_custom_graph_joint 还验证了容量等于峰值时保留方案、比峰值少 1 字节时拒绝。测试 test_qwen_layer_pool 按捕获记录复核本例中无后续扩容的池。
+
+## v1.20.12 不排空流水的在线预测与 CP 选择
+
+在 requests 下设置 `experiment={"pipeline":{"microbatch_size":1,"streaming":True}}`，可同时使用 `serving={"estimator":"online","initial_output":2}`、`cp_algorithm="auto"` 和 `cp_chunk_sizes=[4,8]`。各 DP 副本仅使用已完成请求的长度，对仍长于已输出数量的样本取指定分位数。无样本时按先验长度逐段扩展。固定预测使用 fixed，oracle 保留已知长度对照。真实终点仅用于提交后的停止判断。每个候选按阶段可用时刻推进，比较 (末段完成−当前时刻)/本次输入行数，只有胜出方案提交 Graph 池变化。timeline 的 history_count、predicted_outputs 和 chunk_decision.trials 便于复核。

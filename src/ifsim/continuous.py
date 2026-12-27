@@ -596,10 +596,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
 
     if streaming:
         from .extensions.streaming import replay
-        if distributed or serving.migration != "off" or import_cost or auto_cp or cp_chunks or serving.estimator != "oracle":
-            raise ValueError("streaming PP needs fixed placement, layouts and known lengths")
-        replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model.window, block,
-               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools)
+        if distributed or serving.migration != "off" or import_cost:
+            raise ValueError("streaming PP needs fixed placement and local KV")
+        replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
+               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks)
     elif distributed:
         from .dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,

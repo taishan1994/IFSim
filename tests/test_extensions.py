@@ -969,3 +969,32 @@ class ExtensionTests(unittest.TestCase):
                     if item["captured"]
                 ),
             )
+
+    def test_streaming_forecast_layout(self):
+        opts = {
+            "experiment": {"pipeline": {"microbatch_size": 1, "streaming": True}},
+            "cp_algorithm": "auto",
+            "cp_chunk_sizes": [4, 8],
+            "serving": {"estimator": "online", "initial_output": 2},
+            "cuda": {"cuda_graph": True, "graph_pool": "private"},
+        }
+
+        def run(n):
+            return predict(
+                M,
+                Plan(cp=2, pp=2, batch=2),
+                requests=[Request("a", 12, n), Request("b", 8, 1)],
+                **opts,
+            )
+
+        x, y = run(5), run(7)
+        self.assertEqual(x.timeline[0], y.timeline[0])
+        self.assertEqual(x.timeline[0]["predicted_outputs"]["a"], 2)
+        self.assertTrue(any(r["history_count"] for r in x.timeline))
+        self.assertGreater(x.metrics["forecast"]["underpredicted"], 0)
+        for r in x.timeline:
+            trials = r["chunk_decision"]["trials"]
+            self.assertEqual(
+                r["cp_layout"], min(trials, key=lambda a: a["ms_per_token"])["layout"]
+            )
+        self.assertEqual(sum(x.metrics["cp_layout_rounds"].values()), len(x.timeline))
