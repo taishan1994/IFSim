@@ -123,3 +123,11 @@ print([(x["variant"],x["reasons"]) for x in log])
 普通连续回放对同一预测内重复的整轮形状使用有界缓存，键包括各请求的历史位置、查询行数、阶段、输出数和重算量，以及总 KV 页和暂停数。只复用价格副本，不复用请求标识、队列、时间或调度决定。CUDA、投机、热专家、自动 CP、逐层自定义或显式轨迹等路径不走此缓存。`integrated={'trace':True}` 可在小规模样本上作独立对照。
 
 Qwen3.8-27B，单卡 B200，BF16，输入 8192，输出 1024，分块 8192，总预算 16384。对 1023 个间隔全部复核，并与并发 1、10 个闭环请求比对。两条路径的理论 TTFT 均为 201.3471 ms，TPOT 6.7731 ms，输出 143.6130 Token/s。这是给定长度和精度下的算例，中点采样与逐位置均值相同不保证其他算例也相同。
+
+## v2.8.13 同轨迹配对比较与区间约束
+
+在开放流量的 certify 内加入 `uncertainty={'reference':'bf16','confidence':0.95,'draws':1000,'seed':0,'lower':{'good_qps':90},'upper':{'ttft_ms':2000}}`。reference 是 variants 中的参考名，省略时选择首个方案。recommendation 仍由最差样本排序，区间只作为附加可行性约束。对每种布局、并发、QPS、分块及压力场景，按 TrafficConfig.seeds 对齐参考候选，训练组与 holdout_seeds 分开计算，两组都参与约束。若需真正独立的事后评测，可另传新种子只重放选定的一个布局。
+
+每次从 $n$ 个完整种子中有放回抽取 $n$ 次，取种子级指标均值。将 draws 个均值排序，按最近秩读取双侧百分位点。配对差值先对相同种子的指标作候选减参考，再重采样。因此同一请求内的 Token、同一排队轨迹中的请求不会被当成相互独立样本。少于两个种子报告 insufficient_seeds，无法验证的区间约束不能通过。seed 在此只控制重采样。区间描述给定理论分布下的仿真变异，不覆盖硬件假设误差，也不包含多重比较校正。常量输入可能产生零宽区间。
+
+从 certificate.uncertainty.cases.base.train 或 holdout 取 estimate 和 delta。good_qps、output_tps 可设下界，ttft_ms、tpot_ms、latency_p99_ms、cost_per_good 可设上界。时间分别对应种子内最慢首字、最慢请求平均 TPOT 和请求延迟 P99。原始最大 Token 间隔 SLO 仍单独检查。

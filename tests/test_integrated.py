@@ -794,3 +794,68 @@ class Reuse(unittest.TestCase):
         self.assertNotEqual(
             a.timeline[0]["lanes"][0]["id"], a.timeline[4]["lanes"][0]["id"]
         )
+
+
+class Paired(unittest.TestCase):
+    def test_seed_bootstrap(self):
+        from ifsim.validation.paired import resample
+
+        rows = [dict(seed=i, good_qps=2 * i) for i in range(3)]
+        a = resample(rows, draws=500)
+        self.assertEqual(a, resample(rows[::-1], draws=500))
+        self.assertEqual(a["metrics"]["good_qps"]["mean"], 2)
+        self.assertLess(a["metrics"]["good_qps"]["low"], 2)
+        self.assertEqual(resample(rows[:1])["status"], "insufficient_seeds")
+        with self.assertRaises(ValueError):
+            resample(rows + rows)
+
+    def test_same_trace(self):
+        traffic = dict(
+            qps=1000,
+            duration_ms=4,
+            warmup_ms=0,
+            arrivals="regular",
+            min_samples=1,
+            seeds=[1, 2, 3],
+        )
+        log = []
+        cfg = dict(
+            log=log,
+            variants={
+                "ref": {},
+                "late": dict(integrated=dict(host=dict(outbound_ms=0.1))),
+            },
+            uncertainty=dict(draws=50, upper=dict(ttft_ms=0.05)),
+        )
+        results = s.search(
+            M,
+            1,
+            traffic=traffic,
+            holdout_seeds=[4, 5],
+            prompt=16,
+            output=3,
+            certify=cfg,
+            experiment=dict(speculation=dict(k=2, acceptance=0.7)),
+        )
+        self.assertEqual(len(results), 1)
+        data = log[1]["uncertainty"]["cases"]["base"]
+        self.assertEqual(data["holdout"]["estimate"]["n"], 2)
+        self.assertEqual(data["train"]["delta"]["n"], 3)
+        self.assertAlmostEqual(data["train"]["delta"]["metrics"]["ttft_ms"]["low"], 0.1)
+        self.assertIn("base/upper_ttft_ms", log[1]["reasons"])
+        self.assertEqual(results[0].metrics["certificate"]["accepted"], 1)
+
+    def test_insufficient(self):
+        traffic = dict(
+            qps=1000, duration_ms=4, warmup_ms=0, arrivals="regular", min_samples=1
+        )
+        self.assertFalse(
+            s.search(
+                M,
+                1,
+                traffic=traffic,
+                prompt=16,
+                output=2,
+                certify=dict(uncertainty=dict(lower=dict(good_qps=1))),
+            )
+        )

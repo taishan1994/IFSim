@@ -233,6 +233,9 @@ def certify(
     variants = cfg.pop("variants", {"default": {}})
     cases = cfg.pop("cases", {})
     only = cfg.pop("pareto", False)
+    uncertainty = cfg.pop("uncertainty", None)
+    if uncertainty is not None and (not traffic or not isinstance(uncertainty, dict)):
+        raise ValueError("uncertainty requires open traffic and settings")
     multiple = cfg.pop("multiple", None)
     if multiple is not None:
         dimensions(multiple=multiple)
@@ -419,6 +422,11 @@ def certify(
         worst.update(concurrency=p.requests, qps=qps)
         record.update(worst=worst, status="accepted")
         winners.append((record, base))
+    if uncertainty is not None:
+        from ifsim.validation.paired import describe
+
+        describe(log[start:], uncertainty, variants)
+        winners = [(row, r) for row, r in winners if not row["reasons"]]
     keys = {"output_tps", "latency_p99_ms", "peak_bytes", "good_qps", metric}
     if price:
         keys.add("cost_per_good")
