@@ -102,3 +102,19 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(x["kernels"][1]["hbm_bytes"], 20)
         with self.assertRaises(ValueError):
             replay(buffers=3)
+
+    def test_formats(self):
+        spec = dict(
+            name="K",
+            shape=[17, 2],
+            source="bf16",
+            wire={"weight": "int4", "group_size": 16},
+            target="fp8",
+            resident=True,
+        )
+        result = predict(M, experiment={"formats": {"tensors": [spec]}})
+        x = result.extensions["formats"]["tensors"][0]
+        self.assertEqual([x[k]["bytes"] for k in ["source", "wire", "target"]], [68, 26, 38])
+        self.assertEqual(x["wire"]["scale"], 8)
+        self.assertGreater(min(x["conversion_ms"]), 0)
+        self.assertEqual(result.peak.activation - predict(M).peak.activation, 38)

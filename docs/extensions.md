@@ -41,3 +41,7 @@ print(r.extensions["tokens"])
 ## v1.16.2 缓存局部性与融合
 
 `experiment={"locality":{"l2_bytes":96,"kernels":[{"writes":{"x":64}},{"reads":{"x":64}}]}}`。整张量全相联 LRU，写穿，超容量对象旁路。spill_bytes 按读写两次；fuse 只消去唯一相邻消费者的中间读写。buffers≥2 时按等长 tiles 对计算和搬运隐藏 (tiles−1)/tiles 的较小者，检查 buffers×tile_bytes ≤ smem_bytes。可指定 phase 和 replace_ops 替换原账本，否则作为附加工作。
+
+## v1.16.3 逐张量格式与跨精度传输
+
+`experiment={"formats":{"tensors":[{"name":"K","shape":[17,2],"source":"bf16","wire":"int4","target":"fp8"}]}}`。可为 K、V、权重分别给出本地矩阵，复用 Quantization 的分组、打包和 scale 规则；alignment 按矩阵对齐。两端各取访存和转换最大值，中间加线路时间。按每元素一次缩放、可选零点与解包估算。resident 只用于新增驻留，per_token 指每个 Decode 步重复。原矩阵乘法精度仍由 quant_overrides 控制。

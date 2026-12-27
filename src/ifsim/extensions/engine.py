@@ -5,7 +5,7 @@ from importlib import import_module
 from math import isfinite
 from ..config import DEVICES
 
-FEATURES = ("graph",) + ("lifetime",) + ("locality",)
+FEATURES = ("graph",) + ("lifetime",) + ("locality",) + ("formats",)
 
 
 def run(result, model, options, experiment):
