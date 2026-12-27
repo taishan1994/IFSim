@@ -135,7 +135,7 @@ def kv_row_width(m, p):
 def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch_extra,
            block, prefix, rounds, gdn_count=0, state=0, logits=1, gather=False, last=True, chunk=64, background_length=0,
            lanes=None, reserved_pages=None, paused=0,
-           attention_config=None, attention_workspace=0, moe_workspace=0, decoding=False, handoff=False, custom_tag=None):
+           attention_config=None, attention_workspace=0, moe_workspace=0, decoding=False, handoff=False, custom_tag=None, dense_split=None):
     # The last sampled token is never fed back through the model.
     rows = seq+max(output-1, 0)
     row = kv_row_width(m, p)
@@ -186,7 +186,7 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
                 attention_workspace = max(attention_workspace, 4*bg*m.index_top)
         scratch_extra += attention_workspace
     # Peak scratch estimate for unfused projections and routing.
-    degree = p.prefill_ranks if handoff or split_dense(m, p) else 1
+    degree = p.prefill_ranks if handoff or (split_dense(m, p) if dense_split is None else dense_split) else 1
     if lanes is not None:
         t = sum(ceil(x.query/degree) for x in lanes)
     else:
@@ -312,7 +312,14 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                            dsa_fusion, dsa_sinks, dsa_sort, dsa_transaction_bytes,
                            dsa_gather_latency_ns, dsa_gather_parallelism, dsa_fusion_mode, dsa_barrier_ns)
     tiled = attn.backend != "ideal"
-    if attn.dsa_enabled and not (model.index_top and tiled):
+    custom = None
+    if _layers is not None:
+        from .extensions.architecture import compile_layers
+        custom = compile_layers(model, plan, _layers)
+    shapes = [z for z, _ in custom] if custom else [model]
+    has_gdn = any(tag == "linear_attention" for _, tag in custom) if custom else model.gdn_layers
+    shard_dense = not has_gdn and all(split_dense(z, plan) for z in shapes)
+    if attn.dsa_enabled and not (any(z.index_top for z in shapes) and tiled):
         raise ValueError("DSA options require a tiled DSA model")
     if dsa_sinks != 4 and dsa_layout != "sink_recent":
         raise ValueError("dsa_sinks requires sink_recent")
@@ -337,7 +344,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     if requests is None and (ep_policy != "least_loaded" or moe and (moe.hot_schedule or moe.hot_stride)):
         raise ValueError("EP request scheduling and dynamic hotspots require requests")
     cp = plan.context_parallel
-    validate_context(model, plan, attn)
+    if custom and cp and all(tag == "linear_attention" for _, tag in custom):
+        raise Incompatible("context parallelism requires attention layers")
+    for z in shapes:
+        validate_context(z, plan, attn)
     auto = cp_algorithm == "auto"
     if auto and requests is None:
         raise Incompatible("automatic CP layouts require requests")
@@ -348,9 +358,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             dimensions(cp_chunk=cap)
         cp_chunk_sizes = sorted({min(n, prefill_chunk_size or n) for n in cp_chunk_sizes})
     handoff = cp_algorithm == "handoff"
-    if handoff and not model.gdn_layers:
+    if handoff and not has_gdn:
         raise Incompatible("handoff requires GDN layers")
-    position_shards = cp and bool(model.latent or model.window)
+    position_shards = cp and any(z.latent or z.window for z in shapes)
     if position_shards and (cp_algorithm != "ring" or ring_overlap):
         raise Incompatible("position-sharded attention uses the default layout without ring overlap")
     if cp_algorithm not in ALGORITHMS or not 0 <= ring_overlap <= 1:
@@ -382,7 +392,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                     kv_copies=plan.tp*plan.prefill_ranks//plan.kv_ranks,
                                     cp=plan.cp, pcp=plan.pcp, dcp=plan.dcp,
                                     prefill_ranks=plan.prefill_ranks, kv_ranks=plan.kv_ranks,
-                                    shard_dense=handoff or split_dense(model, plan), page_span=block*plan.kv_ranks,
+                                    shard_dense=handoff or shard_dense, page_span=block*plan.kv_ranks,
                                     prefill="kv_shard" if position_shards else cp_algorithm if plan.prefill_ranks > 1 else "local", ring_overlap=ring_overlap,
                                     decode="all_gather_merge" if plan.kv_ranks > 1 else "local")
     if tiled:
@@ -459,12 +469,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     w, kv = WIDTH[dtype], kv_width(m, kv_dtype, kv_group_size)
     cost_for = lru_cache(maxsize=None)(quantized_linear)
     compute_hw = lru_cache(maxsize=None)(device.hardware)
-    custom = None
-    if _layers is not None:
-        from .extensions.architecture import compile_layers
-        if requests is not None or cp or tiled or moe or decode_batch or pooled or kv_source:
-            raise Incompatible("explicit layers need static private stage memory and ideal attention")
-        custom = compile_layers(m, p, _layers)
+    if custom:
+        if requests is not None or moe or decode_batch or pooled or kv_source:
+            raise Incompatible("explicit layers need static execution without grouped experts or private pools")
+        if prefix and any(z.window for z in shapes):
+            raise Incompatible("shared prefix with windowed layers")
         for z, tag in custom:
             validate(z, p if z.experts else replace(p, ep=1))
     else:
@@ -520,7 +529,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     def phase(seq, decode, segment=None, lanes=None, sources=None, step=0, ep_stages=None,
               source=0, program=None, algorithm="ring" if auto else cp_algorithm):
         handoff = algorithm == "handoff"
-        degree = p.prefill_ranks if handoff or split_dense(m, p) else 1
+        m = model
+        degree = p.prefill_ranks if handoff or shard_dense else 1
         times = Counter()
         work = Counter()
         history = segment.history if segment else 0
@@ -643,11 +653,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 b, n, decoding, offset = p.batch, seq, decode, history
             if cp and (not decoding or p.kv_ranks > 1):
                 inputs = (m, p, b, 1 if decoding else n, n-1 if decoding else offset, decoding)
-                if position_shards:
+                if m.latent or m.window:
                     table = cost_shards(*inputs, attn, block, WIDTH[kv_dtype], kv_group_size, base, profile, factors)
                     operations = table.get(op.name, ())
                 else:
-                    operations = cost_context(*inputs, kv, kv_group_size, attn, block, base, profile, factors, algorithm)
+                    operations = cost_context(*inputs, kv_width(m, kv_dtype, kv_group_size), kv_group_size, attn, block, base, profile, factors, algorithm)
                 for name, kernel, stats, estimate in operations:
                     exposed = 1.
                     if name == "cp_ring_kv":
@@ -962,7 +972,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     op.work.state_bytes for op in ops if op.span and (op.span[2] or op.span[3]))
                 run(key, ordered(ops) if program else ops, count)
                 continue
-            shape = custom[int(key[1])][0] if custom else m
+            shape = custom[int(key[1])][0] if custom else model
+            m = shape
             ops = list(layer(shape, p, key[0], local_seq, decode, w, WIDTH[kv_dtype], routing, chunk=chunk,
                              detailed=detailed, fused=fused_swiglu, history=history,
                              background=background, past=past))
@@ -981,6 +992,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             run(key, ops, count)
             if custom and not decode:
                 entry["prefill"] = dict(Counter(entry["prefill"]) + (times-before))
+        m = model
         policy_sm = phase_sm if sm and sm.preempt_layer is None else quiet
         if program:
             program.key = "pipeline"
@@ -1086,16 +1098,25 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                              decode_history+active_steps, attention_config=attn, handoff=handoff,
                              attention_workspace=pre_work["attention_workspace_bytes"], moe_workspace=moe_workspace))
         if custom:
-            cache = activation = 0
+            cache = activation = table = 0
             for j in range(start-depth, start):
                 z, tag = custom[j]
                 mem = memory(z, p, prompt, output, 0, kv_width(z, kv_dtype, kv_group_size),
                              reserve, 1, int(bool(z.experts)), summary["scratch"], block, prefix,
                              rounds, int(tag == "linear_attention"), audit[j]["state_bytes"],
-                             logits, gather_logits, last, chunk, attention_config=attn, custom_tag=tag)
+                             logits, gather_logits, last, chunk, attention_config=attn, custom_tag=tag,
+                             handoff=handoff, dense_split=shard_dense,
+                             attention_workspace=pre_work["attention_workspace_bytes"])
+                if attn.paged and tag != "linear_attention":
+                    entries = p.batch*ceil(min(prompt+output-1, z.window or z.context)/(block*p.kv_ranks))
+                    size = entries*attn.page_bytes
+                    mem = replace(mem, cache=mem.cache-min(size, table))
+                    table = max(table, size)
                 cache += mem.cache
                 activation = max(activation, mem.activation)
-                audit[j].update(stage=i, cache_bytes=mem.cache, storage=dict(storage[keys[j]]))
+                audit[j].update(stage=i, cache_bytes=mem.cache, storage=dict(storage[keys[j]]),
+                                kv_ranks=1 if tag == "linear_attention" else p.kv_ranks,
+                                dense_ranks=p.prefill_ranks if handoff or shard_dense else 1)
             stages[-1] = replace(stages[-1], cache=cache, activation=activation)
     def checkpoint_at(index, size):
         if not size or sm.preempt_layer is None:

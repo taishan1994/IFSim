@@ -739,3 +739,59 @@ class ExtensionTests(unittest.TestCase):
         self.assertIsNone(run(paths, 1).tpot_ms)
         with self.assertRaises(ValueError):
             run([{"accepted": []}, {"acceptance": 1}])
+
+    def test_layers_context(self):
+        exp = {"architecture": {"layers": [{"attention": "gqa", "ffn": "dense"}] * 2}}
+        opts = {
+            "prompt": 128,
+            "output": 5,
+            "prefill_chunk_size": 64,
+            "exact_decode": True,
+        }
+        for p in [Plan(cp=2), Plan(pp=2, tp=4, dcp=2, pcp=2)]:
+            a = predict(M, p, **opts)
+            b = predict(M, p, experiment=exp, **opts)
+            self.assertAlmostEqual(a.ttft_ms, b.ttft_ms)
+            self.assertAlmostEqual(a.tpot_ms, b.tpot_ms)
+            self.assertEqual(a.stages, b.stages)
+            self.assertEqual(
+                b.extensions["architecture"]["layers"][0]["kv_ranks"], p.kv_ranks
+            )
+        layers = [
+            {
+                "attention": "gdn",
+                "ffn": "dense",
+                "geometry": {
+                    "key_heads": 2,
+                    "value_heads": 2,
+                    "key_dim": 16,
+                    "value_dim": 16,
+                    "conv_kernel": 4,
+                },
+            },
+            {"attention": "gqa", "ffn": "dense"},
+        ]
+        x = predict(
+            M,
+            Plan(cp=2),
+            experiment={"architecture": {"layers": layers}},
+            cp_algorithm="handoff",
+            **opts,
+        )
+        self.assertGreater(x.prefill_ms["gdn_handoff"], 0)
+        self.assertTrue(search(M, 2, batches=[1], cp_sizes=[2], experiment=exp, **opts))
+
+    def test_dsa_layer_pagetable(self):
+        m = replace(Model.from_hf("examples/deepseek-v32"), layers=4)
+        p = Plan(cp=2, pp=2)
+        opts = {
+            "prompt": 32,
+            "output": 4,
+            "attention_backend": "split_kv",
+            "kv_splits": 2,
+        }
+        a = predict(m, p, experiment={"architecture": {}}, **opts)
+        layers = a.extensions["architecture"]["layers"]
+        b = predict(m, p, experiment={"architecture": {"layers": layers}}, **opts)
+        self.assertEqual(a.stages, b.stages)
+        self.assertAlmostEqual(a.tpot_ms, b.tpot_ms)

@@ -151,3 +151,7 @@ ifsim predict examples/qwen3-8b --device b200 --batch 3 --pp 2 --prompt 6 --outp
 `experiment={"pipeline":{"batches":[1,2]},"speculation":{"k":2,"seed":7,"paths":[{"accepted":[1,2,1]},{"acceptance":[0.7,0.4]}]}}` 适用于 batch=3、output=8。每个微批给定逐轮接受数或逐深度条件概率，后者用 seed 与微批序号生成独立可复现的样本。每轮剩余 R 个输出时，深度取 min(k,R−1)，接受 a 个则提交 a+1 个。按本微批已提交长度重算草稿 Decode 和目标 Verify。拒绝节点回滚占用末段。各微批独立返回首段，按就绪时刻竞争同一组 PP 阶段。支持 MTP heads 和树宽上界，省略 paths 时沿用同步期望模型。
 
 speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微批实际模拟时刻。整批输出吞吐为请求数 × 输出长度 / 最晚完成秒数。整批 TTFT 取最慢首 token，token_slo 按微批大小加权。概率路径是单种子样本，同一微批内请求共享路径。草稿和验证共享各阶段，草稿模型需兼容相同并行度，临时 KV 按全批最大树宽总行数保守预留。
+
+## v1.20.9 逐层架构与 CP、PCP、DCP
+
+`predict(m, Plan(cp=2,pp=2), experiment={"architecture":{"layers":layers}}, attention_backend="split_kv",kv_splits=2)`。按各层几何校验 KV 复制和 DCP 整除。GQA 用 Ring 或指定布局，MLA、DSA 和窗口层按位置分片，GDN 可用 handoff 逐段传状态。若有专家、潜变量、窗口或常规递归层，整段沿用原生保守策略复制稠密投影，否则按 CP×PCP 划分。KV 每卡块数为 ceil(有效上下文/(block×CP×DCP))，逐层累加，页表每阶段只计最大一份。layers 中 dense_ranks 和 kv_ranks 区分两种并行度。
