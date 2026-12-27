@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-27 · v2.5.1（开发中）
+
+- **跨池链路与计算联合仲裁**。`theory` 同时配置 collective 和 `mesh={'per_node':4,'nic_gbs':100,'flows':[{'id':'kv','kind':'pd','src':0,'dst':5,'bytes':4096}]}`，将通信轮次和附加流放在同一时间线上，不再加上 collective.ms。
+- 更新 docs/theory-v2.md 和专项用例，专项与全量 unittest 回归通过。
+
 ## 2026-12-27 · v2.5.0（开发中）
 
 - **集合通信逐轮展开**。`theory={'collective':{'size':1048576,'ranks':8,'per_node':4,'choose':True}}` 默认 TP 组，size 为一份完整张量字节数，连续可分。

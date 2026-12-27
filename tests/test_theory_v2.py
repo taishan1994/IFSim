@@ -292,3 +292,22 @@ class Theory(unittest.TestCase):
                 M, theory={"collective": dict(kind=kind, ranks=4, size=512)}
             ).extensions["theory"]["collective"]
             self.assertEqual(x["wire_bytes"], 1536)
+
+    def test_v2_5_1(self):
+        def run(path, **kw):
+            flows = [
+                dict(id=str(i), src=i, dst=i + 2, bytes=1000000, path=x)
+                for i, x in enumerate(path)
+            ]
+            return s.predict(
+                M, theory=dict(mesh=dict(flows=flows, links=dict(a=1, b=1), **kw))
+            ).extensions["theory"]["mesh"]
+
+        self.assertEqual(run([["a"], ["a"]])["ms"], 2)
+        self.assertEqual(run([["a"], ["b"]])["ms"], 1)
+        self.assertEqual(run([["a", "b"]], store_forward=True)["ms"], 2)
+        self.assertEqual(run([["a", "b"]])["ms"], 1)
+        x = s.predict(
+            M, theory=dict(collective=dict(size=1024, ranks=4), mesh={})
+        ).extensions["theory"]
+        self.assertAlmostEqual(x["mesh"]["ms"], x["collective"]["ms"])

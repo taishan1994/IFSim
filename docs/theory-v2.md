@@ -49,3 +49,7 @@
 ## v2.5.0 集合通信逐轮展开
 
 `theory={'collective':{'size':1048576,'ranks':8,'per_node':4,'choose':True}}` 默认 TP 组，size 为一份完整张量字节数，连续可分。Ring AllReduce 每卡发 2(P−1)S/P，ReduceScatter 或 AllGather 减半。All-to-All 逐轮轮换目的卡。Tree 使用全量二项树归约再广播，hierarchical 先节点内部再节点间。每轮取最慢边的启动加传输时间，choose 按无争用时间选最小者，物理竞争另算。
+
+## v2.5.1 跨池链路与计算联合仲裁
+
+`theory` 同时配置 collective 和 `mesh={'per_node':4,'nic_gbs':100,'flows':[{'id':'kv','kind':'pd','src':0,'dst':5,'bytes':4096}]}`，将通信轮次和附加流放在同一时间线上，不再加上 collective.ms。默认区分发、收端和节点上下行。可用 links 映射 GB/s，path 指定有序链路名，compute 传共享资源事件。默认直通同时占用路径，store_forward=True 逐跳完整转发。EP、CP、PP、Draft、卸载等流由调用方指定端点、字节数、依赖和启动时间。

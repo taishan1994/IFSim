@@ -12,6 +12,7 @@ STUDIES = {
     "events": "execution_engine.events",
     "arena": "execution_engine.arena",
     "collective": "distributed.rounds",
+    "mesh": "distributed.mesh",
     "capabilities": "planner.studies",
 }
 
