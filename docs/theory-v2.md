@@ -5,3 +5,7 @@
 ## v2.0.1 逐层参数与缓存统计
 
 `analyze` 按编译后的每层几何在单逻辑副本上统计权重，分开列出本地各级驻留、存储和 KV。SwiGLU 每层增量为 3 × hidden × Δintermediate。GDN 状态不随位置线性增长。混合层不再套用单一投影拐点。用 `experiment={'architecture':{'layers':specs}}` 覆盖并查看 `layers`。
+
+## v2.0.2 审计覆盖与指标分母
+
+`token_slo={}` 返回 TTFT 的请求数、平均 TPOT 的多 token 请求数及 ITL 间隔数。开放流量按到达窗口统计请求达标率，按完成窗口统计 good_request_qps，时间为各种子窗口之和，不含预热和排空。无样本标记 skipped。`validation.audit` 保持异常语义，`validation.review` 返回 failed 或 unsupported。检查 `checks.segments` 后再解释 peak_fraction。

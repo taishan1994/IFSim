@@ -41,3 +41,24 @@ class Theory(unittest.TestCase):
             a["parameters"]["total"], sum(a["resident_parameters_by_stage"])
         )
         self.assertEqual(a["kv_bytes_per_position"], 128)
+
+    def test_v2_0_2(self):
+        from ifsim.validation import review
+        from ifsim.validation.metrics import token_metrics
+
+        self.assertEqual(token_metrics([], {})["status"]["mean_ttft_ms"], "skipped")
+        r = s.predict(M, requests=[s.Request("q", 3, 1)], token_slo={})
+        self.assertEqual(review(r)["checks"]["segments"], "skipped")
+        self.assertEqual(
+            r.metrics["tokens"]["denominators"], dict(ttft=1, tpot=0, itl=0)
+        )
+        r.requests[0]["token_ms"] = []
+        self.assertEqual(review(r)["checks"]["trace"], "failed")
+        t = s.TrafficConfig(
+            seeds=(1, 2), arrivals="regular", duration_ms=40, warmup_ms=20, qps=100
+        )
+        r = s.predict(M, traffic=t, prompt=8, output=2, token_slo={})
+        self.assertEqual(r.metrics["tokens"]["window"]["elapsed_ms"], 80)
+        self.assertEqual(
+            r.metrics["tokens"]["window"]["good_request_qps"], r.metrics["good_qps"]
+        )

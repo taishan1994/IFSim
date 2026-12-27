@@ -265,6 +265,14 @@ def extended_predict(fn):
                 for seed in result.traffic.seeds
             }
             report["met"] = all(x["met"] for x in report["by_seed"].values())
+        if getattr(result,"traffic",None):
+            cfg=result.traffic
+            window=cfg.duration_ms*len(cfg.seeds)
+            finished=[r for r in result.requests if r.get("status")=="completed"
+                      and cfg.warmup_ms<=r["end_ms"]<cfg.horizon]
+            report["window"]=dict(cohort="arrival",arrivals=len(rows),completed=len(finished),
+                elapsed_ms=window,good_request_qps=1000*sum(bool(r.get("met")) for r in finished)/window,
+                success_fraction=sum(bool(r.get("met")) for r in rows)/len(rows) if rows else None)
         result.metrics["tokens"] = report
         return result
 

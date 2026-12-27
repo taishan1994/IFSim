@@ -17,7 +17,9 @@ def token_metrics(rows, slo):
     for row in rows:
         if "token_ms" not in row:
             continue
-        times = row["token_ms"]
+        times = row['token_ms']
+        if not times:
+            continue
         ttft.append(row["ttft_ms"])
         if len(times) > 1:
             g = [b - a for a, b in itertools.pairwise(times)]
@@ -41,6 +43,9 @@ def token_metrics(rows, slo):
         token_weighted_ms=avg(gaps),
         first_gap_ms=distribution(first),
         requests=len(ttft),
+        tpot_requests=len(means),
+        denominators=dict(ttft=len(ttft), tpot=len(means), itl=len(gaps)),
+        status={k:("skipped" if v is None else "failed" if k in slo and v>slo[k]+1e-9 else "checked") for k,v in values.items()},
         intervals=len(gaps),
         met=all(values[k] is None or values[k] <= v + 1e-9 for k, v in slo.items()),
     )

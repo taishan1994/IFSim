@@ -12,10 +12,14 @@ def audit(result):
             raise ValueError("invalid allocation")
         if not all(isfinite(v) and v>=0 for v in (result.ttft_ms,result.tpot_ms or 0,result.output_tps)):
             raise ValueError("invalid timing")
-        return dict(stages=len(result.stages),peak_bytes=result.peak.total,fits=result.fits)
+        return dict(checks=dict(allocation="checked", timing="checked", segments="skipped"),stages=len(result.stages),peak_bytes=result.peak.total,fits=result.fits)
     pipeline = result.metrics.get("pipeline",{})
     count = 0
+    checked = 0
     for request in result.requests:
+        if "token_ms" not in request and request.get("status") not in (None,"completed"):
+            continue
+        checked += 1
         times = request["token_ms"]
         if (
             len(times) != request["output"]
@@ -25,7 +29,7 @@ def audit(result):
         ):
             raise ValueError("token conservation or ordering")
     if "copies" not in pipeline:
-        return dict(requests=len(result.requests),segments=0,peak_fraction=0)
+        return dict(checks=dict(tokens="checked" if checked else "skipped",segments="skipped"),checked_requests=checked,requests=len(result.requests),segments=0,peak_fraction=0)
     events = pipeline["imports"] + pipeline["copies"]
     for row in result.timeline:
         stages = row["pipeline"]["events"]
@@ -73,7 +77,17 @@ def audit(result):
         if any(v < -1e-9 or v > 1 + 1e-9 for v in live.values()):
             raise ValueError("resource conservation")
         peak = max(peak, max(live.values(), default=0))
-    return {"segments": count, "peak_fraction": peak, "requests": len(result.requests)}
+    return {"checks":dict(tokens="checked" if checked else "skipped",segments="checked" if count else "skipped"), "segments": count, "peak_fraction": peak, "requests": len(result.requests)}
+
+
+def review(result):
+    """Non-throwing alternative to the legacy strict audit."""
+    try:
+        return audit(result)
+    except (KeyError, AttributeError) as exc:
+        return {"checks":{"trace":"unsupported"}, "reason":str(exc)}
+    except (TypeError, ValueError, IndexError) as exc:
+        return {"checks":{"trace":"failed"}, "reason":str(exc)}
 
 
 def sensitivity(predict, model, plan, options, axis, values):
