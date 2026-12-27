@@ -47,6 +47,10 @@ def validate(experiment):
         if claimed.intersection(owners):
             raise ValueError("phase operator replaced twice")
         claimed.update(owners)
+    if set(experiment) == {"pipeline", "speculation"}:
+        if set(experiment["pipeline"]) != {"batches"}:
+            raise ValueError("combined verification uses model-derived stage durations")
+        return
     if "pipeline" in experiment and len(experiment) > 1:
         raise ValueError("pipeline uses its own stage clock")
     if "speculation" in experiment and len(experiment) > 1:
@@ -59,6 +63,10 @@ def run(result, model, options, experiment):
     if not isinstance(experiment, dict) or set(experiment) - set(FEATURES):
         raise ValueError("unknown experiment")
     validate(experiment)
+    if set(experiment) == {"pipeline", "speculation"}:
+        from .speculation import combined
+
+        return combined(result, model, options, **experiment)
     for name in FEATURES:
         if name in experiment:
             cfg = experiment[name]

@@ -19,7 +19,7 @@ print(r.extensions["tokens"])
 | 静态、连续批处理、PD、开放流量 | `token_slo` | 静态看 extensions，动态看 metrics，逐种子模式另看 by_seed |
 | 静态与开放流量搜索 | `frontier` | 同一部署在各情景下的结果和支配关系 |
 
-静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 各有独立时钟，需各自单独运行。开放流量和 PD 支持分阶段依赖图，见 v1.20.2。
+静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 可按 v1.20.4 的同步验证策略组合。开放流量和 PD 支持分阶段依赖图，见 v1.20.2。
 
 在已安装当前版本的环境里，从仓库根目录运行以下命令。
 
@@ -119,3 +119,7 @@ print(r.timeline[0]["pipeline"])
 ## v1.20.3 连续流水逐微批提交与 EP 屏障
 
 `experiment={"pipeline":{"microbatch_size":1}}` 配合 requests 使用。每个微批从各 EP 源最多取指定条数，保留整轮 KV 页，重新分配专家并按阶段取各 rank 最大耗时。设阶段服务时间为 t，完成时刻 F(i,s)=max(F(i−1,s),F(i,s−1))+t(i,s)。请求实际发出时间为整轮结束减去末微批和该微批的完工差，TTFT、ITL 与违约记录均使用该时间。timeline 内 pipeline.release_ms 是相对流水起点的偏移，expert_groups 给出分组路由。下一轮调度仍在流水排空后执行。支持整轮 CUDA Graph 提交，关闭串行 kernel_trace、copy_streams 与 dma_engines。
+
+## v1.20.4 PP 与投机解码共用验证时钟
+
+以 batch=3、pp=2 为例，传入 `experiment={"pipeline":{"batches":[1,2]},"speculation":{"k":2,"acceptance":0.7}}`。先计整批 Draft 初始化，再流水执行目标 Prefill。每个可达深度 h 用 1+Σwidth 个查询重新生成 Verify 各阶段内核，按微批流水排队。每轮时间为整批提议耗时 + Verify 末微批完工时间 + 拒绝节点数 × rollback_us/1000。所有微批共享接受路径，验证结束后同步提交，首 token 则按各自 Prefill 完工时间可见。verify_flows 记录各深度的局部事件，pipeline.token_ms 是期望释放时刻，概率输入下的分位数仅描述期望时间线。需要确定性路径时指定 accepted。

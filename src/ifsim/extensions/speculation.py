@@ -10,7 +10,18 @@ from .engine import charge, device
 
 
 def apply(
-    r, m, o, k, acceptance, draft=None, tree=None, heads=0, rollback_us=0, accepted=None
+    r,
+    m,
+    o,
+    k,
+    acceptance,
+    draft=None,
+    tree=None,
+    heads=0,
+    rollback_us=0,
+    accepted=None,
+    *,
+    _verify_batches=None,
 ):
     from ..planner import predict
 
@@ -75,6 +86,8 @@ def apply(
             2 * params * p.batch / (gpu.bf16 * 1e9), 2 * params / (gpu.bandwidth * 1e6)
         )
 
+    verify_flows = {}
+
     @lru_cache(None)
     def cost(depth):
         nodes = sum(widths[:depth])
@@ -89,8 +102,13 @@ def apply(
             cached_tokens=history,
             output=1,
             logits_to_keep=queries,
+            experiment={"pipeline": {"batches": _verify_batches}}
+            if _verify_batches
+            else None,
             **pricing,
         )
+        if _verify_batches:
+            verify_flows[depth] = verify.extensions["pipeline"]
         if not verify.fits:
             raise Incompatible("verify workspace")
         draft_time = draft_ms * (
@@ -160,6 +178,7 @@ def apply(
     kv_per_row = max(s.cache for s in r.stages) / (start + n)
     extra += peak * kv_per_row + max(0, workspace - max(s.activation for s in r.stages))
     report = {
+        "verify_flows": verify_flows,
         "rounds": rounds,
         "committed": committed,
         "discarded": discard,
@@ -183,3 +202,31 @@ def apply(
     return replace(
         out, decode_intervals=tuple(b - a for a, b in zip([0.0, *releases], releases))
     )
+
+
+def combined(r, m, o, pipeline, speculation):
+    """Synchronous full-batch draft, pipelined target, barrier before rollback."""
+    from .pipeline import apply as flow
+
+    first = flow(r, m, dict(o, output=1), **pipeline).extensions["pipeline"]
+    batches = pipeline["batches"]
+    result = apply(r, m, o, **speculation, _verify_batches=batches)
+    spec = result.extensions["speculation"]
+    initial = result.ttft_ms - r.ttft_ms
+    times = [[initial + row[0]] for row in first["token_ms"]]
+    for row in times:
+        row.extend(
+            initial + first["ms"] + x for x in spec.get("expected_release_ms", [])
+        )
+    report = dict(
+        first,
+        token_ms=times,
+        ms=times[-1][-1],
+        prefill_ms=first["ms"],
+        draft_prefill_ms=initial,
+        events=[
+            dict(x, start_ms=x["start_ms"] + initial, end_ms=x["end_ms"] + initial)
+            for x in first["events"]
+        ],
+    )
+    return charge(result, o, "pipeline", report, first["ms"] - r.ttft_ms)

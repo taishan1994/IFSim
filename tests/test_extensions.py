@@ -532,3 +532,24 @@ class ExtensionTests(unittest.TestCase):
         self.assertAlmostEqual(max(x["token_ms"][0] for x in r.requests), a["end_ms"])
         self.assertEqual(r.metrics["ep"]["assignments"], 5 * 9 * 2)
         self.assertTrue(all(x["token_ms"][1] > x["token_ms"][0] for x in r.requests))
+
+    def test_spec_pipeline(self):
+        p = Plan(batch=3, pp=2)
+
+        def run(batches, a, n=8):
+            exp = {"speculation": {"k": 2, "acceptance": a, "rollback_us": 3}}
+            if batches:
+                exp["pipeline"] = {"batches": batches}
+            return predict(M, p, prompt=8, output=n, experiment=exp, token_slo={})
+
+        for a in (0, 0.6, 1):
+            self.assertAlmostEqual(run(None, a).tpot_ms, run([3], a).tpot_ms)
+            x = run([1, 2], a)
+            flow = x.extensions["pipeline"]
+            self.assertEqual(x.extensions["tokens"]["intervals"], 21)
+            self.assertAlmostEqual(flow["ms"], x.ttft_ms + 7 * x.tpot_ms)
+            self.assertEqual(
+                len(x.extensions["speculation"]["verify_flows"][2]["events"]), 4
+            )
+            self.assertLess(flow["token_ms"][0][0], flow["token_ms"][1][0])
+        self.assertIsNone(run([1, 2], 1, 1).tpot_ms)
