@@ -174,6 +174,7 @@ class Compute:
         self.plan = plan
         self.depth = model.layers
         self.stalls = defaultdict(float)
+        self.port_stalls = defaultdict(float)
         self.device = device
         self.cuda = options.get("cuda")
         if isinstance(self.cuda, dict):
@@ -181,6 +182,10 @@ class Compute:
         self.graphs = defaultdict(set)
         from ifsim.planner.integration import current
         policy=current()
+        self.network=policy.network if policy else None
+        self.network_rate=1-self.network.nic_reserved if self.network else 1
+        self.topology=topology
+        self.hbm_gbs=device.bandwidth*(1-policy.events.hbm_reserved if policy and policy.events else 1)
         arena=policy.arena if policy else None
         capacity=device.gib*2**30
         if arena and arena.capacity_bytes:
@@ -201,7 +206,7 @@ class Compute:
                 bill = self.evaluate([(group, pages, paused)], 1, self.algorithm)
                 if bill is None:
                     return None
-                return {k: bill[k] for k in ("ms", "peak_bytes", "tokens", "ops_ms", "graph") if k in bill}
+                return {k: bill[k] for k in ("ms", "peak_bytes", "tokens", "ops_ms", "graph","integrated","integrated_memory","integrated_trace") if k in bill}
             self.cached = cached
 
     def price(self, worker, parts):
@@ -324,6 +329,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if p_opts["reserve"] >= src.gib:
             raise Incompatible("HBM prefix pool exceeds device memory")
     share = cache.topology.dma_share if joint_cache and cfg.dma_share is None else cfg.dma_share
+    from ifsim.planner.integration import current
+    net=current().network if current() else None
+    if net and share is None:
+        share=net.dma_share
     p = Compute(model, replace(p_plan, dp=1), p_opts, src, cfg.prefill_topology,
                 cfg.layerwise or share is not None)
     d = p if unified else Compute(model, replace(plan, dp=1), p_opts if pooled else options, device, topology, share is not None)
@@ -338,10 +347,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     def transfer(start, end, final, pr, dr, layer):
         return reshard_kv(model, p.plan, d.plan, end, custom=custom, row_start=start, include_state=final, layer=layer,
                           kv_dtype=options.get("kv_dtype", "bf16"), kv_group_size=options.get("kv_group_size"),
-                          device=src, block=block, startup_us=cfg.startup_us, routes=[(pr, dr, 1)])
+                          device=src, block=block, startup_us=cfg.startup_us+(net.startup_us if net else 0), routes=[(pr, dr, 1)])
 
     # A flow is one request chunk, split across its physical endpoints.
-    capacities = {"fabric": cfg.bandwidth_gbs*1e6}
+    capacities = {"fabric": cfg.bandwidth_gbs*1e6*p.network_rate}
     active = []
     timeline, reports = [], []
     store = fabric = None
@@ -405,8 +414,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                      queries=[x.query for x in lanes], ep_tokens=[sum(x.query for x in a) for a, _, _ in parts],
                      tokens=bill["tokens"], reserved_pages=sum(x[1] for x in parts),
                      ops_ms=bill["ops_ms"], kernels=bill.get("kernels"), cuda=bill.get("cuda"))
-        if "graph" in bill:
-            event["graph"] = bill["graph"]
+        for field in ("graph","integrated","integrated_memory","integrated_trace"):
+            if field in bill:
+                event[field]=bill[field]
         if cfg.trace:
             timeline.append(event)
         key = ("read" if prefill else "write", worker)
@@ -501,6 +511,16 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             info = transfer(0, j.req.prompt, True, pr, dr, None)
             ahead = sum(f[1] for f in active if f[0].p == i or f[0].d == k)
             rate = min(cfg.bandwidth_gbs, cfg.send_gbs or inf, cfg.receive_gbs or inf)
+            rate*=p.network_rate
+            if net and info["bytes"]:
+                from ifsim.distributed.pd_ports import add_ports
+                bounds={}
+                demand={}
+                for route in info["flows"]:
+                    portion=route["bytes"]/info["bytes"]
+                    add_ports(demand,bounds,p,"read",i,route["src"],portion)
+                    add_ports(demand,bounds,d,"write",k,route["dst"]-info["target_offset"],portion)
+                rate=min([rate]+[bounds[key]/fraction/1e6 for key,fraction in demand.items()])
             move = (info["bytes"]+ahead)/(rate*1e6)+info["startup_ms"]
             if pooled and i == k:
                 move = 0
@@ -576,7 +596,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         demand = {"fabric": 1.}
         for key, rate in ((("tx", j.p), cfg.send_gbs), (("rx", j.d), cfg.receive_gbs)):
             if rate:
-                capacities[key] = rate*1e6
+                capacities[key] = rate*1e6*p.network_rate
                 demand[key] = 1.
         for route in info["flows"]:
             if fabric:
@@ -587,8 +607,13 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                              (("write", j.d, route["dst"]-info["target_offset"]), device)):
                 if pooled:
                     key = ('read', *key[1:])
-                capacities[key] = dev.bandwidth*1e6
-                demand[key] = demand.get(key, 0.)+route["bytes"]/info["bytes"]
+                unit=p if key[0]=="read" else d
+                portion=route["bytes"]/info["bytes"]
+                if net:
+                    from ifsim.distributed.pd_ports import add_ports
+                    add_ports(demand,capacities,unit,*key,portion)
+                capacities[key] = unit.hbm_gbs*1e6
+                demand[key] = demand.get(key, 0.)+portion
         active.append([j, info["bytes"], demand, end_token, layer])
 
     while service is not None or len(reports) < len(trace) or (fabric and fabric.tasks):
@@ -791,6 +816,15 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                    hbm_stall_ms=sum(p.stalls.values())+sum(d.stalls.values()),
                    decode_device=asdict(device))
 
+    if current():
+        metrics["integrated"]=current().describe()
+        units=[p] if unified else [p,d]
+        metrics["port_stall_ms"]=sum(sum(u.port_stalls.values()) for u in units)
+        metrics["hbm_stall_ms"]=max(0,sum(sum(u.stalls.values()) for u in units)-metrics["port_stall_ms"])
+        metrics["fabric_gbs"]=capacities["fabric"]/1e6
+        metrics["dma_share"]=share
+        metrics["pd_ports_gbs"]={str(key):v/1e6 for key,v in capacities.items()
+                                  if isinstance(key,tuple) and key[0]=="pd_port"}
     if store:
         metrics["prefix_cache"] = store.report()
         metrics["unified"] = unified

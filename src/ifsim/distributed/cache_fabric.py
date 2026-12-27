@@ -62,14 +62,18 @@ class CacheFabric:
 
     def link(self, demand, name, node, fraction=1.0):
         key = name + "@" + str(node)
-        self.cap[key] = getattr(self.t, name + "_gbs") * 1e6
+        share=1.
+        network=getattr(self.p,"network",None)
+        if network and name in ("pcie","nvlink","rdma"):
+            share=1-(network.nic_reserved if name=="rdma" else network.link_reserved)
+        self.cap[key] = getattr(self.t, name + "_gbs") * 1e6 * share
         demand[key] = demand.get(key, 0.0) + fraction
 
     def memory(self, demand, ep, fraction):
         if self.unified:
             ep = ('read', *ep[1:])
         unit = self.p if ep[0] == "read" else self.d
-        self.cap[ep] = unit.device.bandwidth * 1e6
+        self.cap[ep] = getattr(unit,'hbm_gbs',unit.device.bandwidth) * 1e6
         demand[ep] = demand.get(ep, 0.0) + fraction
 
     def connect(self, demand, src, dst, fraction):

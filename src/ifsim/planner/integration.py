@@ -119,11 +119,16 @@ class Network:
     startup_us: float = 0
     link_reserved: float = 0
     nic_reserved: float = 0
+    dma_share: float | None = 0.5
     store_forward: bool = False
 
     def __post_init__(self):
         if self.algorithm not in ("auto", "ring", "tree", "hierarchical"):
             raise ValueError("unknown all-reduce algorithm")
+        if self.dma_share is not None:
+            nonnegative(dma_share=self.dma_share)
+            if not 0 < self.dma_share < 1:
+                raise ValueError("dma_share must be between zero and one")
         nonnegative(
             startup_us=self.startup_us,
             link_reserved=self.link_reserved,

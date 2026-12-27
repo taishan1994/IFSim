@@ -143,3 +143,9 @@ Qwen3.8-27B，单卡 B200，BF16，输入 8192，输出 1024，分块 8192，总
 同一轮同时提交 $H$ 个预测头时，第 $i$ 个头有 $r_i$ 行。令 $R=\sum r_i$，局部词表 $V_t=\lceil V/TP\rceil$，隐藏维 $D$。以 BF16 计，运算量 $2RDV_t$，访存 $2[HDV_t+R(D+V_t)]$ 字节，只有活跃头读取权重。逐个头的 $r_i$ 还用于硬件 Tile 填充与 Wave 计价。每个树层的节点宽度由实际参与该头的请求累加，未到达相应深度的请求不贡献行数。动态流水在 draft.passes 的 projections 中记录各 EP 端点。固定独立 Draft 与目标设备相同时继承硬件配置。
 
 `experiment={'speculation':{'k':2,'tree':[2,1],'heads':2,'acceptance':0.7}}` 结合 integrated 和 exact_decode=True 后，对已提交 $i$ 个额外输出的每个可达状态，携带 $L_{in}+i$ 的历史长度重新执行验证。验证查询为树节点总数加 1，保留所有验证行的 logits。独立 Draft 使用对应位置的间隔。验收结果查看 extensions.speculation.verify 的 history 和 verify_ms。未开逐位置模式时沿用中点历史近似。此静态概率模型取期望提交时间，非均匀树拓扑和单请求随机路径可用动态流水。预测头权重只驻留最后一个 Stage，独立 Draft 对应 Stage 的 KV 和权重相加，串行工作区取最大。
+
+## v2.8.16 跨池端口与计算通信联合仲裁
+
+PDConfig.bandwidth_gbs 表示跨池总带宽。两侧各自使用 prefill_topology 和 topology 映射物理网口。每个 KV 分块的路由由实际层、KV 头与 CP 分片决定。若分块总字节为 $D$，经过资源 $e$ 的分片共 $d_e$ 字节，则该流速率 $x$ 消耗 $x d_e/D$。所有流在全局交换网络、单实例收发、GPU 网口、节点上行或下行及对应阶段 HBM 上同时满足容量，采用最大最小公平分配。启动按最大端点度数乘 PD 与 network 的启动时间之和。nic_reserved 对跨池网络和网口生效，hbm_reserved 对两个端点各生效一次。
+
+当层级发送和 TP 归约重叠时，当前内核的端口需求按对应 Stage 的每卡平均远端字节除以独占时间估计。多个 Worker 共用出口时汇总需求。先留出算子保证份额，副本 DMA 使用剩余容量，未用完的 DMA 份额返还算子。PDConfig.dma_share 优先，其次沿用联合缓存拓扑设置，再取 network.dma_share（默认 0.5，None 关闭自动争用）。带宽份额是理论场景参数。每逢内核、分片或异步流结束重算速率。metrics.port_stall_ms 和 hbm_stall_ms 分列主导等待。trace 的 network 事件保留分段速率，乘时长求和应等于 payload_bytes。此模型按聚合分块做直通传输，不模拟交换机排队中的逐包丢失与重传。

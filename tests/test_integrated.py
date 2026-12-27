@@ -973,3 +973,57 @@ class ProposalPricing(unittest.TestCase):
             self.assertEqual(y.weights, 2 * x.weights)
             self.assertGreaterEqual(y.cache, 2 * x.cache)
         self.assertAlmostEqual(sum(b.decode_intervals), b.tpot_ms * 3)
+
+
+class PoolLinks(unittest.TestCase):
+    def test_node_budget(self):
+        def run(fraction, per_node):
+            top = s.Topology(per_node, 0.5, 2)
+            pd = dict(
+                prefill_topology=top,
+                bandwidth_gbs=10,
+                trace=True,
+                request_count=2,
+                prefill_instances=2,
+                decode_instances=2,
+            )
+            return price(
+                prompt=64,
+                pd=pd,
+                topology=top,
+                integrated=dict(network=dict(nic_reserved=fraction)),
+            )
+
+        a, b, c = run(0, 2), run(0.5, 2), run(0, 1)
+        self.assertAlmostEqual(
+            a.metrics["network_ms"], a.metrics["payload_bytes"] / 0.5e6
+        )
+        self.assertAlmostEqual(a.metrics["network_ms"], 2 * c.metrics["network_ms"])
+        self.assertAlmostEqual(b.metrics["network_ms"], 2 * a.metrics["network_ms"])
+        self.assertGreater(b.tpot_ms, a.tpot_ms)
+        self.assertAlmostEqual(a.ttft_ms, b.ttft_ms)
+        self.assertLess(b.output_tps, a.output_tps)
+
+    def test_competition(self):
+        top = s.Topology(1, 1, 1)
+        cfg = dict(
+            prefill_topology=top,
+            prefill_plan=s.Plan(tp=2),
+            bandwidth_gbs=100,
+            trace=True,
+            request_count=2,
+            layerwise=True,
+            dma_share=0.5,
+        )
+        x = price(plan=s.Plan(tp=2), prompt=256, pd=cfg, topology=top, integrated=True)
+        self.assertGreater(x.metrics["port_stall_ms"], 0)
+        samples = [v for t in x.timeline for v in t.get("hbm", []) if "port_gbs" in v]
+        self.assertTrue(samples)
+        for v in samples:
+            self.assertLessEqual(v["compute_gbs"] + v["dma_gbs"], v["port_gbs"] + 1e-8)
+        moved = sum(
+            (t["end_ms"] - t["start_ms"]) * sum(t["rates_gbs"]) * 1e6
+            for t in x.timeline
+            if t["kind"] == "network"
+        )
+        self.assertAlmostEqual(moved, x.metrics["payload_bytes"])
