@@ -2,6 +2,44 @@
 
 使用 `import ifsim as s`。本页所有时间都是给定工作负载、硬件峰值和调度策略下的理论值。新开关 `integrated=True` 使用自动策略。未开启时保持历史路径，原有 `theory` 参数仍可单独生成对照报告。
 
+## 快速使用
+
+```python
+import ifsim as s
+
+m = s.Model.from_hf("examples/qwen3.8-27b")
+cfg = dict(device=s.DEVICES["b200"], prompt=8192, output=1024,
+           kv_dtype="bf16", prefill_chunk_size=8192, max_num_batched_tokens=16384)
+
+# 单请求。逐一计算 1023 个 Decode 间隔
+a = s.analyze(m, **cfg, exact_decode=True, integrated=True,
+              theory={"verification":{"strict":True}})
+print(a["pricing"]["phases"]["prefill"])
+print(a["pricing"]["phases"]["decode"])
+
+# 闭环。对每一档并发 C 提交 10C 个请求，检查各请求的时延
+log = []
+winners = s.search(m, 1, **cfg, batches=[1,2], integrated=True,
+                   max_ttft_ms=2000, max_tpot_ms=30,
+                   certify={"plans":[{}], "multiple":10, "keep":1, "log":log})
+for item in log:
+    print(item["plan"]["batch"], item["status"], item["reasons"])
+if winners:
+    print(winners[0].metrics["certificate"]["worst"])
+```
+
+| 需要回答的问题 | 建议入口 | 读数位置 |
+|---|---|---|
+| 哪些算子改变了价格 | `predict(..., integrated={"trace":True})`，先用短输出 | 静态 execution.integrated_trace 中的 kernels、origin |
+| 哪些因素改变了 TTFT 或 TPOT | `analyze(..., integrated=True)` | pricing.phases 中基础耗时与各项增量 |
+| 提交时序和 KV 页是否可行 | `predict(..., requests=trace, integrated=True)` | timeline 各轮和 requests 各请求 |
+| 哪些方案能通过限制 | `search(..., certify=...)` | log 中所有候选，certificate 中最坏场景 |
+| 对照某条公式或检查守恒 | `theory={"verification":{"strict":True}}` | extensions.theory 或 metrics.theory |
+
+`integrated=True` 会从本次真实的算子形状和部署参数推导价格，无需手工填写算子表。默认启用融合、事务对齐、Tile 搬运、分支并行、物理通信、显存对齐和常规开放流量的弹性事件回放。L2 容量、主机与外网处理时长、热点前缀、压力比例和功率需要显式假设。保留原有的设备和 `performance_model`，可选 `hardware_aware` 使用给定硬件 Tile 参数。
+
+计算顺序为请求与布局 → 层与算子 → 内核时间与显存 → 事件调度 → 首 Token 与逐 Token 时刻 → SLO 与搜索排序。单次选择只结算一遍。单独传入 `theory` 可以继续做独立分析；不把相同算子在独立报告中计算的时间再加到主结果。
+
 ## v2.8.1 编译阶段统一计价
 
 在 `predict`、`analyze`、`search` 使用同一个 `integrated` 参数。命令行使用 `--integrated` 或 `--integrated-config config.json`。设为 False 或不传关闭，True 等价于自动配置，`{'auto':False}` 只启用显式设置。每次调用独立，嵌套 Worker 继承同一策略。
@@ -60,7 +98,7 @@ r = s.predict(m, prompt=16, output=4,
 print(r.execution['integrated_memory'])
 ```
 
-每个块的 start、end、delay_ms（默认 0）单位为毫秒，表示相对于一次局部工作区生命周期的时间。stage 可指定零基阶段，默认每阶段都应用。共享 storage 名称时引用计数，释放发生在最后一个引用结束并经过延迟后。先释放后分配，首个适配空洞满足块的 page 对齐，地址不会搬迁。上述例子中同时存活最多 350 字节，150 字节放不下第一个空洞，因此需要额外 450 字节连续地址空间。峰值按 $B+$ extra_extent_bytes 检查，差额计入 Memory.reserve。静态超限令 fits 为 False，动态候选不准入或重排，无可行轮时沿用 Incompatible。动态 trace 查看每轮 integrated_memory。这是单次工作区约束，跨轮长驻分配应计入 reserve 或图池。
+每个块的 start、end、delay_ms（默认 0）单位为毫秒，表示相对于一次局部工作区生命周期的时间。stage 可指定零基阶段，默认每阶段都应用。共享 storage 名称时引用计数，释放发生在最后一个引用结束并经过延迟后。先释放后分配，首个适配空洞满足块的 page 对齐，地址不会搬迁。上述例子中同时存活最多 350 字节，150 字节放不下第一个空洞，因此需要额外 450 字节连续地址空间。峰值按 $B$ 加 extra_extent_bytes 检查，差额计入 Memory.reserve。静态超限令 fits 为 False，动态候选不准入或重排，无可行轮时沿用 Incompatible。动态 trace 查看每轮 integrated_memory。这是单次工作区约束，跨轮长驻分配应计入 reserve 或图池。
 
 ## v2.8.8 客户端排队与闭环反馈
 
@@ -211,3 +249,24 @@ rows = s.search(m, 3, pd={"bandwidth_gbs":50}, batches=[1,2], prompt=16, output=
 长输出闭环建议设置 `certify={'plans':[{}], 'multiple':10, 'keep':1, 'log':log}`。所有候选的数值摘要、场景与拒绝原因始终进入 log。完整轨迹仅为排名前 keep 个可行方案以及正在评估的候选保留。筛选顺序与不传 keep 一致。若区间或 Pareto 筛选改变了入选范围，重新执行未留轨迹的入选方案并核对全部基础场景指标，差异会报错。certificate 的 candidates、accepted 是全网格计数，returned 是本次返回数量，replayed 标记是否额外重放。
 
 Python 默认仍返回全部通过项。CLI 默认按 --limit 限制保留数，未指定时取 5。keep 只影响运行 IFSim 所需的内存和重放次数，模型的理论显存、服务量与搜索得分不受影响。
+
+## v2.8.25 单请求、逐场景搜索与可复算示例
+
+在仓库根目录执行 `python examples/integrated.py` 运行不依赖显卡的小模型示例，打印七项耗时差分、守恒检查、达标方案和被拒方案。完整脚本见 [examples/integrated.py](https://github.com/taishan1994/IFSim/blob/main/examples/integrated.py)。
+
+```bash
+python examples/integrated.py --b200 --quant bf16 fp8 int8 int4 nvfp4 --save single.json
+python examples/integrated.py --sweep --legacy --quant bf16 fp8 int8 int4 nvfp4 --batches 1 2 --save grid.json
+```
+
+第一条对每个量化预设执行原有和精细两种计价，输出 1 个请求的精确 1023 步平均。第二条完整运行 20 个闭环候选。单独看计价方式的影响时，应固定 quant 和并发，只比较同一方案的新旧数据。默认 KV 使用 BF16。INT4、INT8 为权重量化预设，FP8 和 NVFP4 使用相应低精度矩阵计算。默认理想 Roofline 与自动的 Tile 假设同时生效，全部是条件推算。
+
+|预设|原 TTFT (ms)|精细 TTFT (ms)|原 TPOT (ms)|精细 TPOT (ms)|
+|---|---:|---:|---:|---:|
+|BF16|204.805|201.347|6.77426|6.77314|
+|FP8|116.065|112.731|3.44781|3.44664|
+|INT8|204.637|201.152|3.44781|3.44963|
+|INT4|204.556|201.065|1.83496|1.83830|
+|NVFP4|71.706|68.602|1.99094|1.98975|
+
+BF16 的首 Token 示例按毫秒取整至三位小数，204.805 − 7.299（融合）+ 5.981（搬运与排空）− 2.140（并行分支）= 201.347。INT4、INT8 的 Decode 在该配置下服务时间略有增长。阶段变化方向取决于工作量和资源瓶颈。

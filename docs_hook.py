@@ -28,6 +28,10 @@ def ranking(example, cards, **options):
 
 
 def on_page_markdown(markdown, page, **kwargs):
+    if page.file.src_uri == "integrated.md":
+        # Leave code literals intact when translating inline equations.
+        return re.sub(r"```[\s\S]*?```|`[^`\n]*`|\$([^$\n]+)\$",
+                      lambda m: convert(m.group(1), display="inline") if m.group(1) else m.group(0), markdown)
     if page.file.src_uri == "continuous.md":
         root = Path(__file__).parent / "examples/qwen3.8-27b"
         trace = json.loads((root / "arrivals.json").read_text(encoding="utf-8"))

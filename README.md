@@ -14,7 +14,7 @@ python -m ifsim predict examples/qwen3-8b --tp 2 --batch 4 --json
 python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --batches 1 4
 ```
 
-[部署搜索与输出解读](docs/search.md) · [配置与硬件](docs/config.md) · [显存预算](docs/memory.md)
+[部署搜索与输出解读](docs/search.md) · [端到端精细计价](docs/integrated.md) · [配置与硬件](docs/config.md) · [显存预算](docs/memory.md)
 
 示例为静态批次的理想估算，未校准实测，INT4 表示假设的权重存储格式。查看单个算子可使用以下 API。
 

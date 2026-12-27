@@ -1,5 +1,7 @@
 # 纯理论分析报告
 
+使用 `integrated=True` 时，报告的 `pricing.phases` 可以还原端到端耗时，参见[分项计算与逐轮核对](integrated.md)。
+
 1.7.2 起，`sensitivity` 支持连续轨迹并报告实际请求数、峰值显存和目标达标率。扫描 prompt 或 output 时统一替换轨迹内每条请求的相应长度。1.8 新增[硬件配置与情景参数扫描](execution.md)。
 
 1.4 的 `schedule` 汇总前台和已有请求的 Token 数、混跑间隔及合计吞吐，逐轮结果位于 `prediction.chunk_report`。扫描轴支持 `prefill_chunk_size`、`gdn_chunk_size`、`cached_tokens`、`decode_batch`、`decode_history`、`decode_steps` 和 `max_num_batched_tokens`。启用 Token 预算时，最大批量按块长固定的区间分别二分。详见[调度说明](chunked.md)。

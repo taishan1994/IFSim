@@ -4,6 +4,8 @@
 
 [生成理论报告](analysis.md){ .md-button .md-button--primary } [搜索部署方案](search.md){ .md-button }
 
+用[端到端精细计价](integrated.md)从逐核耗时追溯首 Token 延迟、逐请求 TPOT 和吞吐搜索结果。
+
 从 [统一公式](unified.md) 了解单个算子、单卡模型、单机多卡和多机多卡如何使用同一套时间模型。
 
 ## 安装

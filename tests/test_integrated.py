@@ -1470,3 +1470,23 @@ class Bounded(unittest.TestCase):
         self.assertEqual(log[0]["status"], "rejected")
         self.assertTrue(x.metrics["certificate"]["replayed"])
         self.assertEqual(x.metrics["certificate"]["cases"], log[1]["cases"])
+
+
+class RunnableExample(unittest.TestCase):
+    def test_demo(self):
+        import json, subprocess, sys
+
+        result = subprocess.run(
+            [sys.executable, "examples/integrated.py"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        data = json.loads(result.stdout)
+        self.assertEqual(data["checks"]["integrated.attribution"], "checked")
+        self.assertEqual(len(data["log"]), 4)
+        self.assertEqual(
+            [r["status"] for r in data["log"]],
+            ["accepted", "accepted", "rejected", "rejected"],
+        )
+        self.assertTrue(data["pricing"]["phases"]["decode"]["reconciled"])

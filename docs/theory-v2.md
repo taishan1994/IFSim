@@ -19,6 +19,8 @@ print(x.ttft_ms, t["mesh"]["ms"], t["verification"]["checks"])
 
 ### 如何解读结果
 
+若要按真实模型的阶段和算子自动计算并影响性能与搜索结果，可同时开启 [integrated 端到端精细计价](integrated.md)。下述 `theory` 子报告保留独立对照口径。
+
 - 默认 `predict` 和 `search` 保留原有时间口径。逐层配置、`pp_depths`、`experiment.multimodal` 参与主预测。使用 `capacity` 或 `refinement` 会改变候选筛选。
 - `theory` 是同一候选上的可选分析，静态查 `extensions`，动态查 `metrics`。子图、网络与主预测可以覆盖同一工作，禁止把它们直接相加。报告不会自动替换主预测，也不自动改变排序。
 - `tensors → fusion → events → arena` 依次描述张量、选择连续融合组、回放事件、追踪分配。另一条链路 `collective → mesh` 在逐轮流量上调度共享链路。不同报告的绝对时钟按各自输入定义。
