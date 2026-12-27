@@ -15,7 +15,7 @@ print(r.extensions["tokens"])
 | 任务 | 参数 | 查看结果 |
 | --- | --- | --- |
 | 静态预测、分析与搜索 | `experiment`，可加 `review_decode` | Prediction 的 `extensions` 和各阶段增量 |
-| 连续批处理 | `requests` 与 `experiment.pipeline.microbatch_size` | 每轮 `timeline[i]["pipeline"]` |
+| 连续批处理 | `requests` 搭配 `experiment.pipeline.microbatch_size` 或 `experiment.graph` | 每轮 timeline 的 pipeline 或 graph |
 | 静态、连续批处理、PD、开放流量 | `token_slo` | 静态看 extensions，动态看 metrics，逐种子模式另看 by_seed |
 | 静态与开放流量搜索 | `frontier` | 同一部署在各情景下的结果和支配关系 |
 
@@ -52,7 +52,7 @@ ifsim search examples/qwen3-8b --device b200 --cards 1 --batches 1 2 4 --prompt 
 
 ## v1.16.0 统一依赖图与资源仲裁
 
-静态 predict、analyze、search 使用 `experiment={"graph":{"prefill":[{"id":"copy","ms":2,"load":{"hbm":1}}]}}`，命令行使用 --experiment JSON文件。报告位于 extensions.graph。prefill 和 decode 可分别设置。节点提供 deps、stream 与资源占比 load；operator 可引用阶段账本中的 GEMM、Attention 或通信项并替换原耗时，不得重复引用。未引用的项目仍串行，显式 ms 为附加工作。默认图按原账本串行展开。独立节点按共享容量最大最小公平推进，输出资源忙时、含争用的完成时间及依赖关键路径。图粒度是汇总算子或用户拆分的事件，开放流量仍走原事件时钟。
+静态 predict、analyze、search 使用 `experiment={"graph":{"prefill":[{"id":"copy","ms":2,"load":{"hbm":1}}]}}`，命令行使用 --experiment JSON文件。报告位于 extensions.graph。prefill 和 decode 可分别设置。节点提供 deps、stream 与资源占比 load；operator 可引用阶段账本中的 GEMM、Attention 或通信项并替换原耗时，不得重复引用。未引用的项目仍串行，显式 ms 为附加工作。默认图按原账本串行展开。独立节点按共享容量最大最小公平推进，输出资源忙时、含争用的完成时间及依赖关键路径。图粒度是汇总算子或用户拆分的事件，动态计时见 v1.20.2。
 
 ## v1.16.1 分配生命周期与峰值显存
 
@@ -127,3 +127,15 @@ print(r.timeline[0]["pipeline"])
 ## v1.20.5 逐层架构原生计费与并行量化
 
 `experiment={"architecture":{"layers":[{"attention":"gqa","ffn":"dense"},{"attention":"gqa","ffn":"moe","experts":{"experts":4,"top":1,"expert_dim":128}}]}}` 用于两层模型。可与 Plan(tp=2,pp=2,ep=2)、B200、quant="nvfp4"、kv_dtype="fp8" 和 prefill_chunk_size=8 一起使用。各层在实际 chunk 与历史长度下生成算子，再由 Planner 按 quant_overrides、EP 分派及 TP 集合通信计价。各 PP 段按连续层分配。段权重按 payload、scales、zeros 累加，KV 和 GDN 状态按层求和，临时区取段内最大值。layers 数组给出每层归属、算子参数、物理存储、缓存字节及 Prefill 时间。适用于静态、ideal Attention 和常规 EP 路由，暂不混用 CP、Grouped MoE、Graph 私有池或背景 Decode。
+
+## v1.20.6 从理论输入推导接受率、命中率与能耗区间
+
+在根目录运行以下示例。
+
+```shell
+ifsim predict examples/qwen3-8b --device b200 --batch 3 --pp 2 --prompt 6 --output 7 --block 2 --experiment examples/spec-pp.json
+```
+
+- **接受率**。assumptions.distributions 给出每个深度在前序全部接受条件下的目标分布 p 和草稿分布 q。标准拒绝采样的条件接受率为 Σ min(pᵢ,qᵢ)。示例给出 0.75、0.5，两步都通过的概率为 0.375，未截断时每轮平均提交 2.125 个 token。数组是合成的同词表概率，不代表该模型的实际预测。
+- **前缀复用**。assumptions.cache.history 逐条访问完整块，以父前缀和当前块共同标识内容，按 LRU 淘汰。capacity 是块数。current 从头连续命中并保留所需 logits，示例两块容量下命中 2/6。静态批次复制相同的目标模型命中条件，草稿冷启动。只模拟当前查询前已驻留的前缀，不为旧请求保留额外显存。
+- **能耗**。search 的 `frontier={"watts":[100,400]}` 假设每卡平均功耗位于给定区间。按每请求卡秒数区间乘功耗上下端点，得到焦耳区间，样本列按上端计价。若未给功耗，保留 joules_per_watt 系数，不填实际焦耳。可以用 cases 替换完整 experiment，逐个比较缓存容量和候选分布。区间覆盖输入情景，不包含未给定的工作负载。

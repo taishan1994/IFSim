@@ -42,8 +42,10 @@ def identity(x):
 
 
 def frontier(search, args, options, cases=None, watts=None, hourly=None, only=True):
-    if watts is not None:
-        positive(watts=watts)
+    from .assumptions import bounds
+
+    power = bounds(watts) if watts is not None else None
+    watts = power[1] if power else None
     if hourly is not None:
         positive(hourly=hourly)
         if options.get("traffic") is not None:
@@ -99,11 +101,19 @@ def frontier(search, args, options, cases=None, watts=None, hourly=None, only=Tr
             ]
             for k in samples["base"]
         }
+        if power:
+            ranges["joules"][0] = ranges["card_ms"][0] * power[0] / 1000
         changes = {
             name: {k: v - samples["base"][k] for k, v in data.items()}
             for name, data in samples.items()
         }
-        reports[key] = {"samples": samples, "ranges": ranges, "delta": changes}
+        reports[key] = {
+            "samples": samples,
+            "ranges": ranges,
+            "delta": changes,
+            "watts": power,
+            "joules_per_watt": [v / 1000 for v in ranges["card_ms"]],
+        }
 
     def vector(k):
         return [

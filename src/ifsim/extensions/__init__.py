@@ -99,6 +99,12 @@ def extended_predict(fn):
             experiment = None
         if experiment is not None and not static:
             raise ValueError("experiment requires static Planner inputs")
+        assumptions = None
+        if static and isinstance(experiment, dict) and "assumptions" in experiment:
+            from .assumptions import resolve
+
+            experiment = dict(experiment)
+            assumptions = resolve(options, experiment, **experiment.pop("assumptions"))
         if static and isinstance(experiment, dict) and "architecture" in experiment:
             options["_layers"] = experiment["architecture"].get("layers")
         if static and slo is not None:
@@ -166,6 +172,19 @@ def extended_predict(fn):
                         reason = k
                         break
                 log.append(dict(plan=vars(plan), reason=reason, **info))
+        if assumptions is not None:
+            seconds = (
+                (
+                    result.ttft_ms
+                    + ((result.tpot_ms or 0) * (options.get("output", 128) - 1))
+                )
+                * plan.cards
+                / (1000 * plan.requests)
+            )
+            assumptions["joules_per_watt_per_request"] = seconds
+            result = replace(
+                result, extensions={**result.extensions, "assumptions": assumptions}
+            )
         if slo is None:
             return result
         if static:

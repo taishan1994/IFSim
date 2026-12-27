@@ -595,3 +595,70 @@ class ExtensionTests(unittest.TestCase):
                 **opts,
             )
         )
+
+    def test_assumption_inputs(self):
+        trace = dict(
+            history=[[1, 2, 3, 4], [1, 2, 5, 6]], current=[1, 2, 3, 4, 5, 6], capacity=2
+        )
+        pair = dict(target=[0.25, 0.75], draft=[0.75, 0.25])
+        exp = dict(
+            assumptions=dict(cache=trace, distributions=[pair, pair]),
+            speculation={"k": 2},
+            pipeline={"batches": [1, 1]},
+        )
+        opts = dict(prompt=6, output=7, block=2, experiment=exp)
+        p = Plan(batch=2, pp=2)
+        r = predict(M, p, **opts)
+        a = r.extensions["assumptions"]
+        self.assertEqual(a["cache"]["cached_tokens"], 2)
+        self.assertEqual(a["acceptance"], [0.5, 0.5])
+        self.assertNotIn("acceptance", exp["speculation"])
+        self.assertAlmostEqual(
+            r.ttft_ms,
+            predict(
+                M,
+                p,
+                prompt=6,
+                output=7,
+                block=2,
+                cached_tokens=2,
+                experiment={
+                    "speculation": {"k": 2, "acceptance": 0.5},
+                    "pipeline": {"batches": [1, 1]},
+                },
+            ).ttft_ms,
+        )
+        for capacity, expected in [(0, 0), (3, 4)]:
+            trace["capacity"] = capacity
+            self.assertEqual(
+                predict(M, p, **opts).extensions["assumptions"]["cache"][
+                    "cached_tokens"
+                ],
+                expected,
+            )
+        pair["target"] = [0.2, 0.1]
+        with self.assertRaises(ValueError):
+            predict(M, p, **opts)
+
+    def test_energy_envelope(self):
+        rows = search(
+            M,
+            1,
+            batches=[1, 2],
+            frontier={
+                "watts": [100, 400],
+                "cases": {"long": {"prompt": 256}},
+                "only": False,
+            },
+            prompt=64,
+        )
+        for r in rows:
+            x = r.extensions["frontier"]
+            self.assertAlmostEqual(
+                x["ranges"]["joules"][0], 100 * x["joules_per_watt"][0]
+            )
+            self.assertAlmostEqual(
+                x["ranges"]["joules"][1], 400 * x["joules_per_watt"][1]
+            )
+        with self.assertRaises(ValueError):
+            search(M, 1, frontier={"watts": [400, 100]})

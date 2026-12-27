@@ -26,12 +26,7 @@ def apply(
     from ..planner import predict
 
     dimensions(k=k)
-    if (
-        r.extensions
-        or o.get("prefix")
-        or o.get("cached_tokens")
-        or o.get("decode_batch")
-    ):
+    if r.extensions or o.get("prefix") or o.get("decode_batch"):
         raise ValueError("use speculation on a private synchronous baseline")
     if heads and draft is not None:
         raise ValueError("choose MTP heads or an independent draft")
@@ -63,6 +58,7 @@ def apply(
         for x, y in o.items()
         if x
         not in (
+            "cached_tokens",
             "prompt",
             "output",
             "exact_decode",
