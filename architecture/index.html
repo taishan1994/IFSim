@@ -348,6 +348,39 @@
         <li class="md-nav__item">
   <a href="#_2" class="md-nav__link">
     <span class="md-ellipsis">
+      八模块架构与源码入口
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="八模块架构与源码入口">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      一次推演如何跨模块执行
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      迁移边界
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
+    <span class="md-ellipsis">
       数据流
     </span>
   </a>
@@ -373,7 +406,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_3" class="md-nav__link">
+  <a href="#_6" class="md-nav__link">
     <span class="md-ellipsis">
       硬件与精度
     </span>
@@ -382,7 +415,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_4" class="md-nav__link">
+  <a href="#_7" class="md-nav__link">
     <span class="md-ellipsis">
       组合示例
     </span>
@@ -391,7 +424,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_5" class="md-nav__link">
+  <a href="#_8" class="md-nav__link">
     <span class="md-ellipsis">
       范围与扩展
     </span>
@@ -2547,6 +2580,39 @@
         <li class="md-nav__item">
   <a href="#_2" class="md-nav__link">
     <span class="md-ellipsis">
+      八模块架构与源码入口
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="八模块架构与源码入口">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      一次推演如何跨模块执行
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      迁移边界
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
+    <span class="md-ellipsis">
       数据流
     </span>
   </a>
@@ -2572,7 +2638,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_3" class="md-nav__link">
+  <a href="#_6" class="md-nav__link">
     <span class="md-ellipsis">
       硬件与精度
     </span>
@@ -2581,7 +2647,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_4" class="md-nav__link">
+  <a href="#_7" class="md-nav__link">
     <span class="md-ellipsis">
       组合示例
     </span>
@@ -2590,7 +2656,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_5" class="md-nav__link">
+  <a href="#_8" class="md-nav__link">
     <span class="md-ellipsis">
       范围与扩展
     </span>
@@ -2618,7 +2684,77 @@
 
 
 <h1 id="_1">架构与计算约定<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
-<h2 id="_2">数据流<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<h2 id="_2">八模块架构与源码入口<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>从 v1.20.40 起，以下路径相对 <code>src/ifsim/</code>。新代码按职责分包，原顶层模块和 extensions 仍有部分实现用于兼容。表内同时列出已迁移代码和现有协作模块。</p>
+<table>
+<thead>
+<tr>
+<th>包</th>
+<th>职责</th>
+<th>实现入口与协作文件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hardware</td>
+<td>峰值算力、多级访存、架构、网络参数</td>
+<td>hardware/core.py、hardware/tiles.py，配合 execution.py、systems.py、theory.py</td>
+</tr>
+<tr>
+<td>Operators</td>
+<td>GEMM、Attention、GDN、MLA、DSA、MoE、量化</td>
+<td>operators/blocks.py、operators/tree.py，配合 kernels.py、latent.py、moe.py、precision.py</td>
+</tr>
+<tr>
+<td>Execution Engine</td>
+<td>Kernel DAG、资源仲裁、内存生命周期、关键路径</td>
+<td>execution_engine/kernel.py、execution_engine/fair.py，配合 extensions/graph.py、cuda.py、graph_pool.py</td>
+</tr>
+<tr>
+<td>Model</td>
+<td>Dense、MoE、混合、多模态与投机</td>
+<td>model/draft.py、model/tree.py、model/proposals.py，配合 config.py、extensions/architecture.py、extensions/multimodal.py</td>
+</tr>
+<tr>
+<td>Distributed</td>
+<td>TP、PP、DP、EP、CP、集合通信、物理链路</td>
+<td>distributed/dma.py、distributed/tree.py，配合 context.py、context_kv.py、fabric.py、reshard.py</td>
+</tr>
+<tr>
+<td>Serving</td>
+<td>连续合批、前缀复用、弹性 PD、Agent、MPC</td>
+<td>serving/streaming.py、serving/workloads.py、serving/<strong>init</strong>.py，配合 continuous.py、prefix_cache.py、elastic.py、agent.py、mpc.py</td>
+</tr>
+<tr>
+<td>Planner</td>
+<td>部署枚举、SLO、成本和 Pareto 筛选</td>
+<td>planner/<strong>init</strong>.py 的 predict、search，配合 extensions/frontier.py</td>
+</tr>
+<tr>
+<td>Validation</td>
+<td>解析算例、守恒、回归和敏感性</td>
+<td>validation/<strong>init</strong>.py、validation/ensemble.py 和 tests/</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_3">一次推演如何跨模块执行<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h3>
+<ol>
+<li>Planner 枚举卡数与布局，扣除独立 Draft 池的最大库存。Serving 生成请求与到达，Model 选择实际候选树。</li>
+<li>Operators 把每批请求展开为算子，Distributed 确定分片和通信。Hardware 提供独占服务时间与资源需求。</li>
+<li>Execution Engine 推进计算和复制事件。Serving 只在依赖完成后推进上下文，回收 KV 并重新合批。Planner 汇总可行性、成本及吞吐。</li>
+<li>Validation 以时间线核对理论结果。多种子仿真的 timeline 只保留一个代表种子，整体分布查看 metrics.monte_carlo。</li>
+</ol>
+<p>在仓库根目录运行以下示例，使用六卡合成部署检查阶段依赖、输出、回滚、服务量及资源上限。sensitivity 固定其余配置，仅改变页长。</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">examples.adaptive_tree</span><span class="w"> </span><span class="kn">import</span> <span class="n">model</span><span class="p">,</span> <span class="n">options</span><span class="p">,</span> <span class="n">result</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="kn">import</span> <span class="n">predict</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ifsim.validation</span><span class="w"> </span><span class="kn">import</span> <span class="n">audit</span><span class="p">,</span> <span class="n">sensitivity</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="n">audit</span><span class="p">(</span><span class="n">result</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sensitivity</span><span class="p">(</span><span class="n">predict</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">plan</span><span class="p">,</span> <span class="n">options</span><span class="p">,</span> <span class="s2">"block"</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">]))</span>
+</code></pre></div>
+<h3 id="_4">迁移边界<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h3>
+<p>现有 Python 调用仍可使用 <code>from ifsim import predict, search</code>。旧 core、blocks 和 extensions 下的 draft、proposals、streaming、dma、fair、ensemble 转发到新实现。Planner 仍包含模型计价和候选搜索逻辑，静态与动态调度也保留各自的入口。上述包按职责协作，尚未把全部模型统一编译成同一个 Kernel DAG。新增参数和算例见 <a href="../extensions/">Planner 理论模型扩展</a>。</p>
+<h2 id="_5">数据流<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>形状、精度、局部路由
          ↓
   kernels.py  →  Work(FLOPs, HBM 字节, 链路字节)
@@ -2643,7 +2779,7 @@
 串行总时间 = Σ 单算子时间
 </code></pre></div>
 <p>对同时建模计算和访存的算子，算术强度为 FLOPs / HBM 字节。H100 BF16 的分界点约为 295.2 FLOP/Byte（989 ÷ 3.35）。强度更低时访存时间更长。</p>
-<h2 id="_3">硬件与精度<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h2 id="_6">硬件与精度<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h2>
 <p>内置 H100 使用 <a href="https://github.com/ai-dynamo/aisim/blob/949b38b8/python/aisim/src/aisim_core/systems/h100_sxm.yaml">AISim H100 SXM 参数</a>。下例切换至 FP8 峰值，并用统一的单字节矩阵估算。</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hardware</span><span class="p">,</span> <span class="n">gemm</span>
 
@@ -2651,7 +2787,7 @@
 <span class="nb">print</span><span class="p">(</span><span class="n">gemm</span><span class="p">(</span><span class="mi">128</span><span class="p">,</span> <span class="mi">4096</span><span class="p">,</span> <span class="mi">4096</span><span class="p">,</span> <span class="n">width</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">on</span><span class="p">(</span><span class="n">gpu</span><span class="p">))</span>
 </code></pre></div>
 <p>width 只改变存储量，算力由 Hardware 决定。混合精度可为不同算子分别传入硬件配置。单个 GEMM 使用统一宽度，无法描述 FP8 输入和 BF16 输出混存。</p>
-<h2 id="_4">组合示例<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
+<h2 id="_7">组合示例<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
 <p>下面模拟每卡 32 个 Token 的局部输出投影、四卡归约及残差相加，依次执行。</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="kn">import</span> <span class="n">H100</span><span class="p">,</span> <span class="n">gemm</span><span class="p">,</span> <span class="n">collective</span><span class="p">,</span> <span class="n">elementwise</span><span class="p">,</span> <span class="n">serial_seconds</span>
 
@@ -2661,7 +2797,7 @@
 <span class="nb">print</span><span class="p">(</span><span class="n">serial_seconds</span><span class="p">(</span><span class="n">H100</span><span class="p">,</span> <span class="n">projection</span><span class="p">,</span> <span class="n">sync</span><span class="p">,</span> <span class="n">residual</span><span class="p">)</span> <span class="o">*</span> <span class="mf">1e6</span><span class="p">)</span>
 </code></pre></div>
 <p>如果投影受计算限制而归约受通信限制，先合并工作量再取最大值会漏掉串行等待。若后端融合了残差操作，应先扣除省去的读写。</p>
-<h2 id="_5">范围与扩展<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h2>
+<h2 id="_8">范围与扩展<a class="headerlink" href="#_8" title="Permanent link">&para;</a></h2>
 <p>V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共享。</p>
 <table>
 <thead>

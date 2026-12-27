@@ -887,6 +887,60 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v12035-draft-kv" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.35 Draft 跨池竞争、弹性与动态 KV
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12036-cpmladsa-tile" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.36 树形验证与 CP、MLA、DSA 及 Tile
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12037-kernel" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.37 逐 Kernel 动态公平仲裁
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12038" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.38 长度相关性、非平稳到达和跨请求相关性
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12039" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.39 非均匀树、逐节点条件概率与动态选树
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12040" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.40 八模块架构与验证入口
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3452,6 +3506,60 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v12035-draft-kv" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.35 Draft 跨池竞争、弹性与动态 KV
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12036-cpmladsa-tile" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.36 树形验证与 CP、MLA、DSA 及 Tile
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12037-kernel" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.37 逐 Kernel 动态公平仲裁
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12038" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.38 长度相关性、非平稳到达和跨请求相关性
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12039" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.39 非均匀树、逐节点条件概率与动态选树
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12040" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.40 八模块架构与验证入口
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3710,6 +3818,23 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <p>设上一层总节点数 m，当前层宽度 w。假定后继均匀分配且当前路径的父节点等概率，令 b=⌊w/m⌋，r=w mod m。对有 n 个候选的父节点，概率 ρ 时所有候选共享同一伯努利结果，否则独立。于是 F(0)=0，n&gt;0 时 F(n)=ρp+(1−ρ)[1−(1−p)ⁿ]。该层条件接受率 a=(1−r/m)F(b)+(r/m)F(b+1)。每轮期望提交量为 1+Σᵢ∏ⱼ₌₁ⁱaⱼ，上限按实际验证深度和剩余输出裁剪。见 paths 中 conditional 与 expected_commit。宽度 [2,4,4]、p=0.5、ρ=0 时为 [0.75,0.75,0.5]。这是覆盖概率假设，不能从模型参数推断真实命中率。</p>
 <h3 id="_3">六卡联合示例<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h3>
 <p>运行 <code>python examples/pooled_tree.py</code>。四卡目标池（DP2、PP2）搭配两卡独立 Draft，启用 sparse、joint、外部 KV、动态预留、突发到达和随机长度。五个种子分别产生 11、8、8、10、8 个请求，共 570 个输入和 310 个输出 token，验证轮数分别为 20、11、25、21、16。采用微型模型验证计费和依赖，不作为硬件性能基准。</p>
+<h2 id="v12035-draft-kv">v1.20.35 Draft 跨池竞争、弹性与动态 KV<a class="headerlink" href="#v12035-draft-kv" title="Permanent link">&para;</a></h2>
+<p>draft_pool 设置 <code>workers=2,min_workers=1,startup_ms=2,idle_ms=10,shared_gbps=20,dynamic_kv=True</code>。搜索保留最大库存。每次派发检查空闲超时，由高编号起回收空闲 worker 及其历史。新请求遇到全部 worker 忙碌或已分配时启动下一台，启动时间计入排队。metrics.speculation.scaling 记录变更。</p>
+<p>共享通道按半双工传输预约空闲区间，先预约的传输优先。时长为字节数除以 min(独立带宽,共享带宽)，两者按 GB/s 计。每个 worker 的 transfers 列出发送、返回和等待。动态 KV 按 ceil((历史+1+末层之前各层节点总数)/页长) 计每请求临时页。提交后收缩至有效前缀，退出、抢占或缩容时释放。可设 max_pages 作为每 worker 上限，超额布局不参与搜索。</p>
+<h2 id="v12036-cpmladsa-tile">v1.20.36 树形验证与 CP、MLA、DSA 及 Tile<a class="headerlink" href="#v12036-cpmladsa-tile" title="Permanent link">&para;</a></h2>
+<p>动态 sparse 验证可指定 <code>tree_tile=[2,4]</code>。算子计算每行有效键数 min(历史+深度+1,窗口,DSA TopK)，无窗口或 TopK 时忽略对应上限。标准 Ring 路径按 CP×PCP 交错划分查询，MLA 和窗口路径按 PCP 分查询、CP 均匀分键并向上取整。每个 Q Tile 按组内最长压紧键数向上取整至 K Tile，包含尾部填充。取发射对数最大的 rank，tree_tile_utilization=tree_pairs/tree_padded_pairs。每对每头 MLA 计 2×(nope+rope+value) FLOPs。沿用原布局的索引、访存、交换及归并估算，按紧凑列估计计算利用率，未模拟稀疏地址的逐事务映射。</p>
+<p>H=8、宽度 [2,4,4]、CP2、DSA TopK=3 时每层最忙分片有效对 22、发射对 48，利用率 45.83%。原 v1.20.31 的 CP 和 MLA 限制在此路径解除。</p>
+<h2 id="v12037-kernel">v1.20.37 逐 Kernel 动态公平仲裁<a class="headerlink" href="#v12037-kernel" title="Permanent link">&para;</a></h2>
+<p>在 streaming 中使用 <code>serving={"dma_policy":"kernel","contention":"full","copy_overlap":1}</code>。Execution Engine 读取每个 EP rank 的实际算子顺序，合并各 rank 的 Kernel 起止边界。区间内每个 Kernel 对资源 r 的归一需求为 min(1,字节数/(独占秒数×峰值带宽))。控制器将同一级各 rank 作为同步组，与其他 PP 级和 DMA 共同进行最大最小分配，每次 Kernel 切换、DMA 切换或到达后重新计算。共置独立 Draft 同样细分。远端池有独立设备和通道。</p>
+<p>timeline.pipeline.events 中 segments.kernels 按 rank/层/算子列出名称。各段长度乘 speed 求和应等于独占服务量，回滚另算。阶段平均策略 joint 继续保留。同步组假设不表示同级各 rank 可以自由漂移。</p>
+<h2 id="v12038">v1.20.38 长度相关性、非平稳到达和跨请求相关性<a class="headerlink" href="#v12038" title="Permanent link">&para;</a></h2>
+<p>workload 可指定 <code>length_correlation=0.7,lag_correlation=0.4</code>。Serving 分别生成两条独立的标准正态 AR(1) 序列 X、Y，递推 Xᵢ=λXᵢ₋₁+√(1−λ²)εᵢ。输入与输出的分位数为 Φ(X) 和 Φ(ρX+√(1−ρ²)Y)，分别套用均匀、截断 Pareto 或排序经验分布逆函数。ρ、λ 在 [−1,1]，是潜变量相关系数，离散化后的长度 Pearson 系数一般不同。未指定时保留旧随机流。</p>
+<p><code>arrivals={"schedule":[[0,1000],[1,0],[3,2000]]}</code> 从 0 ms 起按分段常数 QPS 生成非齐次泊松流，首请求仍固定在 0。其后抽取单位指数变量，跨区间逐段扣除 QPS × 毫秒/1000。例中抽到 2 时第二个请求在 3.5 ms 到达，允许中间零流量，末段须为正。</p>
+<h2 id="v12039">v1.20.39 非均匀树、逐节点条件概率与动态选树<a class="headerlink" href="#v12039" title="Permanent link">&para;</a></h2>
+<p>运行 <code>python examples/adaptive_tree.py</code> 可联用此前四版能力。动态 speculation 用 <code>nodes=[[0,0.6],[0,0.4],[1,1],[2,1],[3,1]]</code> 替代 tree 和 acceptance。根编号 0，列表从 1 开始，每项是已存在的父节点和条件概率。兄弟互斥，概率和不能超过 1，剩余质量代表停止。该例允许 1→3→5 和 2→4 两条路径，未裁剪期望提交 1+1+1+0.6=3.6。node_path 给出采样结果。</p>
+<p>启用 <code>tree_policy={"fixed_rows":30,"level_rows":1}</code> 后，模型逐请求枚举每个父节点保留概率最高的前 b 个子节点与各深度前缀，保证父节点存在并满足行预算。节点可达概率为沿途条件概率乘积。按 (1+Σ节点可达概率)/(固定行数/当前微批请求数+总行数×(1+历史/隐藏维)+深度×每层开销行数) 选择最大者。此为可解释的等效行数启发式，实际延迟再由 Planner 逐算子计算。timeline.tree_decisions 记录候选分数及所选节点，实际提交前仍可受 KV 和合批预算裁剪。</p>
+<h2 id="v12040">v1.20.40 八模块架构与验证入口<a class="headerlink" href="#v12040" title="Permanent link">&para;</a></h2>
+<p><a href="../architecture/">架构与源码映射</a> 列出了八个包、主要调用关系和兼容路径。动态流水可用 <code>from ifsim.validation import audit</code> 后调用 <code>audit(result)</code>，对于多种子结果检查代表轨迹。使用 <code>sensitivity(predict, model, plan, options, "block", [1,2,4])</code> 可固定随机配置进行单因素扫描。</p>
 
 
 
