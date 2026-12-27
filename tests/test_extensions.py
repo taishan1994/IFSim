@@ -1408,3 +1408,46 @@ class ExtensionTests(unittest.TestCase):
         cfg["seeds"] = [2, 2]
         with self.assertRaises(ValueError):
             predict(M, **opts)
+
+    def test_dynamic_speculation(self):
+        cfg = {
+            "k": 3,
+            "heads": 2,
+            "request_paths": {"a": {"acceptance": 1}, "b": {"acceptance": 0}},
+            "rollback_us": 1,
+        }
+        opts = {
+            "requests": [Request("a", 8, 9), Request("b", 8, 9)],
+            "experiment": {"speculation": cfg},
+        }
+        for pp in (1, 2):
+            x = predict(M, Plan(batch=2, pp=pp), **opts)
+            paths = x.metrics["speculation"]["paths"]
+            self.assertEqual([r["history"] for r in paths["a"]], [8, 12])
+            self.assertEqual([r["history"] for r in paths["b"]], list(range(8, 15)))
+            self.assertEqual(x.metrics["speculation"]["discarded"], 18)
+            self.assertAlmostEqual(sum(r["rollback_ms"] for r in x.timeline), 0.018)
+            self.assertEqual(len(x.timeline[0]["draft"]["passes"]), 2)
+            self.assertEqual(len(set(x.requests[0]["token_ms"])), 3)
+            self.assertEqual(len(set(x.requests[1]["token_ms"])), 9)
+            self.assertGreaterEqual(
+                x.timeline[1]["start_ms"], x.timeline[0]["draft"]["end_ms"]
+            )
+            self.assertEqual([l["query"] for l in x.timeline[1]["lanes"]], [4, 4])
+        cfg["request_paths"]["a"] = {"accepted": []}
+        with self.assertRaisesRegex(ValueError, "exhausted"):
+            predict(M, Plan(batch=2), **opts)
+
+    def test_dynamic_speculation_unknown_length(self):
+        opts = {
+            "requests": [Request("a", 8, 5)],
+            "block": 2,
+            "max_cache_pages": 6,
+            "serving": {"estimator": "online", "initial_output": 128},
+            "experiment": {"speculation": {"k": 8, "acceptance": 1}},
+        }
+        x = predict(M, Plan(pp=2), **opts)
+        self.assertEqual(x.metrics["speculation"]["paths"]["a"][0]["rows"], 4)
+        self.assertEqual(len(x.requests[0]["token_ms"]), 5)
+        self.assertEqual(x.timeline[-1]["reserved"], [6])
+        self.assertTrue(search(M, 2, pp_sizes=[2], batches=[1], **opts))

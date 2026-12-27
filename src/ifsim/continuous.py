@@ -104,7 +104,7 @@ class Lane:
     history: int
     query: int
     decode: bool
-    emit: bool
+    emit: bool | int
     replay: int
 
 
@@ -384,7 +384,7 @@ def choose_round(ready, slots, budget, chunk, block, window, max_pages, preempti
 
 def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preemption,
              max_pages, block, target=None, ttft=None, closed_loop=False,
-             background=None, streaming=None, import_cost=None, cached=0, ep_policy="least_loaded", auto_cp=False, cp_chunks=None, dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
+             background=None, streaming=None, speculation=None, import_cost=None, cached=0, ep_policy="least_loaded", auto_cp=False, cp_chunks=None, dynamic=False, serving=ServingConfig(), transfer=None, fabric=None, cuda=None, pools=None):
     for name, value in (("target_tpot_ms", target), ("target_ttft_ms", ttft)):
         if value is not None and (type(value) not in (int, float) or not isfinite(value) or value <= 0):
             raise ValueError(f"{name} must be finite and positive")
@@ -611,8 +611,12 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     streaming_moves = []
     if streaming:
         from .extensions.streaming import replay
+        spec = None
+        if speculation is not None:
+            from .extensions.proposals import Proposals
+            spec = Proposals(trace, model, plan, serving, **speculation)
         streaming_moves = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
-               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background, fabric)
+               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background, fabric, spec)
     elif distributed:
         from .dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,
@@ -649,6 +653,9 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                                "stage_busy_ms": [sum(row["pipeline"]["events"][i]["end_ms"] -
                                                      row["pipeline"]["events"][i]["start_ms"]
                                                      for row in timeline) for i in range(plan.pp)]}
+    if streaming and spec:
+        metrics["speculation"] = spec.report()
+        metrics["pipeline"]["stage_busy_ms"][-1] += spec.draft_ms
     if import_cost:
         imports = [x["reshard"] for x in timeline if "reshard" in x]
         metrics["reshard"] = {key: sum(e[key] for e in imports) for key in ("requests", "bytes", "ms")}

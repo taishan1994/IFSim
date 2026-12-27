@@ -271,7 +271,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             kv_splits=None, page_entry_bytes=4, attention_saturation_ctas=None,
             dsa_layout="scattered", dsa_fusion=1, dsa_sinks=4, sliding_window=None,
             dsa_sort="presorted", dsa_transaction_bytes=0, dsa_gather_latency_ns=0,
-            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None, traffic=None, _microbatch=None, _round_graph=None, _layers=None, _streaming=False):
+            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None, traffic=None, _microbatch=None, _round_graph=None, _layers=None, _streaming=False, _speculation=None):
     """Estimate serial chunk rounds followed by decode.
 
     Batch is the foreground count per replica. An optional background cohort
@@ -1152,6 +1152,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         summary["scratch"] = max(entry["scratch"] for entry in entries)
         metadata.append(dict(summary))
         weight_bytes = summary["payload"]+summary["scales"]+summary["zeros"]
+        if last and _speculation is not None:
+            weight_bytes += 2*m.hidden*ceil(m.vocab/p.tp)*_speculation.get("heads", 1)
         layout.append((weight_bytes, depth, routed, gdn_count, last))
         stages.append(memory(m, p, prompt, output, weight_bytes, kv, reserve, depth, routed,
                              summary["scratch"], block, prefix, rounds, gdn_count,
@@ -1391,7 +1393,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             return importer(tuple(routes)) if routes else None
 
         result = simulate(requests, stream_plan, m, evaluate, budget=budget, chunk=stream_chunk,
-                          background=background_cohort, streaming=_microbatch if _streaming else None, policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
+                          background=background_cohort, speculation=_speculation, streaming=_microbatch if _streaming else None, policy=scheduling_policy, preemption=preemption, max_pages=max_cache_pages,
                           block=block*p.kv_ranks, target=target_tpot_ms, ttft=target_ttft_ms, closed_loop=closed_loop,
                           serving=serving, transfer=transfer, fabric=Fabric(p, base, topology), cuda=cuda, pools=pools,
                           import_cost=import_cost if importer else None, cached=initial_cache,

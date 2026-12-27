@@ -60,8 +60,8 @@ def ensemble(predict, model, plan, options, experiment):
     ci = {}
     if len(runs) > 1:
         rng = Random(0)
-        for key in stats:
-            if not stats[key]:
+        for key, dist in stats.items():
+            if not dist:
                 continue
             samples = [x["elapsed_ms" if key == "output_tps" else key] for x in data]
             means = [fmean(rng.choices(samples, k=len(samples))) for _ in range(1000)]

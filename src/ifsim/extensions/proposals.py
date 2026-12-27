@@ -1,0 +1,162 @@
+"""Linear multi-token heads on the final pipeline stage."""
+
+from dataclasses import replace
+from math import ceil, isfinite
+from random import Random
+
+
+class Proposals:
+    def __init__(
+        self,
+        trace,
+        model,
+        plan,
+        serving,
+        k,
+        heads=1,
+        seed=0,
+        acceptance=None,
+        accepted=None,
+        request_paths=None,
+        rollback_us=0,
+    ):
+        if type(seed) is not int or not isfinite(rollback_us) or rollback_us < 0:
+            raise ValueError("invalid seed or rollback_us")
+        if sum(x is not None for x in (acceptance, accepted, request_paths)) != 1:
+            raise ValueError("provide exactly one acceptance model")
+        self.heads, self.k, self.plan, self.model = heads, k, plan, model
+        self.oracle = serving.estimator == "oracle"
+        self.rollback = rollback_us / 1000
+        self.seed = seed
+        self.ready = {}
+        self.depth = {}
+        self.draft_ms = 0
+        self.paths = {r.id: [] for r in trace}
+        self.rng = {key: Random(f"{seed}/{key}") for key in self.paths}
+        if request_paths is None:
+            request_paths = [
+                {"accepted": accepted}
+                if accepted is not None
+                else {"acceptance": acceptance}
+            ] * len(trace)
+        if isinstance(request_paths, dict):
+            if set(request_paths) != set(self.paths):
+                raise ValueError("request_paths requires all request IDs")
+            request_paths = [request_paths[r.id] for r in trace]
+        if len(request_paths) != len(trace):
+            raise ValueError("one path per request")
+        self.dist = {}
+        for r, path in zip(trace, request_paths):
+            if set(path) == {"accepted"}:
+                a = path["accepted"]
+                if any(type(x) is not int or not 0 <= x <= k for x in a):
+                    raise ValueError("invalid accepted counts")
+                self.dist[r.id] = (a, None)
+            elif set(path) == {"acceptance"}:
+                a = path["acceptance"]
+                a = a if isinstance(a, (list, tuple)) else [a] * k
+                if len(a) != k or any(not 0 <= x <= 1 for x in a):
+                    raise ValueError("invalid conditional probabilities")
+                self.dist[r.id] = (None, a)
+            else:
+                raise ValueError("provide accepted or acceptance per request")
+
+    def draft(self, chosen, record, clock, dma, budget):
+        p = self.plan
+        d = record["replica"]
+        ranks = [[] for _ in range(p.ep)]
+        for j, lane in chosen:
+            self.depth.pop(lane.id, None)
+            if not lane.emit or lane.id in record["finished"]:
+                continue
+            n = min(self.k, budget - 1, self.model.context - j.context - 1)
+            if self.oracle:
+                n = min(n, j.request.output - len(j.times) - 1)
+            if n > 0:
+                self.depth[lane.id] = n
+                ranks[j.source].append(lane.id)
+        if not any(ranks):
+            return
+        h = self.model.hidden
+        v = ceil(self.model.vocab / p.tp)
+        hw = dma.fabric.hw
+        start = t = max(clock[-1], record["end_ms"])
+        passes = []
+        for offset in range(
+            0, max(self.depth[key] for g in ranks for key in g), self.heads
+        ):
+            traffic = []
+            service = 0
+            for group in ranks:
+                widths = [
+                    max(0, min(self.heads, self.depth[key] - offset)) for key in group
+                ]
+                rows = sum(widths)
+                size = 2 * (max(widths, default=0) * h * v + rows * (h + v))
+                traffic.append([(0, 0, 0)] * (p.pp - 1) + [(size, 0, 0)])
+                service = max(
+                    service, 1000 * max(2 * rows * h * v / hw.tensor, size / hw.hbm)
+                )
+            end, spans = dma.stage(d, p.pp - 1, t, service, traffic)
+            dma.reserved.extend(spans)
+            passes.append(
+                {"start_ms": t, "end_ms": end, "service_ms": service, "segments": spans}
+            )
+            t = end
+        depths = {key: self.depth[key] for g in ranks for key in g}
+        record["draft"] = {
+            "start_ms": start,
+            "end_ms": t,
+            "depths": depths,
+            "passes": passes,
+        }
+        self.draft_ms += t - start
+        clock[-1] = t
+        self.ready.update(dict.fromkeys(depths, t))
+
+    def expand(self, lane, width):
+        depth = min(self.depth.get(lane.id, 0), width - 1)
+        if lane.decode and depth > 0:
+            return replace(lane, query=1 + depth, decode=False, emit=1 + depth)
+        return lane
+
+    def verify(self, chosen, cost):
+        outcomes = {}
+        for job, lane in chosen:
+            if lane.emit <= 1:
+                continue
+            key = lane.id
+            n = lane.query - 1
+            counts, prob = self.dist[key]
+            if counts is not None:
+                index = len(self.paths[key])
+                if index >= len(counts):
+                    raise ValueError("accepted trace exhausted")
+                a = min(n, counts[index])
+            else:
+                a = 0
+                while a < n and self.rng[key].random() < prob[a]:
+                    a += 1
+            commit = min(1 + a, job.request.output - len(job.times))
+            x = {
+                "history": lane.history,
+                "rows": n + 1,
+                "accepted": a,
+                "committed": commit,
+                "discarded": n + 1 - commit,
+            }
+            outcomes[key] = x
+            self.paths[key].append(x)
+        cost["speculation"] = outcomes
+        return self.rollback * sum(x["discarded"] for x in outcomes.values())
+
+    def report(self):
+        return {
+            "seed": self.seed,
+            "paths": self.paths,
+            "draft_ms": self.draft_ms,
+            "rounds": {key: len(path) for key, path in self.paths.items()},
+            "discarded": sum(
+                x["discarded"] for path in self.paths.values() for x in path
+            ),
+        }

@@ -90,6 +90,42 @@ def extended_predict(fn):
         if (
             options.get("requests") is not None
             and isinstance(experiment, dict)
+            and "speculation" in experiment
+        ):
+            experiment = dict(experiment)
+            spec = experiment.pop("speculation")
+            if (
+                not isinstance(spec, dict)
+                or "k" not in spec
+                or set(spec)
+                - {
+                    "k",
+                    "heads",
+                    "seed",
+                    "accepted",
+                    "request_paths",
+                    "acceptance",
+                    "rollback_us",
+                }
+            ):
+                raise ValueError(
+                    "dynamic speculation requires k and linear proposal heads"
+                )
+            from ..core import dimensions as check
+
+            check(k=spec["k"], heads=spec.get("heads", 1))
+            options["_speculation"] = spec
+            pipe = {
+                "microbatch_size": plan.batch,
+                "streaming": True,
+                **experiment.get("pipeline", {}),
+            }
+            if not pipe["streaming"]:
+                raise ValueError("dynamic speculation requires streaming")
+            experiment["pipeline"] = pipe
+        if (
+            options.get("requests") is not None
+            and isinstance(experiment, dict)
             and set(experiment) == {"pipeline"}
             and "microbatch_size" in experiment["pipeline"]
             and set(experiment["pipeline"]) <= {"microbatch_size", "streaming"}

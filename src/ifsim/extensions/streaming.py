@@ -33,8 +33,9 @@ def replay(
     import_cost,
     background,
     fabric,
+    spec=None,
 ):
-    dynamic = serving.kv_lookahead is not None
+    dynamic = spec is not None or serving.kv_lookahead is not None
     held = {}
 
     def count(n):
@@ -62,6 +63,8 @@ def replay(
         counts[d][i] -= 1
         reserved[d][i] -= pages(j)
         del active[j.request.id]
+        if spec:
+            spec.depth.pop(j.request.id, None)
         if j.context:
             j.preemptions += 1
             j.context = 0
@@ -83,15 +86,28 @@ def replay(
             for job, lane in chosen:
                 busy.remove(lane.id)
                 held.pop(lane.id, None)
-                job.context = lane.history + lane.query
+                outcome = record.get("speculation", {}).get(lane.id)
+                job.context = lane.history + (
+                    outcome["committed"] if outcome else lane.query
+                )
                 job.high = max(job.high, job.context)
                 job.replay += lane.replay
                 if lane.emit:
-                    job.times.append(finish)
+                    job.times.extend(
+                        [finish] * (outcome["committed"] if outcome else 1)
+                    )
                     if len(job.times) == job.request.output:
                         record["finished"].append(lane.id)
                         insort(history[job.replica], len(job.times))
                         del active[lane.id]
+            if spec:
+                spec.draft(chosen, record, free[record["replica"]], dma, budget)
+                busy.update(spec.ready)
+        if spec:
+            for key, end in list(spec.ready.items()):
+                if end <= now:
+                    busy.remove(key)
+                    del spec.ready[key]
         while copying and copying[0][1]["end_ms"] <= now:
             j, event = copying.pop(0)
             j.source = event["dst_rank"]
@@ -183,6 +199,8 @@ def replay(
             (j.request.arrival_ms for j in waiting if j.request.arrival_ms > now),
             default=inf,
         )
+        if spec and spec.ready:
+            wake = min(wake, min(spec.ready.values()))
         if inflight:
             wake = min(wake, inflight[0][0])
         while len(copying) < serving.max_inflight and (
@@ -237,7 +255,12 @@ def replay(
             if limit is not None and max(reserved[d]) > limit:
                 raise Incompatible("forecast exceeds KV capacity")
             candidates = []
-            for cap in cp_chunks or [chunk or budget]:
+            caps = cp_chunks or [chunk or budget]
+            for cap, expand in [(c, True) for c in caps] + (
+                [(c, False) for c in caps] if spec else []
+            ):
+                if not expand and candidates:
+                    break
                 required = list(reserved[d])
                 pin = {}
                 groups = [[] for _ in counts[d]]
@@ -247,7 +270,11 @@ def replay(
                     i = j.source
                     if len(groups[i]) >= size or not remaining[i]:
                         continue
-                    width = min(cap, remaining[i])
+                    width = (
+                        remaining[i]
+                        if spec and j.lane(1).decode
+                        else min(cap, remaining[i])
+                    )
                     if (
                         dynamic
                         and limit is not None
@@ -262,6 +289,8 @@ def replay(
                             - (j.context or j.cached),
                         )
                     lane = j.lane(width)
+                    if spec and expand:
+                        lane = spec.expand(lane, width)
                     if dynamic:
                         pin[lane.id] = count(lane.history + lane.query)
                         required[i] += pin[lane.id] - pages(j)
@@ -276,7 +305,7 @@ def replay(
                         wanted = count(
                             min(
                                 j.planned_context,
-                                lane.history + lane.query + serving.kv_lookahead,
+                                lane.history + lane.query + (serving.kv_lookahead or 0),
                             )
                         )
                         delta = max(0, wanted - pin[lane.id])
@@ -360,6 +389,12 @@ def replay(
                 dma.commit(cost["reshard"])
             for event in events:
                 dma.reserved.extend(event["segments"])
+            if spec:
+                rollback = spec.verify(chosen, cost)
+                cost["rollback_ms"] = rollback
+                t += rollback
+                service += rollback
+                events[-1]["end_ms"] = t
             if bg[d]:
                 background.commit(d, t, bg[d])
                 cost["background"] = bg[d]

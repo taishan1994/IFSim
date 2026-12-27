@@ -227,3 +227,13 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.23 逐请求投机的多种子重复仿真
 
 `experiment={"speculation":{"k":3,"acceptance":0.6,"seeds":[2,5,7,11,19]}}` 为每个请求单独抽样。也可用 request_paths 指定各自条件概率。seeds 要求互异整数，不能同时给 seed。对每个候选用同一组种子重跑完整路径。总体吞吐取总 token / 总秒数，TTFT 和 TPOT 分别取各次均值，Token SLO 每个种子都必须通过。extensions.monte_carlo.runs 逐次报告，stats 是种子间统计，ci95 按整条仿真有放回抽样 1000 次取均值或总体吞吐的百分位区间。单种子不估区间。trace_seed 指明最接近平均时长的代表轨迹，其事件和算子分解只对应该次。区间仅反映给定假设下的抽样波动。
+
+## v1.20.24 逐请求投机与动态流水共用事件时钟
+
+给 `predict` 或 `search` 的 requests 增加 `experiment={"speculation":{"k":3,"acceptance":0.7,"heads":2,"seed":7}}`。默认启用 streaming，微批上限为 plan.batch。单级 PP 也走相同的 Continuous Batching 事件循环。可用 request_paths 替换 acceptance，按原始输入顺序传列表，或按请求 ID 传字典。每项给出条件概率 acceptance（标量或 k 项），也可给逐次验证的 accepted 个数序列。只有选中的验证消耗独立随机流，普通 Decode 不消耗轨迹。
+
+1. Prefill 结束发首个 token。末级 PP 以 heads 个并行 BF16 预测头分轮提出最多 k 个候选。设 H 为隐藏维，V 为本 TP 分片词表，R 为一次预测的总行数，A 为活跃头数。每个 EP rank 的耗时为 `max(2RHV/F, 2(AHV+R(H+V))/BW)` 秒，取最慢 rank 后加入 DMA 仲裁。常驻权重为每卡末级 `2 × heads × H × V` 字节。draft 事件不推迟已经发出的 token。
+2. 请求等待自己的 draft 完成，和已就绪的 Prefill、Decode 重新合批。验证行数 Q 受上下文、预算和可用页限制，按带历史的因果块计算 Q 行注意力和 logits。候选不可行时尝试普通 Decode。动态投机默认按需申请 KV。oracle 可提前缩短尾轮，在线预测只在提交时裁剪真实输出。
+3. 连续接受 a 个时，提交 C=min(1+a, 剩余输出)，仅推进 C 行历史。末级增加 `(Q-C) × rollback_us` 微秒，C 个 token 共用完成时间。页保留到事件完成。以 8 入 9 出、k=3 为例，全接受的验证历史依次为 8、12，全拒绝走 8 至 14 再普通解码一次。
+
+动态路径采用线性预测头，不包含独立 Draft 模型、树形验证和采样通信。时间线中 emit 大于 1 表示需要投影的行数，实际输出看 speculation 中的 committed。
