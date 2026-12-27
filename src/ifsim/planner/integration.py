@@ -232,10 +232,31 @@ class Elastic:
 
 
 @dataclass(frozen=True)
+class Prefix:
+    tokens: int
+    pages: int
+    common_tokens: int = 0
+    variants: int = 1
+    sharing: bool = False
+    routing: bool = True
+
+    def __post_init__(self):
+        dimensions(tokens=self.tokens, pages=self.pages, variants=self.variants)
+        if (
+            type(self.common_tokens) is not int
+            or not 0 <= self.common_tokens <= self.tokens
+        ):
+            raise ValueError("invalid common prefix")
+        if type(self.sharing) is not bool or type(self.routing) is not bool:
+            raise ValueError("sharing and routing must be booleans")
+
+
+@dataclass(frozen=True)
 class Integration:
     auto: bool = True
     kernel_us: float = 0
     trace: bool = False
+    prefix: object = None
     elastic: object = None
     host: object = None
     arena: object = None
@@ -249,7 +270,10 @@ class Integration:
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
         nonnegative(kernel_us=self.kernel_us)
-        section(self, "elastic", Elastic, self.auto)
+        section(self, "prefix", Prefix, False)
+        section(self, "elastic", Elastic, self.auto or bool(self.prefix))
+        if self.prefix and not self.elastic:
+            raise ValueError("dynamic prefix requires elastic streaming")
         section(self, "host", Host, False)
         section(self, "arena", Arena, self.auto)
         section(self, "network", Network, self.auto)

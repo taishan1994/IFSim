@@ -918,6 +918,29 @@ def predict(
             else None
         )
 
+        prefix_pool = None
+        if _streaming and integration and integration.prefix:
+            from ifsim.serving.fleet import running
+            if running.get():
+                prefix_pool=running.get().prefix
+        if prefix_pool:
+            if max_cache_pages is not None:
+                max_cache_pages -= prefix_pool.cfg.pages
+                if max_cache_pages < 1:
+                    raise Incompatible("prefix pool leaves no private KV pages")
+            geometry=[]
+            for i, (_, depth, _, gdn, _) in enumerate(layout):
+                state = gdn*states.get("linear_attention",0)
+                stride = (depth-gdn)*kv_row_width(m,p)*kv
+                if custom:
+                    subset=[(z,tag,item) for (z,tag),item in zip(custom,audit)
+                            if item["stage"]==i]
+                    state=sum(item["state_bytes"] for _,tag,item in subset if tag=="linear_attention")
+                    stride=sum(kv_row_width(z,p)*kv_width(z,kv_dtype,kv_group_size)
+                               for z,tag,_ in subset if tag!="linear_attention")
+                geometry.append(block*stride+state+(attn.page_bytes if attn.paged and stride else 0))
+            prefix_pool.geometry=geometry
+
         def evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm):
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
@@ -1041,6 +1064,9 @@ def predict(
                     replace(x, checkpoint=checkpoint_at(i, work["checkpoint_bytes"]))
                     for i, x in enumerate(local)
                 ]
+            if prefix_pool:
+                available=1-integration.events.hbm_reserved if integration.events else 1
+                local=prefix_pool.price(program,lanes,work,times,local,base.hbm*available,integration)
             allocation = []
             if arena and not pooled:
                 local, allocation = charge(local, arena, p.pp)
@@ -1244,6 +1270,8 @@ def predict(
                 stage_bytes.append((critical_rows * stride + state, pages * table))
                 stage_totals.append(valid * stride * copies + state * lanes)
                 cache = required * (block * stride + table) + len(resident) * state
+                if prefix_pool:
+                    cache += prefix_pool.geometry[len(peaks)]*prefix_pool.cfg.pages
                 pool = pools[replica].reserved[dst * p.pp + len(peaks)] if pooled else 0
                 peaks.append(Memory(weights, cache, 0, reserve * GIB, graph_pool=pool))
             peaks, allocation = charge(peaks, arena, p.pp)

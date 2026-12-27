@@ -582,3 +582,87 @@ class Fleet(unittest.TestCase):
         self.assertEqual(r.cards, 8)
         self.assertEqual(r.metrics["counts"], dict(completed=10))
         self.assertGreater(r.metrics["runs"][0]["ep"]["assignments"], 0)
+
+
+class Prefix(unittest.TestCase):
+    cfg = dict(
+        qps=1000,
+        duration_ms=8,
+        warmup_ms=0,
+        arrivals="regular",
+        min_samples=1,
+        trace=True,
+    )
+    pool = dict(tokens=96, pages=12)
+
+    def play(self, **opts):
+        return price(
+            **dict(
+                dict(
+                    traffic=self.cfg,
+                    plan=s.Plan(pp=2),
+                    prompt=128,
+                    output=5,
+                    block=8,
+                    experiment=dict(speculation=dict(k=2, acceptance=0.9)),
+                    integrated=dict(prefix=self.pool, trace=True),
+                ),
+                **opts,
+            )
+        )
+
+    def test_copy_and_visibility(self):
+        r = self.play()
+        a = self.play(integrated=True)
+        self.assertAlmostEqual(r.metrics["hit_rate"], 7 / 8)
+        self.assertLess(r.metrics["ttft_ms"]["mean"], a.metrics["ttft_ms"]["mean"])
+        rows = [t for t in r.timeline if t["kind"] == "round"]
+        self.assertEqual(rows[0]["work"]["prefix_fill_bytes"], 2 * 24576)
+        self.assertEqual(
+            sum(t["work"].get("prefix_read_bytes", 0) for t in rows), 7 * 2 * 24576
+        )
+        self.assertGreater(r.metrics["peak_bytes"], a.metrics["peak_bytes"])
+        for row in rows:
+            self.assertAlmostEqual(
+                sum(t["ms"] for t in row["integrated_trace"]["kernels"]),
+                row["pipeline"]["service_ms"],
+            )
+        with self.assertRaisesRegex(ValueError, "no private"):
+            self.play(max_cache_pages=12)
+
+    def test_concurrent_and_eviction(self):
+        x = self.play(
+            plan=s.Plan(batch=2),
+            traffic=dict(self.cfg, qps=10000, duration_ms=0.4),
+            integrated=dict(kernel_us=20, prefix=self.pool),
+        )
+        self.assertEqual([r["cached_tokens"] for r in x.requests], [0, 0, 96, 96])
+        r = self.play(
+            integrated=dict(prefix=dict(self.pool, common_tokens=32, variants=2))
+        )
+        self.assertEqual([a["cached_tokens"] for a in r.requests], [0] + [32] * 7)
+        self.assertEqual(r.metrics["runs"][0]["prefix"]["evictions"], 56)
+        partial = self.play(integrated=dict(prefix=dict(self.pool, pages=4)))
+        self.assertAlmostEqual(partial.metrics["hit_rate"], 7 / 24)
+
+    def test_reset_and_tenants(self):
+        cfg = dict(
+            self.cfg, tenants=[dict(name=k, prefix_group="test") for k in ("a", "b")]
+        )
+        a = self.play(traffic=cfg)
+        b = self.play(
+            traffic=cfg, integrated=dict(prefix=dict(self.pool, sharing=True))
+        )
+        self.assertGreater(b.metrics["hit_rate"], a.metrics["hit_rate"])
+        self.assertEqual(a.requests[1]["cached_tokens"], 0)
+        c = self.play(
+            traffic=dict(
+                self.cfg,
+                min_replicas=0,
+                startup_ms=0,
+                idle_ms=0.1,
+                scale_interval_ms=0.1,
+            )
+        )
+        self.assertEqual(c.metrics["hit_rate"], 0)
+        self.assertEqual(c.metrics["runs"][0]["prefix"]["invalidated"], 96)

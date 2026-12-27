@@ -24,6 +24,7 @@ class Fleet(Replay):
     """Own queue admission, clocks and role availability. Compute runs in streaming."""
 
     def __init__(self, cfg, plan, model, weights, shard, options, seed, arrivals):
+        self.prefix = None
         self.original = {r.id: r for _, r in arrivals}
         self.tenants = {r.id: t for t, r in arrivals}
         self.submitted = set()
@@ -90,6 +91,9 @@ class Fleet(Replay):
                 and not w.remaining
                 and self.now - w.idle_since + EPS >= c.idle_ms
             ):
+                if self.prefix:
+                    for d in range(i * self.plan.dp, (i + 1) * self.plan.dp):
+                        self.prefix.clear(d)
                 del self.running[i]
                 self.reset.update(range(i * self.plan.dp, (i + 1) * self.plan.dp))
                 self.scale_counts["stops"] += 1
@@ -179,7 +183,9 @@ class Fleet(Replay):
             int(r.id),
         )
 
-    def select(self, j, active, counts, reserved, slots, free):
+    def select(
+        self, j, active, counts, reserved, slots, free, ep_policy, limit, reservation
+    ):
         key = j.request.id
         t = self.tenants[key]
         if not j.initial_prediction:
@@ -199,12 +205,36 @@ class Fleet(Replay):
             )
             if slots * self.plan.ep - sum(counts[d]) <= held:
                 continue
-            choices.append(
-                (min(counts[d]), sum(counts[d]), sum(reserved[d]), free[d][0], d)
-            )
+            ranks = range(self.plan.ep) if ep_policy == "least_loaded" else (j.source,)
+            for i in ranks:
+                if counts[d][i] >= slots:
+                    continue
+                n = (
+                    self.prefix.match(key, d, i)
+                    if self.prefix and not j.initial_prediction
+                    else 0
+                )
+                hit = n if self.prefix and self.prefix.cfg.routing else 0
+                if limit is not None:
+                    cached = n * self.prefix.span if self.prefix else j.cached
+                    if reservation(d, cached) + reserved[d][i] > limit:
+                        continue
+                choices.append(
+                    (
+                        -hit,
+                        counts[d][i],
+                        sum(counts[d]),
+                        sum(reserved[d]),
+                        free[d][0],
+                        d,
+                        i,
+                    )
+                )
         if not choices:
             return False
-        j.replica = min(choices)[-1]
+        j.replica, j.source = min(choices)[-2:]
+        if self.prefix and not j.initial_prediction:
+            j.cached = self.prefix.match(key, j.replica, j.source) * self.prefix.span
         return True
 
     def accept(self, j):
@@ -214,6 +244,8 @@ class Fleet(Replay):
             assert r.id == k
             self.virtual = max(self.virtual, tag)
             self.admitted[k] = self.now
+            if self.prefix:
+                self.prefix.admit(j)
         self.occupied = self.occupied | {j.replica // self.plan.dp}
 
     def drain(self, end):
@@ -256,6 +288,9 @@ class Fleet(Replay):
                     admit_ms=self.admitted[k],
                 )
                 r["worker"] = r["replica"] // self.plan.dp
+                if self.prefix:
+                    r["cached_tokens"] = self.prefix.hits[k]
+                    r["prefix_pages_written"] = self.prefix.fills[k]
                 self.reports.append(r)
                 self.emitted += sum(lo <= t < hi for t in times)
             for row in x.timeline:
@@ -304,6 +339,11 @@ class Fleet(Replay):
                     spec["draft_ms"] * (self.extra_cards or self.plan.tp),
                 )
         result = self.summary()
+        if self.prefix:
+            result["prefix"] = self.prefix.report(
+                [r for r in self.reports if lo <= r["arrival_ms"] < hi]
+            )
+            result["hit_rate"] = result["prefix"]["hit_rate"]
         good = sum(r["met"] for r in self.reports)
         result["cost_per_good_request"] = result["cost"] / good if good else None
         result["draft_cards"] = self.extra_cards
@@ -382,6 +422,18 @@ def simulate(model, plan, options, experiment, policy):
             arrivals = list(cfg.generate(seed, prompt, output))
             fleet = Fleet(cfg, plan, model, weights, shard, opts, seed, arrivals)
             fleet.extra_cards = extra
+            if policy.prefix:
+                from .hot_prefix import PrefixPool
+
+                if opts.get("cached_tokens") or opts.get("kv_source"):
+                    raise ValueError("choose dynamic prefix or preloaded private KV")
+                span = opts.get("block", 1) * plan.kv_ranks
+                fleet.prefix = PrefixPool(
+                    policy.prefix,
+                    arrivals,
+                    span,
+                    opts.get("sliding_window") or model.window,
+                )
             if spec:
                 exp["speculation"] = dict(spec, seed=seed)
             jobs = [
@@ -415,6 +467,11 @@ def simulate(model, plan, options, experiment, policy):
             timeline.extend(fleet.timeline)
         result = aggregate(plan, cfg, runs, weights, peak, reports, timeline)
         result.cards += extra
+        if policy.prefix:
+            total = sum(x["prefix"]["eligible_tokens"] for x in runs)
+            result.metrics["hit_rate"] = (
+                sum(x["prefix"]["hit_tokens"] for x in runs) / total if total else 0
+            )
         result.metrics["integrated"] = policy.describe()
         return result
     finally:

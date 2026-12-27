@@ -73,6 +73,8 @@ def replay(
         if j.context:
             j.preemptions += 1
             j.context = 0
+            if fleet and fleet.prefix:
+                j.cached=0
             j.waiting_since = now
             pending[d][j.request.id] = reason
         waiting.append(j)
@@ -108,6 +110,8 @@ def replay(
                 )
                 job.high = max(job.high, job.context)
                 job.replay += lane.replay
+                if fleet and fleet.prefix:
+                    fleet.prefix.finish(job,lane)
                 if lane.emit:
                     job.times.extend(
                         [finish] * (outcome["committed"] if outcome else 1)
@@ -197,7 +201,10 @@ def replay(
             if j.request.arrival_ms > now:
                 break
             if fleet:
-                if not fleet.select(j,active,counts,reserved,slots,free):
+                def reservation(d,cached,j=j):
+                    candidate=replace(j,replica=d,cached=cached,prediction=serving.forecast(j,history[d],model.context))
+                    return pages(candidate)
+                if not fleet.select(j,active,counts,reserved,slots,free,ep_policy,limit,reservation):
                     continue
             elif serving.dp_policy == "least_loaded" and not j.initial_prediction:
                 j.replica = min(
@@ -206,7 +213,7 @@ def replay(
                 )
             d = j.replica
             j.prediction = serving.forecast(j, history[d], model.context)
-            ranks = range(plan.ep) if ep_policy == "least_loaded" else [j.source]
+            ranks = range(plan.ep) if not fleet and ep_policy == "least_loaded" else [j.source]
             choices = [
                 i
                 for i in ranks
@@ -250,6 +257,8 @@ def replay(
             (j.request.arrival_ms for j in waiting if j.request.arrival_ms > now),
             default=inf,
         )
+        if fleet and not active and waiting and all(j.initial_prediction for j in waiting):
+            raise Incompatible("no legal reservation after preemption")
         wake=min(wake,next_fleet)
         if spec and spec.ready:
             wake = min(wake, min(spec.ready.values()))

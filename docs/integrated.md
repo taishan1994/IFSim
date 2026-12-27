@@ -86,3 +86,11 @@ print(r.metrics["good_qps"], r.metrics["sustainable"])
 每个到达先经过可选 host 输入队列，再检查租户令牌桶、队列上限、过载保护与排队截止。按 FCFS、优先级或加权虚拟完成标签选取，满足租户保留和并发上限后绑定就绪 DP。每隔 scale_interval_ms 把所需副本数设为活动与等待请求之和除以 target_slots 后上取整，限制在副本范围内。默认槽数为 plan.requests。冷启动后按同时读取的实例数平分 storage_gbs，并受 host_gbs 与最慢 GPU 写入限制。没有在途请求或迁移的空闲副本可缩容，重新启动清空图池和调度历史。
 
 每个流水段按实际编译结果推进。可选 timeout_ms 由原始到达算起，超时在下一次输出或投机提交时取消，已发工作计费。最后一跳传输超时同样算失败。每个种子独立检查到达队列积压、前后半窗平均排队、成功率、丢弃率及租户约束。到达队列用原始到达分组，good_qps 只数观测窗内完成且 TTFT 与最大 Token 间隔达标的请求，output_tps 按客户端交付数，input_tps 按完成的实际 Prefill 行数。卡时覆盖预热、冷启动和排空，独立 Draft 池按配置上限保留库存。设置 traffic.trace=True 可查每次扩缩容和微批流水。
+
+## v2.8.10 开放流量下的动态前缀、路由与显存竞争
+
+对于普通开放 traffic，可指定 `integrated={'prefix':{'tokens':96,'common_tokens':32,'variants':2,'pages':12,'sharing':False,'routing':True}}`，并设 block=8。这里显式假设同一命名空间内有两个轮流到达的 96 Token 模板，前 32 个 Token 相同。默认 variants=1、common_tokens=0。默认按租户隔离。开启 sharing 后，只有相同且非空的 Tenant.prefix_group 才能跨租户复用。模板身份由输入设定，未推断实际文本相似性。可和 v2.8.9 的投机、PP、扩缩及 CPU 组合。
+
+一页覆盖 $B=block\times CP\times DCP$ 个位置，每次最多匹配 $\lfloor\min(L_{prompt}-1,L_{template},L_{window})/B\rfloor$ 页，无窗口时略去该项。缓存树按公共路径和变体后缀查找最长连续前缀，优先选择命中最多且仍满足租户、槽位和 KV 约束的端点。routing=False 只关闭命中优先。命中页从准入固定到首次读取结束。完整 Prefill 结束后才发布新页，淘汰最久未使用的未固定叶子。缩容清除被回收副本的树。
+
+每个 EP 端点另留 pages 个只读缓存页，运行请求仍有私有 KV。每阶段单页按本卡各层 KV 宽度与精度、页表及 GDN 状态快照计算。读入和写回各需要一次读、一次写，成本为 $2n_{page}S_{page}/BW_{HBM}$ 加启动开销，分别记作 prefix_read 和 prefix_fill，进入 PP、CUDA 和 SLO 计价。并发未命中按各自产生快照计费。读写属于 GPU 本地副本，暂不在端点间传输。max_cache_pages 同时限制页池和私有页。每种子的 prefix.hit_rate 按观测窗内已准入请求的命中 Token 除以可复用 Token，分母在容量截断前计算。
