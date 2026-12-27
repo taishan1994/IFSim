@@ -328,3 +328,9 @@ streaming 下设置 `serving={"dma_policy":"joint","contention":"full","copy_ove
 ### 六卡联合示例
 
 运行 `python examples/pooled_tree.py`。四卡目标池（DP2、PP2）搭配两卡独立 Draft，启用 sparse、joint、外部 KV、动态预留、突发到达和随机长度。五个种子分别产生 11、8、8、10、8 个请求，共 570 个输入和 310 个输出 token，验证轮数分别为 20、11、25、21、16。采用微型模型验证计费和依赖，不作为硬件性能基准。
+
+## v1.20.35 Draft 跨池竞争、弹性与动态 KV
+
+draft_pool 设置 `workers=2,min_workers=1,startup_ms=2,idle_ms=10,shared_gbps=20,dynamic_kv=True`。搜索保留最大库存。每次派发检查空闲超时，由高编号起回收空闲 worker 及其历史。新请求遇到全部 worker 忙碌或已分配时启动下一台，启动时间计入排队。metrics.speculation.scaling 记录变更。
+
+共享通道按半双工传输预约空闲区间，先预约的传输优先。时长为字节数除以 min(独立带宽,共享带宽)，两者按 GB/s 计。每个 worker 的 transfers 列出发送、返回和等待。动态 KV 按 ceil((历史+1+末层之前各层节点总数)/页长) 计每请求临时页。提交后收缩至有效前缀，退出、抢占或缩容时释放。可设 max_pages 作为每 worker 上限，超额布局不参与搜索。

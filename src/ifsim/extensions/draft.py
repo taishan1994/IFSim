@@ -12,6 +12,12 @@ def pool_cards(pool):
 
     if not isinstance(pool, dict) or set(pool) - {
         "workers",
+        "min_workers",
+        "startup_ms",
+        "idle_ms",
+        "shared_gbps",
+        "dynamic_kv",
+        "max_pages",
         "tp",
         "device",
         "link_gbps",
@@ -40,6 +46,9 @@ class Draft:
         self.cards = 0
         self.events = []
         self.sent = {}
+        self.allocated = {}
+        self.dynamic = False
+        self.block = block
         if pool is not None:
             from math import isfinite
 
@@ -47,6 +56,30 @@ class Draft:
 
             self.cards = pool_cards(pool)
             self.free = [0.0] * pool.get("workers", 1)
+            from ..core import dimensions
+
+            self.minimum = pool.get("min_workers", len(self.free))
+            self.live = self.minimum
+            self.idle = pool.get("idle_ms", 1000)
+            self.startup = pool.get("startup_ms", 0)
+            self.shared = pool.get("shared_gbps")
+            self.dynamic = pool.get("dynamic_kv", False)
+            self.cap = pool.get("max_pages")
+            dimensions(min_workers=self.minimum)
+            if self.cap is not None:
+                dimensions(max_pages=self.cap)
+                self.dynamic = True
+            if (
+                self.minimum > len(self.free)
+                or type(self.dynamic) != bool
+                or any(not isfinite(x) or x < 0 for x in [self.startup, self.idle])
+                or (
+                    self.shared is not None
+                    and (not isfinite(self.shared) or self.shared <= 0)
+                )
+            ):
+                raise ValueError("invalid elastic draft settings")
+            self.links = []
             self.speed = pool.get("link_gbps", 50)
             self.delay = pool.get("latency_us", 0)
             if (
@@ -73,6 +106,10 @@ class Draft:
         self.prefix = {}
         self.limit = min(target.context, self.model.context)
         self.pages = plan.batch * ceil(self.limit / block)
+        if self.dynamic:
+            self.pages = 0
+            self.memory = 0
+            return
         # Dedicated cache and conservative prompt workspace for all resident slots.
         peak = self.price(
             [Lane(str(i), 0, self.limit, False, 1, 0) for i in range(plan.batch)]
@@ -81,9 +118,37 @@ class Draft:
 
     def price(self, lanes):
         cost = self.engine([(lanes, self.pages, 0)], 0, "ring")
-        if not cost or (hasattr(self, "memory") and cost["peak_bytes"] > self.memory):
+        if not cost or (
+            not self.dynamic
+            and hasattr(self, "memory")
+            and cost["peak_bytes"] > self.memory
+        ):
             raise Incompatible("independent draft exceeds reserved memory")
+        if self.dynamic:
+            self.memory = max(self.memory, cost["peak_bytes"])
         return cost
+
+    def release(self, key):
+        self.allocated.pop(key, None)
+        self.prefix.pop(key, None)
+        self.sent.pop(key, None)
+
+    def transfer(self, start, size):
+        t = start + self.delay / 1000
+        rate = min(self.speed, self.shared or self.speed)
+        duration = size / (rate * 1e6)
+        if self.shared:
+            for a, b in sorted(self.links):
+                if t + duration <= a:
+                    break
+                t = max(t, b)
+            self.links.append((t, t + duration))
+        return t + duration, {
+            "start_ms": t,
+            "end_ms": t + duration,
+            "bytes": size,
+            "wait_ms": max(0, t - start - self.delay / 1000),
+        }
 
     def run(self, ranks, jobs, depths, d, stage, dma, start, tree):
         t = start
@@ -133,15 +198,30 @@ class Draft:
         return t, passes
 
     def dispatch(self, jobs, depths, now, tree):
+        self.links = [x for x in self.links if x[1] > now]
+        while self.live > self.minimum and self.free[self.live - 1] + self.idle <= now:
+            self.live -= 1
+            for k, (owner, _) in list(self.prefix.items()):
+                if owner[0] == self.live:
+                    self.release(k)
+            self.events.append({"time_ms": now, "active": self.live, "action": "stop"})
         groups = [[] for _ in self.free]
         for key in depths:
             owner = self.prefix.get(key, (None,))[0]
+            if (
+                not owner
+                and self.live < len(groups)
+                and all(groups[i] or self.free[i] > now for i in range(self.live))
+            ):
+                self.free[self.live] = now + self.startup
+                self.live += 1
+                self.events.append(
+                    {"time_ms": now, "active": self.live, "action": "start"}
+                )
             worker = (
                 owner[0]
                 if owner
-                else min(
-                    range(len(groups)), key=lambda i: (len(groups[i]), self.free[i])
-                )
+                else min(range(self.live), key=lambda i: (len(groups[i]), self.free[i]))
             )
             groups[worker].append(key)
         events = []
@@ -158,11 +238,23 @@ class Draft:
                 sent += 4 * (pos - (prev[1] if prev[0] == generation else 0))
                 self.sent[key] = (generation, pos)
                 received += 4 * sum(tree[: depths[key]])
-            compute = start + self.delay / 1000 + sent / (self.speed * 1e6)
+            if self.dynamic:
+                for key in g:
+                    self.allocated[key] = (
+                        i,
+                        ceil(
+                            (jobs[key].context + 1 + sum(tree[: depths[key] - 1]))
+                            / self.block
+                        ),
+                    )
+                self.pages = sum(n for w, n in self.allocated.values() if w == i)
+                if self.cap and self.pages > self.cap:
+                    raise Incompatible("draft pool KV pages exhausted")
+            compute, tx = self.transfer(start, sent)
             finish, passes = self.run(
                 [g], jobs, {key: depths[key] for key in g}, i, 0, None, compute, tree
             )
-            end = finish + self.delay / 1000 + received / (self.speed * 1e6)
+            end, rx = self.transfer(finish, received)
             self.free[i] = end
             events.append(
                 {
@@ -171,6 +263,8 @@ class Draft:
                     "start_ms": start,
                     "end_ms": end,
                     "queue_ms": start - now,
+                    "pages": self.pages,
+                    "transfers": [tx, rx],
                     "input_bytes": sent,
                     "output_bytes": received,
                     "compute_ms": finish - compute,

@@ -116,6 +116,16 @@ class Proposals:
         ranks = [[] for _ in range(p.ep)]
         for j, lane in chosen:
             self.depth.pop(lane.id, None)
+            if self.independent and self.independent.cards:
+                if lane.id in record["finished"]:
+                    self.independent.release(lane.id)
+                elif lane.id in self.independent.allocated:
+                    dr = self.independent
+                    worker, _ = dr.allocated[lane.id]
+                    dr.allocated[lane.id] = (
+                        worker,
+                        ceil(min(j.context, dr.prefix[lane.id][1]) / dr.block),
+                    )
             if not lane.emit or lane.id in record["finished"]:
                 continue
             n = min(self.k, budget - 1, self.model.context - j.context - 1)
@@ -263,6 +273,7 @@ class Proposals:
     def report(self):
         return {
             "draft_reserved_bytes": self.independent.memory if self.independent else 0,
+            "scaling": self.independent.events if self.independent else [],
             "pool_cards": self.independent.cards if self.independent else 0,
             "total_cards": self.plan.cards
             + (self.independent.cards if self.independent else 0),

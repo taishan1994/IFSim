@@ -66,6 +66,8 @@ def replay(
         del active[j.request.id]
         if spec:
             spec.depth.pop(j.request.id, None)
+            if spec.independent and spec.independent.cards:
+                spec.independent.release(j.request.id)
         if j.context:
             j.preemptions += 1
             j.context = 0

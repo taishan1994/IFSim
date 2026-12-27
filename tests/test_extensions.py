@@ -1854,3 +1854,38 @@ class ExtensionTests(unittest.TestCase):
         spec["width_model"]["correlation"] = 1.1
         with self.assertRaisesRegex(ValueError, "correlation"):
             predict(M, Plan(), **opts)
+
+    def test_elastic_pool(self):
+        pool = {
+            "workers": 2,
+            "min_workers": 1,
+            "idle_ms": 0.01,
+            "shared_gbps": 1,
+            "dynamic_kv": True,
+            "startup_ms": 0.00001,
+        }
+        spec = {
+            "draft": Model(64, 1, 4, 2, 16, 128, 512, 4096),
+            "draft_pool": pool,
+            "k": 2,
+            "acceptance": 1,
+        }
+        opts = {
+            "requests": [Request("a", 8, 4), Request("b", 8, 4), Request("c", 8, 4, 1)],
+            "experiment": {"speculation": spec},
+        }
+        x = predict(M, Plan(batch=2), **opts)
+        self.assertEqual(
+            [e["action"] for e in x.metrics["speculation"]["scaling"]],
+            ["start", "stop"],
+        )
+        workers = x.timeline[0]["draft"]["workers"]
+        self.assertEqual([w["pages"] for w in workers], [10, 10])
+        tx = sorted(
+            (v["start_ms"], v["end_ms"]) for w in workers for v in w["transfers"]
+        )
+        self.assertTrue(all(a[1] <= b[0] for a, b in itertools.pairwise(tx)))
+        self.assertTrue(any(v["wait_ms"] > 0 for w in workers for v in w["transfers"]))
+        self.assertEqual(x.timeline[-2]["draft"]["workers"][0]["pages"], 10)
+        pool["max_pages"] = 9
+        self.assertFalse(search(M, 3, batches=[2], **opts))
