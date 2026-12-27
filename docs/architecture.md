@@ -1,5 +1,42 @@
 # 架构与计算约定
 
+## 八模块架构与源码入口
+
+从 v1.20.40 起，以下路径相对 `src/ifsim/`。新代码按职责分包，原顶层模块和 extensions 仍有部分实现用于兼容。表内同时列出已迁移代码和现有协作模块。
+
+| 包 | 职责 | 实现入口与协作文件 |
+| --- | --- | --- |
+| Hardware | 峰值算力、多级访存、架构、网络参数 | hardware/core.py、hardware/tiles.py，配合 execution.py、systems.py、theory.py |
+| Operators | GEMM、Attention、GDN、MLA、DSA、MoE、量化 | operators/blocks.py、operators/tree.py，配合 kernels.py、latent.py、moe.py、precision.py |
+| Execution Engine | Kernel DAG、资源仲裁、内存生命周期、关键路径 | execution_engine/kernel.py、execution_engine/fair.py，配合 extensions/graph.py、cuda.py、graph_pool.py |
+| Model | Dense、MoE、混合、多模态与投机 | model/draft.py、model/tree.py、model/proposals.py，配合 config.py、extensions/architecture.py、extensions/multimodal.py |
+| Distributed | TP、PP、DP、EP、CP、集合通信、物理链路 | distributed/dma.py、distributed/tree.py，配合 context.py、context_kv.py、fabric.py、reshard.py |
+| Serving | 连续合批、前缀复用、弹性 PD、Agent、MPC | serving/streaming.py、serving/workloads.py、serving/__init__.py，配合 continuous.py、prefix_cache.py、elastic.py、agent.py、mpc.py |
+| Planner | 部署枚举、SLO、成本和 Pareto 筛选 | planner/__init__.py 的 predict、search，配合 extensions/frontier.py |
+| Validation | 解析算例、守恒、回归和敏感性 | validation/__init__.py、validation/ensemble.py 和 tests/ |
+
+### 一次推演如何跨模块执行
+
+1. Planner 枚举卡数与布局，扣除独立 Draft 池的最大库存。Serving 生成请求与到达，Model 选择实际候选树。
+2. Operators 把每批请求展开为算子，Distributed 确定分片和通信。Hardware 提供独占服务时间与资源需求。
+3. Execution Engine 推进计算和复制事件。Serving 只在依赖完成后推进上下文，回收 KV 并重新合批。Planner 汇总可行性、成本及吞吐。
+4. Validation 以时间线核对理论结果。多种子仿真的 timeline 只保留一个代表种子，整体分布查看 metrics.monte_carlo。
+
+在仓库根目录运行以下示例，使用六卡合成部署检查阶段依赖、输出、回滚、服务量及资源上限。sensitivity 固定其余配置，仅改变页长。
+
+```python
+from examples.adaptive_tree import model, options, result
+from ifsim import predict
+from ifsim.validation import audit, sensitivity
+
+print(audit(result))
+print(sensitivity(predict, model, result.plan, options, "block", [1, 2, 4]))
+```
+
+### 迁移边界
+
+现有 Python 调用仍可使用 `from ifsim import predict, search`。旧 core、blocks 和 extensions 下的 draft、proposals、streaming、dma、fair、ensemble 转发到新实现。Planner 仍包含模型计价和候选搜索逻辑，静态与动态调度也保留各自的入口。上述包按职责协作，尚未把全部模型统一编译成同一个 Kernel DAG。新增参数和算例见 [Planner 理论模型扩展](extensions.md)。
+
 ## 数据流
 
 ```text

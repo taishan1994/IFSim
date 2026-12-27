@@ -2013,3 +2013,23 @@ class ExtensionTests(unittest.TestCase):
         spec["nodes"][1] = [0, 0.6]
         with self.assertRaisesRegex(ValueError, "sibling"):
             predict(M, Plan(), **opts)
+
+    def test_validation_interface(self):
+        from ifsim.extensions.proposals import Proposals as Legacy
+        from ifsim.model.proposals import Proposals
+        from ifsim.validation import audit, sensitivity
+
+        self.assertIs(Legacy, Proposals)
+        opts = {
+            "requests": [Request("a", 8, 6)],
+            "serving": {"dma_policy": "kernel", "contention": "full"},
+            "experiment": {"speculation": {"k": 2, "acceptance": 0, "rollback_us": 1}},
+        }
+        x = predict(M, Plan(pp=2), **opts)
+        self.assertGreater(audit(x)["segments"], 0)
+        self.assertEqual(
+            len(sensitivity(predict, M, Plan(pp=2), opts, "block", [1, 2])), 2
+        )
+        x.requests[0]["token_ms"].pop()
+        with self.assertRaisesRegex(ValueError, "token conservation"):
+            audit(x)

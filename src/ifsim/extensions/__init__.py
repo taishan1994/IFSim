@@ -61,7 +61,7 @@ def extended_predict(fn):
             and isinstance(experiment.get("speculation"), dict)
             and "seeds" in experiment["speculation"]
         ):
-            from .ensemble import ensemble
+            from ..validation.ensemble import ensemble
 
             return ensemble(wrapped, model, plan, options, experiment)
         review = options.pop("review_decode", False)

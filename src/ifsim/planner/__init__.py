@@ -6,34 +6,34 @@ from functools import lru_cache
 from itertools import product
 from math import ceil, log2
 
-from .sparse import FUSION_MODES, causal_count
-from .moe import MoEConfig, grouped_cost
-from .latent import latent_cost
-from .attention import AttentionConfig, attention_cost, local_splits, nested_workspace
-from .hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
-from .blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
-from .continuous import simulate
-from .reshard import reshard_kv
-from .prefix_cache import search_cache
-from .stochastic import simulate as simulate_agent
-from .traffic import simulate as simulate_traffic, search_traffic
-from .pd import ROUND_ENGINE, KERNEL_ENGINE, run_pd, search_pd
-from .context_kv import sharded_ops
-from .context_layout import ALGORITHMS, hidden_ms
-from .context import context_ops, split_dense, validate_context
-from .cuda import CudaConfig, Program, ordered, signature, submission
-from .fabric import Fabric
-from .graph_pool import GraphPool
-from .residency import attention_grid
-from .serving import ServingConfig
-from .config import DEVICES, WIDTH, Device, Model, Plan
-from .core import Work, dimensions
-from .execution import Scenario, kernel_cost, resolve_execution
-from .kernels import rmsnorm, p2p
-from .theory import Topology
-from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS, Incompatible, Round, schedule
-from .extensions import extended_predict, extended_search
-from .precision import policy, quantized_linear, kv_width
+from ..sparse import FUSION_MODES, causal_count
+from ..moe import MoEConfig, grouped_cost
+from ..latent import latent_cost
+from ..attention import AttentionConfig, attention_cost, local_splits, nested_workspace
+from ..hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
+from ..operators.blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
+from ..continuous import simulate
+from ..reshard import reshard_kv
+from ..prefix_cache import search_cache
+from ..stochastic import simulate as simulate_agent
+from ..traffic import simulate as simulate_traffic, search_traffic
+from ..pd import ROUND_ENGINE, KERNEL_ENGINE, run_pd, search_pd
+from ..context_kv import sharded_ops
+from ..context_layout import ALGORITHMS, hidden_ms
+from ..context import context_ops, split_dense, validate_context
+from ..cuda import CudaConfig, Program, ordered, signature, submission
+from ..fabric import Fabric
+from ..graph_pool import GraphPool
+from ..residency import attention_grid
+from ..serving import ServingConfig
+from ..config import DEVICES, WIDTH, Device, Model, Plan
+from ..core import Work, dimensions
+from ..execution import Scenario, kernel_cost, resolve_execution
+from ..kernels import rmsnorm, p2p
+from ..theory import Topology
+from ..schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS, Incompatible, Round, schedule
+from ..extensions import extended_predict, extended_search
+from ..precision import policy, quantized_linear, kv_width
 
 GIB = 2**30
 
@@ -314,7 +314,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     tiled = attn.backend != "ideal"
     custom = None
     if _layers is not None:
-        from .extensions.architecture import compile_layers
+        from ..extensions.architecture import compile_layers
         custom = compile_layers(model, plan, _layers)
     shapes = [z for z, _ in custom] if custom else [model]
     has_gdn = any(tag == "linear_attention" for _, tag in custom) if custom else model.gdn_layers
@@ -328,7 +328,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     if cuda and (cuda.copy_streams or cuda.dma_engines) and requests is None:
         raise ValueError("copy streams and DMA queues require requests")
     if _speculation and "draft" in _speculation:
-        from .extensions.draft import Draft
+        from ..model.draft import Draft
         _speculation = dict(_speculation, draft=Draft(_speculation["draft"], plan, device, model, block, requests, _speculation.get("draft_pool")))
     if isinstance(serving, dict):
         serving = ServingConfig(**serving)
@@ -432,7 +432,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("reshard_startup_us requires kv_source")
     background_cohort = None
     if requests is not None and custom and decode_batch:
-        from .extensions.background import Background
+        from ..extensions.background import Background
         dimensions(decode_batch=decode_batch)
         if type(decode_history) is not int or decode_history<0:
             raise ValueError("invalid background history")
@@ -569,7 +569,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
 
         def add(op, count=1, hardware=None, input_bytes=None, operand_bytes=2, custom=None, info=None, exposed=1.):
             if op.tree and op.name in ("attention","mla_prefill"):
-                from .operators.tree import sparse_work
+                from ..operators.tree import sparse_work
                 tile = _speculation.get("tree_tile",(1,1))
                 op,useful,issued=sparse_work(op,m,p,tile)
                 work["tree_pairs"]+=count*useful
@@ -1289,7 +1289,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 if cost is None:
                     return None
                 if _round_graph is not None and lanes:
-                    from .extensions.graph import price_round_graph
+                    from ..extensions.graph import price_round_graph
                     price_round_graph(cost, lanes, _round_graph)
                 costs[rank] = cost
             critical = max(costs, key=lambda i: costs[i]["ms"])
@@ -1314,7 +1314,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                       rank_assignments=received, imbalance=max(received)*p.ep/sum(received),
                                       hot_fraction=fraction, hot_offset=offset, stages=stages))
             if _microbatch:
-                from .extensions.pipeline import round_pipeline
+                from ..extensions.pipeline import round_pipeline
                 rows = []
                 for cost in costs.values():
                     row = [0.] * p.pp
@@ -1556,7 +1556,7 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
     results = []
     spec = (kwargs.get("experiment") or {}).get("speculation", {})
     if "draft_pool" in spec:
-        from .extensions.draft import pool_cards
+        from ..model.draft import pool_cards
         cards -= pool_cards(spec["draft_pool"])
         if cards < 1:
             return []

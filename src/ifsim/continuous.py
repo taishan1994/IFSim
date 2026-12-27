@@ -611,10 +611,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
 
     streaming_moves = []
     if streaming:
-        from .extensions.streaming import replay
+        from .serving.streaming import replay
         spec = None
         if speculation is not None:
-            from .extensions.proposals import Proposals
+            from .model.proposals import Proposals
             spec = Proposals(trace, model, plan, serving, **speculation)
         streaming_moves, async_imports = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
                max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background, fabric, spec)
@@ -689,7 +689,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                          for k in ("cta_blocks", "cta_waves", "sm_preemptions", "sm_delay_ms", "checkpoint_traffic")}
         metrics["sm"]["checkpoint_bytes"] = max(row["work"].get("checkpoint_bytes", 0) for row in timeline)
     if streaming:
-        from .extensions.dma import summary
+        from .distributed.dma import summary
         metrics["pipeline"]["copies"] = streaming_moves
         metrics["pipeline"]["compute_stall_ms"] = sum(e["resource_wait_ms"] for r in timeline for e in r["pipeline"]["events"])
         metrics["pipeline"]["imports"] = async_imports

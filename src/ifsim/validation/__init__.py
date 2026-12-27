@@ -1,0 +1,80 @@
+"""Analytical checks on the representative Planner trace."""
+
+from collections import Counter, defaultdict
+from math import isclose, isfinite
+
+
+def audit(result):
+    """Check completion, causal dependencies, interval budgets and service."""
+    edges = defaultdict(Counter)
+    pipeline = result.metrics["pipeline"]
+    count = 0
+    for request in result.requests:
+        times = request["token_ms"]
+        if (
+            len(times) != request["output"]
+            or times != sorted(times)
+            or times[0] < request["arrival_ms"]
+        ):
+            raise ValueError("token conservation or ordering")
+    events = pipeline["imports"] + pipeline["copies"]
+    for row in result.timeline:
+        stages = row["pipeline"]["events"]
+        prev = row["start_ms"]
+        for e in stages:
+            if e["start_ms"] + 1e-10 < prev:
+                raise ValueError("PP dependency")
+            prev = e["end_ms"]
+        if not isclose(prev, row["end_ms"], abs_tol=1e-10):
+            raise ValueError("pipeline completion")
+        events.extend(stages)
+        events.extend(row.get("draft", {}).get("passes", []))
+        if "reshard" in row:
+            events.append(row["reshard"])
+        for step in row.get("speculation", {}).values():
+            if step["rows"] != step["committed"] + step["discarded"]:
+                raise ValueError("verification conservation")
+    for e in events:
+        if not isfinite(e["end_ms"]) or e["end_ms"] < e["start_ms"]:
+            raise ValueError("invalid interval")
+        service = 0
+        for s in e["segments"]:
+            count += 1
+            if s["end"] < s["start"] or not 0 <= s.get("speed", 1) <= 1 + 1e-9:
+                raise ValueError("invalid segment")
+            for k, v in s["load"].items():
+                edges[s["start"]][k] += v
+                edges[s["end"]][k] -= v
+            service += (s["end"] - s["start"]) * s.get("speed", 1)
+        if (
+            "stage" in e
+            and "ms" in e
+            and e["segments"]
+            and not isclose(service, e["ms"] + e.get("rollback_ms", 0), abs_tol=1e-9)
+        ):
+            raise ValueError("stage service")
+    live = Counter()
+    peak = 0
+    for t in sorted(edges):
+        live.update(edges[t])
+        if any(v < -1e-9 or v > 1 + 1e-9 for v in live.values()):
+            raise ValueError("resource conservation")
+        peak = max(peak, max(live.values(), default=0))
+    return {"segments": count, "peak_fraction": peak, "requests": len(result.requests)}
+
+
+def sensitivity(predict, model, plan, options, axis, values):
+    """One-factor sweep using identical seed configurations."""
+    rows = []
+    for value in values:
+        x = predict(model, plan, **dict(options, **{axis: value}))
+        rows.append(
+            {
+                "value": value,
+                "output_tps": x.output_tps,
+                "ttft_ms": x.ttft_ms,
+                "tpot_ms": x.tpot_ms,
+                "peak_bytes": x.peak_bytes,
+            }
+        )
+    return rows

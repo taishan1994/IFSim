@@ -358,3 +358,7 @@ workload 可指定 `length_correlation=0.7,lag_correlation=0.4`。Serving 分别
 运行 `python examples/adaptive_tree.py` 可联用此前四版能力。动态 speculation 用 `nodes=[[0,0.6],[0,0.4],[1,1],[2,1],[3,1]]` 替代 tree 和 acceptance。根编号 0，列表从 1 开始，每项是已存在的父节点和条件概率。兄弟互斥，概率和不能超过 1，剩余质量代表停止。该例允许 1→3→5 和 2→4 两条路径，未裁剪期望提交 1+1+1+0.6=3.6。node_path 给出采样结果。
 
 启用 `tree_policy={"fixed_rows":30,"level_rows":1}` 后，模型逐请求枚举每个父节点保留概率最高的前 b 个子节点与各深度前缀，保证父节点存在并满足行预算。节点可达概率为沿途条件概率乘积。按 (1+Σ节点可达概率)/(固定行数/当前微批请求数+总行数×(1+历史/隐藏维)+深度×每层开销行数) 选择最大者。此为可解释的等效行数启发式，实际延迟再由 Planner 逐算子计算。timeline.tree_decisions 记录候选分数及所选节点，实际提交前仍可受 KV 和合批预算裁剪。
+
+## v1.20.40 八模块架构与验证入口
+
+[架构与源码映射](architecture.md) 列出了八个包、主要调用关系和兼容路径。动态流水可用 `from ifsim.validation import audit` 后调用 `audit(result)`，对于多种子结果检查代表轨迹。使用 `sensitivity(predict, model, plan, options, "block", [1,2,4])` 可固定随机配置进行单因素扫描。
