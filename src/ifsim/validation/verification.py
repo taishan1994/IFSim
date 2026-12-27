@@ -148,7 +148,14 @@ def verification(result, model, options, reports, *, baseline=None, strict=False
 
         try:
             checks.update(reconcile(result, options))
-        except (TypeError, KeyError, IndexError, ZeroDivisionError, AttributeError):
+        except (
+            TypeError,
+            KeyError,
+            ValueError,
+            IndexError,
+            ZeroDivisionError,
+            AttributeError,
+        ):
             checks["integrated.structure"] = "failed"
     metrics = {}
     for key in ("ttft_ms", "tpot_ms", "output_tps", "peak_bytes"):

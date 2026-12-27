@@ -88,7 +88,7 @@ def summaries(x, o, cards, price, limits):
             if not req:
                 yield dict(seed=seed, failures=failures or ["no completions"])
                 continue
-            peak = x.metrics["peak_bytes"]
+            peak = run.get("peak_bytes", x.metrics["peak_bytes"])
             rows = sample(
                 req,
                 run["end_ms"],
@@ -114,11 +114,11 @@ def summaries(x, o, cards, price, limits):
     if hasattr(x, "stages"):
         output = o.get("output", 128)
         prompt = o.get("prompt", 512)
-        elapsed = x.ttft_ms + (output - 1) * (x.tpot_ms or 0)
+        from ifsim.serving.client import request_samples
+
         peak = x.peak.total
-        req = [
-            dict(ttft_ms=x.ttft_ms, tpot_ms=x.tpot_ms, latency_ms=elapsed)
-        ] * x.plan.requests
+        req = request_samples(x, output)
+        elapsed = max(a["completion_ms"] for a in req)
         input_tps = 1000 * len(req) * prompt / elapsed
         m = x.extensions
     else:

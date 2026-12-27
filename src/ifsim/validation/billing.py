@@ -135,6 +135,10 @@ def reconcile(x, options):
         )
         check("pd_bytes", volume(moved, metrics["payload_bytes"]))
     records = ext.get("client", {}).get("requests", getattr(x, "requests", ()))
+    if "pipeline" in ext and "client" not in ext:
+        from ifsim.serving.client import request_samples
+
+        records = request_samples(x, options.get("output", 128))
     rows = [r for r in records if "token_ms" in r]
     check("clocks", all(map(tokens, rows)) if rows else None)
     if hasattr(x, "traffic") and "runs" in metrics:

@@ -1315,3 +1315,50 @@ class PrecisionGrid(unittest.TestCase):
             a, b = json.loads(out.read_text(encoding="utf8"))
             self.assertIn("base/max_ttft_ms", a["reasons"])
             self.assertIn("nvfp4", str(b["reasons"]))
+
+
+class MicrobatchLimits(unittest.TestCase):
+    exp = dict(pipeline=dict(batches=[1, 1, 1], prefill=[4, 1], decode=[1, 0.5]))
+
+    def test_per_request(self):
+        opts = dict(
+            prompt=4,
+            output=4,
+            experiment=self.exp,
+            certify=dict(plans=[dict(pp=2, batch=3)]),
+            theory=dict(verification=dict(strict=True)),
+        )
+        for host in (None, dict(detokenize_us=125)):
+            r = s.search(M, 2, **opts, integrated=dict(host=host))[0]
+            w = r.extensions["certificate"]["worst"]
+            self.assertAlmostEqual(r.tpot_ms, 8.5 / 3)
+            self.assertAlmostEqual(w["tpot_ms"], 14.5 / 3)
+            self.assertAlmostEqual(w["input_tps"], r.output_tps)
+            self.assertFalse(
+                s.search(M, 2, **opts, max_tpot_ms=4, integrated=dict(host=host))
+            )
+
+    def test_microbatch_weights(self):
+        x = s.search(
+            M,
+            4,
+            prompt=16,
+            output=4,
+            certify=dict(plans=[dict(pp=2, dp=2, batch=3)]),
+            experiment=dict(pipeline=dict(batches=[1, 2])),
+            integrated=dict(host=dict(output_workers=2, sample_us=2)),
+        )[0]
+        rows = x.extensions["client"]["requests"]
+        self.assertEqual(len(rows), 6)
+        self.assertAlmostEqual(
+            x.extensions["certificate"]["worst"]["tpot_ms"],
+            max(r["tpot_ms"] for r in rows),
+        )
+
+    def test_seed_memory(self):
+        x = price(
+            traffic=dict(Fleet.cfg, seeds=[1, 4], arrivals="poisson"), integrated=True
+        )
+        self.assertEqual(
+            x.metrics["peak_bytes"], max(r["peak_bytes"] for r in x.metrics["runs"])
+        )

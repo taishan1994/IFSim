@@ -461,7 +461,9 @@ def simulate(model, plan, options, experiment, policy):
                     pass
                 finally:
                     running.reset(key)
-            runs.append(fleet.statistics(x, client, policy.host))
+            run = fleet.statistics(x, client, policy.host)
+            run["peak_bytes"] = max(probe.peak.total, x.peak_bytes if x else 0)
+            runs.append(run)
             extra = max(extra, fleet.extra_cards)
             reports.extend(fleet.reports)
             timeline.extend(fleet.timeline)

@@ -112,7 +112,7 @@ if rows:
 print([(x["variant"],x["reasons"]) for x in log])
 ```
 
-每个 variant 是可选部署，禁止单独改变输入长度和到达。每个 case 是所有候选必须经受的压力场景，另含 base。integrated 字段按层合并，明确传 auto 时重建策略。静态逐位置执行，设 multiple=10 改成每档并发的十倍闭环请求。静态与连续上限分别看整批和最慢请求的 TTFT、平均 TPOT，可另设 token_slo。开放流量沿用 TrafficConfig 成功率、最大间隔及稳定性约束。可传独立 holdout_seeds。额外限制包括 max_peak_bytes、max_latency_p99_ms、max_ttft_p99_ms、max_tpot_p99_ms、min_hit_rate 和 max_cost_per_good。费用按固定 cards 库存和整个计费时长，单价 hourly 为每卡每小时。
+每个 variant 是可选部署，禁止单独改变输入长度和到达。每个 case 是所有候选必须经受的压力场景，另含 base。integrated 字段按层合并，明确传 auto 时重建策略。静态逐位置执行，设 multiple=10 改成每档并发的十倍闭环请求。静态与连续上限均看逐请求的 TTFT 和平均 TPOT 的最大值，可另设 token_slo。无分流的同步批内各请求相同。开放流量沿用 TrafficConfig 成功率、最大间隔及稳定性约束。可传独立 holdout_seeds。额外限制包括 max_peak_bytes、max_latency_p99_ms、max_ttft_p99_ms、max_tpot_p99_ms、min_hit_rate 和 max_cost_per_good。费用按固定 cards 库存和整个计费时长，单价 hourly 为每卡每小时。
 
 按最坏场景排序。吞吐和有效 QPS 取最小，时延、费用、峰值显存取最大，objective 可为 throughput、goodput、latency、concurrency、sustainable_qps 或 cost。返回对象保留 base 数值，静态查 extensions.certificate，动态查 metrics.certificate。pareto=True 仅返回非支配解。全部拒绝时查原地追加的 log。exhaustive 只表示所列场景与候选均已判定，不证明未枚举布局、未来随机轨迹和物理设备的最优性。
 
@@ -191,3 +191,9 @@ rows = s.search(m, 3, pd={"bandwidth_gbs":50}, batches=[1,2], prompt=16, output=
 ```
 
 在仓库根目录将以上内容保存为 grid.json，执行 `python -m ifsim search examples/qwen3.8-27b --cards 1 --device h100 --batches 1 --prompt 16 --output 2 --certify grid.json --certificate-log results.json`。
+
+## v2.8.22 微批请求时钟与逐种子峰值
+
+对于同步静态批，顶层 TPOT 表示末批屏障的平均间隔。PP 或异步出口下，每条请求都可能有不同的首 Token 时刻。certify 对每条请求计算 (末 Token − 首 Token)/(输出长度 − 1)，按真实微批人数加权，还原 DP 和 EP 的用户数。若设置 host 则直接取客户端时间。输出一个 Token 时不计算间隔，搜索把其 TPOT 约束贡献记为零。总吞吐仍为全部用户输出量除以最后交付时间。
+
+例如 `Plan(pp=2,batch=3)`，`experiment={'pipeline':{'batches':[1,1,1],'prefill':[4,1],'decode':[1,0.5]}}`，输出 4。三个微批的首末时刻分别是 (5,19.5)、(9,20.5)、(13,21.5) ms。整批 TPOT 为 (21.5−13)/3 = 2.833 ms，最慢请求为 (19.5−5)/3 = 4.833 ms，故 max_tpot_ms=4 时拒绝。显式时长只用于手算；移除 prefill 和 decode 后，Planner 会从各阶段真实算子组成推导理论时间。

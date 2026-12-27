@@ -60,20 +60,18 @@ def deliver(times, rows, cfg):
     return rows
 
 
-def static_client(result, opts, cfg):
+def device_paths(result, n):
     count = result.plan.requests
-    n = opts.get("output", 128)
-    ready, rows = ingress(
-        [Request(str(i), opts.get("prompt", 512), n) for i in range(count)], cfg
-    )
-    start = max(r.arrival_ms for r in ready)
     pp = result.extensions.get("pipeline", {})
     if "token_ms" in pp:
-        paths = [
-            t
-            for t, w in zip(pp["token_ms"], pp.get("token_weights", pp["batches"]))
-            for _ in range(w)
-        ]
+        weights = pp.get("token_weights", pp["batches"])
+        if (
+            len(weights) != len(pp["token_ms"])
+            or sum(weights) != result.plan.batch
+            or any(type(w) is not int or w < 1 for w in weights)
+        ):
+            raise ValueError("invalid pipeline token weights")
+        paths = [t for t, w in zip(pp["token_ms"], weights) for _ in range(w)]
         if count % len(paths):
             raise ValueError("invalid pipeline token weights")
         paths *= count // len(paths)
@@ -82,6 +80,33 @@ def static_client(result, opts, cfg):
         paths = [list(accumulate([result.ttft_ms, *gaps]))] * count
     if any(len(t) != n for t in paths):
         raise ValueError("incomplete GPU token trace")
+    return paths
+
+
+def request_samples(result, n):
+    if "client" in result.extensions:
+        return result.extensions["client"]["requests"]
+    return [
+        dict(
+            arrival_ms=0,
+            token_ms=ts,
+            ttft_ms=ts[0],
+            tpot_ms=(ts[-1] - ts[0]) / (n - 1) if n > 1 else None,
+            latency_ms=ts[-1],
+            completion_ms=ts[-1],
+        )
+        for ts in device_paths(result, n)
+    ]
+
+
+def static_client(result, opts, cfg):
+    count = result.plan.requests
+    n = opts.get("output", 128)
+    ready, rows = ingress(
+        [Request(str(i), opts.get("prompt", 512), n) for i in range(count)], cfg
+    )
+    start = max(r.arrival_ms for r in ready)
+    paths = device_paths(result, n)
     times = {str(i): [start + t for t in ts] for i, ts in enumerate(paths)}
     deliver(times, rows, cfg)
     batch = [max(ts) for ts in zip(*(r["token_ms"] for r in rows.values()))]
