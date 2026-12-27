@@ -94,3 +94,24 @@ print(r.metrics["good_qps"], r.metrics["sustainable"])
 一页覆盖 $B=block\times CP\times DCP$ 个位置，每次最多匹配 $\lfloor\min(L_{prompt}-1,L_{template},L_{window})/B\rfloor$ 页，无窗口时略去该项。缓存树按公共路径和变体后缀查找最长连续前缀，优先选择命中最多且仍满足租户、槽位和 KV 约束的端点。routing=False 只关闭命中优先。命中页从准入固定到首次读取结束。完整 Prefill 结束后才发布新页，淘汰最久未使用的未固定叶子。缩容清除被回收副本的树。
 
 每个 EP 端点另留 pages 个只读缓存页，运行请求仍有私有 KV。每阶段单页按本卡各层 KV 宽度与精度、页表及 GDN 状态快照计算。读入和写回各需要一次读、一次写，成本为 $2n_{page}S_{page}/BW_{HBM}$ 加启动开销，分别记作 prefix_read 和 prefix_fill，进入 PP、CUDA 和 SLO 计价。并发未命中按各自产生快照计费。读写属于 GPU 本地副本，暂不在端点间传输。max_cache_pages 同时限制页池和私有页。每种子的 prefix.hit_rate 按观测窗内已准入请求的命中 Token 除以可复用 Token，分母在容量截断前计算。
+
+## v2.8.11 有限候选集逐场景复核
+
+用 `s.search(..., certify=cfg)` 或命令行 `--certify grid.json` 复核一个有限集合。默认开启 integrated。plan 决定每组并行布局，batches 覆盖各布局的批量，不传时用 plan.batch。也可以省略 plans，默认 TP、PP 从卡数的正因子取，其他切分维度为 1，静态 DP 按剩余卡数向下取整，开放流量默认 DP=1。chunk_sizes 和 qps_values 形成额外的离散轴。不会用中点预估删掉候选。
+
+```python
+log = []
+cfg = dict(plans=[{}, {"tp":2}],
+           variants={"bf16":{}, "fp8":{"dtype":"fp8"}},
+           cases={"busy":{"integrated":{"events":{"hbm_reserved":0.25}}}},
+           hourly=3, log=log)
+rows = s.search(m, 2, prompt=16, output=4, batches=[1,2],
+                max_ttft_ms=2, max_tpot_ms=1, certify=cfg)
+if rows:
+    print(rows[0].extensions['certificate']['worst'])
+print([(x["variant"],x["reasons"]) for x in log])
+```
+
+每个 variant 是可选部署，禁止单独改变输入长度和到达。每个 case 是所有候选必须经受的压力场景，另含 base。integrated 字段按层合并，明确传 auto 时重建策略。静态逐位置执行，设 multiple=10 改成每档并发的十倍闭环请求。静态与连续上限分别看整批和最慢请求的 TTFT、平均 TPOT，可另设 token_slo。开放流量沿用 TrafficConfig 成功率、最大间隔及稳定性约束。可传独立 holdout_seeds。额外限制包括 max_peak_bytes、max_latency_p99_ms、max_ttft_p99_ms、max_tpot_p99_ms、min_hit_rate 和 max_cost_per_good。费用按固定 cards 库存和整个计费时长，单价 hourly 为每卡每小时。
+
+按最坏场景排序。吞吐和有效 QPS 取最小，时延、费用、峰值显存取最大，objective 可为 throughput、goodput、latency、concurrency、sustainable_qps 或 cost。返回对象保留 base 数值，静态查 extensions.certificate，动态查 metrics.certificate。pareto=True 仅返回非支配解。全部拒绝时查原地追加的 log。exhaustive 只表示所列场景与候选均已判定，不证明未枚举布局、未来随机轨迹和物理设备的最优性。

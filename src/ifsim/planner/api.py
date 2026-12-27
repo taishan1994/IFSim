@@ -305,6 +305,9 @@ def extended_predict(fn):
 def extended_search(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
+        if "certify" in kwargs:
+            from .certificate import certify
+            return certify(*args,**kwargs)
         if "theory" in kwargs and not ("refinement" in kwargs or "capacity" in kwargs):
             from .studies import attach
             theory = kwargs.pop("theory")

@@ -666,3 +666,88 @@ class Prefix(unittest.TestCase):
         )
         self.assertEqual(c.metrics["hit_rate"], 0)
         self.assertEqual(c.metrics["runs"][0]["prefix"]["invalidated"], 96)
+
+
+class Certificate(unittest.TestCase):
+    def test_enumeration(self):
+        log = []
+        cases = dict(busy=dict(integrated=dict(events=dict(hbm_reserved=0.25))))
+        cfg = dict(
+            plans=[{}, dict(tp=2)],
+            variants=dict(base={}, slow=dict(integrated=dict(kernel_us=1))),
+            cases=cases,
+            log=log,
+        )
+        r = s.search(
+            M, 1, batches=[1, 2], prompt=16, output=4, certify=cfg, max_ttft_ms=0.01
+        )
+        self.assertEqual(len(log), 8)
+        self.assertEqual(len(r), 2)
+        self.assertEqual(sum("base/inventory" in x["reasons"] for x in log), 4)
+        self.assertEqual(sum("busy/max_ttft_ms" in x["reasons"] for x in log), 2)
+        expected = [
+            price(
+                plan=s.Plan(batch=i),
+                exact_decode=True,
+                integrated=cases["busy"]["integrated"],
+            )
+            for i in (1, 2)
+        ]
+        self.assertEqual(r[0].plan, max(expected, key=lambda x: x.output_tps).plan)
+        for row in r:
+            info = row.extensions["certificate"]
+            self.assertTrue(info["exhaustive"])
+            self.assertEqual(info["evaluations"], 16)
+            self.assertAlmostEqual(
+                info["worst"]["output_tps"], expected[row.plan.batch - 1].output_tps
+            )
+            self.assertEqual(len(row.decode_intervals), 3)
+
+    def test_robust_and_pareto(self):
+        cfg = dict(
+            plans=[{}],
+            variants={"slow": {"integrated": {"kernel_us": 2}}, "fast": {}},
+            pareto=True,
+        )
+        r = s.search(M, 1, certify=cfg, batches=[1], prompt=16, output=2)
+        self.assertEqual([x.extensions["certificate"]["variant"] for x in r], ["fast"])
+        cfg.update(cases={"out": dict(integrated={"host": dict(outbound_ms=1)})})
+        self.assertEqual(
+            s.search(M, 1, certify=cfg, prompt=16, output=2, max_ttft_ms=0.5), []
+        )
+        with self.assertRaises(ValueError):
+            s.search(M, 1, certify=dict(variants={"bad": {"output": 1}}))
+
+    def test_credit_and_traffic(self):
+        cfg = dict(plans=[{}], multiple=2, hourly=3)
+        r = s.search(
+            M,
+            1,
+            certify=cfg,
+            prompt=16,
+            output=2,
+            batches=[1, 2],
+            objective="concurrency",
+        )[0]
+        self.assertEqual(len(r.requests), 4)
+        self.assertAlmostEqual(
+            r.metrics["certificate"]["worst"]["cost_per_good"],
+            r.elapsed_ms * 3 / 3600000 / 4,
+        )
+        traffic = dict(
+            qps=1000, duration_ms=4, warmup_ms=0, arrivals="regular", min_samples=1
+        )
+        r = s.search(
+            M,
+            1,
+            certify={"plans": [{}]},
+            traffic=traffic,
+            qps_values=[1000, 2000],
+            prompt=16,
+            output=2,
+            holdout_seeds=[7],
+            objective="sustainable_qps",
+        )[0]
+        a = r.metrics["certificate"]
+        self.assertEqual(a["worst"]["qps"], 2000)
+        self.assertEqual([x["holdout"] for x in a["cases"]["base"]], [False, True])

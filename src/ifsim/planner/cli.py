@@ -143,6 +143,7 @@ def main():
     parser.add_argument("--token-slo",help="JSON object of token limits")
     parser.add_argument("--holdout-seeds",type=int,nargs="+")
     parser.add_argument("--frontier",help="scenario envelope JSON file for search")
+    parser.add_argument("--certify",help="Exhaustive integrated search grid JSON file")
     parser.add_argument("--integrated",action="store_true",help="Use integrated end-to-end pricing")
     parser.add_argument("--integrated-config",help="Integrated pricing JSON settings")
     parser.add_argument("--experiment",help="Planner experiment JSON file")
@@ -199,7 +200,7 @@ def main():
     parser.add_argument("--batches", type=int, nargs="+")
     parser.add_argument("--max-ttft-ms", type=float)
     parser.add_argument("--max-tpot-ms", type=float)
-    parser.add_argument("--objective", choices=["throughput", "latency", "goodput", "task_goodput", "task_latency", "task_cost", "task_concurrency", "sustainable_qps", "cost"])
+    parser.add_argument("--objective", choices=["throughput", "latency", "goodput", "task_goodput", "task_latency", "task_cost", "task_concurrency", "concurrency", "sustainable_qps", "cost"])
     parser.add_argument("--max-task-ms", type=float)
     parser.add_argument("--max-cost-per-task", type=float)
     parser.add_argument("--min-task-goodput", type=float)
@@ -289,6 +290,11 @@ def main():
                 parser.error("--frontier requires search")
             with open(a.frontier,encoding="utf-8-sig") as f:
                 options["frontier"]=json.load(f)
+        if a.certify:
+            if a.command!="search":
+                parser.error("--certify requires search")
+            with open(a.certify,encoding="utf-8-sig") as f:
+                options["certify"]=json.load(f)
         if a.integrated:
             options['integrated']=True
         if a.integrated_config:
@@ -347,7 +353,7 @@ def main():
                 options["pd"] = json.load(f)
             if not isinstance(options["pd"], dict):
                 parser.error("--pd expects a JSON object")
-        if (a.pd_concurrencies or a.pd_prefill_batches or a.pd_prefill_plans or a.pd_routings or (a.objective == "goodput" and not a.traffic)) and (
+        if (a.pd_concurrencies or a.pd_prefill_batches or a.pd_prefill_plans or a.pd_routings or (a.objective == "goodput" and not a.traffic and not a.certify)) and (
                 not (a.pd or a.prefix_cache or a.cache_configs) or a.command != "search"):
             parser.error("PD search options require search --pd")
         if a.pd_prefill_batches and a.pd_prefill_plans:
@@ -452,9 +458,9 @@ def main():
             rows = [predict(model, plan, **options)]
     except (ValueError, KeyError, OSError, TypeError) as exc:
         parser.error(str(exc))
-    if a.traffic or a.requests or a.pd or a.prefix_cache or a.cache_configs:
+    if a.traffic or a.requests or a.pd or a.prefix_cache or a.cache_configs or (a.certify and rows and hasattr(rows[0],"metrics")):
         print(json.dumps([asdict(r) for r in rows], indent=2))
-    elif a.review_decode or a.token_slo or a.frontier or a.experiment or a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
+    elif a.certify or a.review_decode or a.token_slo or a.frontier or a.experiment or a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,
                                requests=r.plan.requests, cards=r.plan.cards) for r in rows],
                          indent=2))

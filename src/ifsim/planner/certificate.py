@@ -1,0 +1,450 @@
+"""Exhaustive finite-grid certification over paired workloads and pricing assumptions."""
+
+from dataclasses import replace
+from itertools import product
+from math import isfinite
+from ifsim.distributed.plan import Plan, validate
+from ifsim.hardware.core import dimensions, positive
+from ifsim.hardware.device import DEVICES
+from ifsim.serving.continuous import Request, distribution
+from ifsim.serving.schedule import Incompatible
+from ifsim.serving.traffic import TrafficConfig
+from .integration import current, parse
+
+OBJECTIVES = {
+    "throughput": "output_tps",
+    "goodput": "good_qps",
+    "latency": "latency_p99_ms",
+    "concurrency": "concurrency",
+    "sustainable_qps": "qps",
+    "cost": "cost_per_good",
+}
+MINIMIZE = {"latency_p99_ms", "cost_per_good", "ttft_ms", "tpot_ms", "peak_bytes"}
+
+
+def merge(left, right):
+    result = dict(left)
+    for k, v in right.items():
+        if isinstance(v, dict) and isinstance(result.get(k), dict):
+            result[k] = merge(result[k], v)
+        else:
+            result[k] = v
+    return result
+
+
+def settings(base, variant, case):
+    result = base.copy()
+    for patch in (variant, case):
+        if (
+            "integrated" in patch
+            and isinstance(patch["integrated"], dict)
+            and "auto" not in patch["integrated"]
+        ):
+            prev = parse(result.get("integrated"))
+            if prev is not None:
+                prev = {
+                    k: False if v is None else v for k, v in prev.describe().items()
+                }
+                patch = dict(patch, integrated=merge(prev, patch["integrated"]))
+        result.update(patch)
+    if isinstance(result.get("device"), str):
+        result["device"] = DEVICES[result["device"]]
+    if isinstance(result.get("topology"), dict):
+        from ifsim.distributed.topology import Topology
+
+        result["topology"] = Topology(**result["topology"])
+    return result
+
+
+def summaries(x, o, cards, price, limits):
+    """Return one score per seed. The feasible set uses every observed seed."""
+    if not x.fits:
+        raise Incompatible("memory")
+    if getattr(x, "traffic", None):
+        cfg = x.traffic
+        for run in x.metrics["runs"]:
+            seed = run["seed"]
+            req = [
+                r
+                for r in x.requests
+                if r["seed"] == seed
+                and cfg.warmup_ms <= r["arrival_ms"] < cfg.horizon
+                and r["status"] == "completed"
+            ]
+            failures = run["violations"].copy()
+            if not req:
+                yield dict(seed=seed, failures=failures or ["no completions"])
+                continue
+            peak = x.metrics["peak_bytes"]
+            rows = sample(
+                req,
+                run["end_ms"],
+                cards,
+                price,
+                run["good"],
+                run["good_qps"],
+                run["input_tps"],
+                run["output_tps"],
+                peak,
+                limits,
+                failures,
+                check_max=False,
+            )
+            rows.update(
+                seed=seed, success=run["success_rate"], hit_rate=run.get("hit_rate", 0)
+            )
+            if rows["hit_rate"] < limits.get("min_hit_rate", 0):
+                failures.append("min_hit_rate")
+            yield rows
+        return
+    failures = []
+    if hasattr(x, "stages"):
+        output = o.get("output", 128)
+        prompt = o.get("prompt", 512)
+        elapsed = x.ttft_ms + (output - 1) * (x.tpot_ms or 0)
+        peak = x.peak.total
+        req = [
+            dict(ttft_ms=x.ttft_ms, tpot_ms=x.tpot_ms, latency_ms=elapsed)
+        ] * x.plan.requests
+        input_tps = 1000 * len(req) * prompt / elapsed
+        m = x.extensions
+    else:
+        req = x.requests
+        if not req:
+            raise Incompatible("empty request trace")
+        elapsed = x.elapsed_ms
+        peak = x.peak_bytes
+        input_tps = 1000 * sum(r["prompt"] for r in req) / elapsed
+        m = x.metrics
+    if not m.get("tokens", {}).get("met", True):
+        failures.append("token_slo")
+    if (x.mixed_max_ms or 0) > limits.get("max_mixed_ms", float("inf")):
+        failures.append("max_mixed_ms")
+    yield sample(
+        req,
+        elapsed,
+        cards,
+        price,
+        len(req),
+        1000 * len(req) / elapsed,
+        input_tps,
+        x.output_tps,
+        peak,
+        limits,
+        failures,
+    )
+
+
+def sample(
+    req,
+    elapsed,
+    cards,
+    price,
+    good,
+    rate,
+    inputs,
+    outputs,
+    peak,
+    limits,
+    failures,
+    check_max=True,
+):
+    ttft = distribution(r["ttft_ms"] for r in req)
+    tpot = distribution(r.get("tpot_ms", r.get("max_gap_ms")) for r in req)
+    row = dict(
+        ttft_ms=ttft["max"],
+        tpot_ms=tpot["max"] if tpot else 0,
+        ttft_p99_ms=ttft["p99"],
+        tpot_p99_ms=tpot["p99"] if tpot else 0,
+        latency_p99_ms=distribution(r["latency_ms"] for r in req)["p99"],
+        peak_bytes=peak,
+        input_tps=inputs,
+        output_tps=outputs,
+        good_qps=rate,
+        cost_per_good=price * cards * elapsed / (3600000 * good) if good else None,
+        failures=failures,
+    )
+    for k, cap in limits.items():
+        if k in ("max_tpot_ms", "max_ttft_ms") and not check_max:
+            continue
+        if (
+            k.startswith("max_")
+            and k[4:] in row
+            and (row[k[4:]] is None or row[k[4:]] > cap + 1e-9)
+        ):
+            failures.append(k)
+    return row
+
+
+def plans(values, cards, traffic, options):
+    dims = [
+        options.pop(k + "_sizes", None)
+        for k in ("tp", "pp", "dp", "ep", "cp", "pcp", "dcp")
+    ]
+    if values is not None:
+        if any(axis is not None for axis in dims):
+            raise ValueError("choose plans or parallel axes")
+        return [p if isinstance(p, Plan) else Plan(**p) for p in values]
+    div = [i for i in range(1, cards + 1) if cards % i == 0]
+    if any(x is not None and not x for x in dims):
+        raise ValueError("empty parallel axis")
+    axes = [
+        x or (div if i < 2 else [None] if i == 2 else [1]) for i, x in enumerate(dims)
+    ]
+    out = []
+    for t, p, d, e, c, h, k in product(*axes):
+        width = t * p * e * c * h
+        dimensions(tp=t, pp=p, ep=e, cp=c, pcp=h, dcp=k)
+        if d is None:
+            d = 1 if traffic else max(1, cards // width)
+        out.append(Plan(t, p, d, e, 1, c, h, k))
+    return out
+
+
+def dominates(x, y, keys):
+    return all((x[k] <= y[k] if k in MINIMIZE else x[k] >= y[k]) for k in keys) and any(
+        x[k] != y[k] for k in keys
+    )
+
+
+def certify(
+    model,
+    cards,
+    *,
+    certify,
+    batches=None,
+    objective="throughput",
+    max_ttft_ms=None,
+    max_tpot_ms=None,
+    max_mixed_ms=None,
+    traffic=None,
+    qps_values=None,
+    chunk_sizes=None,
+    holdout_seeds=(),
+    **options,
+):
+    from .evaluate import predict
+    from ifsim.model.draft import pool_cards
+    from inspect import signature
+
+    dimensions(cards=cards)
+    cfg = dict(certify)
+    log = cfg.pop("log", [])
+    variants = cfg.pop("variants", {"default": {}})
+    cases = cfg.pop("cases", {})
+    only = cfg.pop("pareto", False)
+    multiple = cfg.pop("multiple", None)
+    if multiple is not None:
+        dimensions(multiple=multiple)
+    traffic = TrafficConfig(**traffic) if isinstance(traffic, dict) else traffic
+    price = cfg.pop("hourly", traffic.gpu_hourly if traffic else 0)
+    if not isfinite(price) or price < 0 or objective == "cost" and not price:
+        raise ValueError("provide a valid hourly price")
+    limits = {
+        k: v
+        for k, v in dict(
+            max_ttft_ms=max_ttft_ms, max_tpot_ms=max_tpot_ms, max_mixed_ms=max_mixed_ms
+        ).items()
+        if v is not None
+    }
+    for k in (
+        "max_cost_per_good",
+        "max_ttft_p99_ms",
+        "max_tpot_p99_ms",
+        "max_latency_p99_ms",
+        "max_peak_bytes",
+    ):
+        if k in cfg:
+            limits[k] = cfg.pop(k)
+    positive(**limits)
+    if "max_cost_per_good" in limits and not price:
+        raise ValueError("cost constraints require hourly")
+    if "min_hit_rate" in cfg:
+        limits["min_hit_rate"] = cfg.pop("min_hit_rate")
+        if not traffic or not 0 <= limits["min_hit_rate"] <= 1:
+            raise ValueError("hit rate requires open traffic")
+    if any(options.get(k) is not None for k in ("pd", "prefix_cache", "agent")):
+        raise ValueError("certify expects static, continuous or standalone traffic")
+    if traffic:
+        if multiple or options.get("requests") or max_mixed_ms is not None:
+            raise ValueError("traffic owns arrivals and batches")
+        if set(holdout_seeds) & set(traffic.seeds):
+            raise ValueError("holdout overlaps training seeds")
+        traffic = replace(traffic, seeds=tuple(traffic.seeds) + tuple(holdout_seeds))
+        for name, limit in (
+            ("target_ttft_ms", max_ttft_ms),
+            ("target_tpot_ms", max_tpot_ms),
+        ):
+            if limit is not None:
+                options[name] = min(options.get(name) or limit, limit)
+    elif qps_values is not None or holdout_seeds or objective == "sustainable_qps":
+        raise ValueError("qps and seeds require traffic")
+    if multiple and options.get("requests") is not None:
+        raise ValueError("trace and closed-loop multiple conflict")
+    if (
+        not isinstance(variants, dict)
+        or not isinstance(cases, dict)
+        or any(not isinstance(v, dict) for v in (*variants.values(), *cases.values()))
+    ):
+        raise ValueError("variants and cases must be named settings")
+    if not isinstance(only, bool):
+        raise ValueError("pareto must be boolean")
+    if any(
+        set(v) & {"requests", "prompt", "output", "traffic", "closed_loop"}
+        for v in variants.values()
+    ):
+        raise ValueError("variants may not change the workload")
+    if any(set(v) & {"requests", "traffic", "closed_loop"} for v in cases.values()):
+        raise ValueError("cases share the same arrivals")
+    layouts = plans(cfg.pop("plans", None), cards, traffic, options)
+    if (
+        cfg
+        or "base" in cases
+        or not variants
+        or not layouts
+        or not isinstance(log, list)
+        or objective not in OBJECTIVES
+    ):
+        raise ValueError("invalid certification settings")
+    allowed = {
+        k
+        for k in signature(predict).parameters
+        if not k.startswith("_") and k not in ("model", "plan")
+    } | {
+        "experiment",
+        "pp_depths",
+        "theory",
+        "token_slo",
+        "review_decode",
+        "integrated",
+    }
+    # CLI includes empty values for all its optional search axes.
+    options = {k: v for k, v in options.items() if k in allowed or v is not None}
+    for extra in (options, *variants.values(), *cases.values()):
+        unknown = extra.keys() - allowed
+        if unknown:
+            raise ValueError(
+                "unsupported certification options: " + str(sorted(unknown))
+            )
+    cases = {"base": {}, **cases}
+    rates = qps_values if qps_values is not None else [traffic.qps if traffic else None]
+    chunks = (
+        chunk_sizes if chunk_sizes is not None else [options.get("prefill_chunk_size")]
+    )
+    if not rates or not chunks or (batches is not None and not batches):
+        raise ValueError("empty search axis")
+    if (
+        any("prefill_chunk_size" in x for x in (*variants.values(), *cases.values()))
+        and chunk_sizes is not None
+    ):
+        raise ValueError("choose chunk_sizes or variant chunk settings")
+    options["integrated"] = current() or True
+    metric = OBJECTIVES[objective]
+    winners = []
+    start = len(log)
+    seen = set()
+    for plan, v, b, qps, chunk in product(
+        layouts, variants, batches or [None], rates, chunks
+    ):
+        p = replace(plan, batch=b) if b is not None else plan
+        if (p, v, qps, chunk) in seen:
+            continue
+        seen.add((p, v, qps, chunk))
+        record = dict(
+            plan=vars(p).copy(), variant=v, qps=qps, chunk=chunk, cases={}, reasons=[]
+        )
+        log.append(record)
+        base = None
+        for name, changes in cases.items():
+            opts = settings(options, variants[v], changes)
+            if chunk_sizes is not None:
+                opts["prefill_chunk_size"] = chunk
+            if traffic:
+                opts["traffic"] = replace(traffic, qps=qps)
+            elif multiple:
+                opts.update(
+                    requests=[
+                        Request(
+                            str(i), opts.get("prompt", 512), opts.get("output", 128)
+                        )
+                        for i in range(multiple * p.requests)
+                    ],
+                    closed_loop=True,
+                )
+            elif opts.get("requests") is None:
+                opts["exact_decode"] = True
+            spec = (opts.get("experiment") or {}).get("speculation") or {}
+            if "seeds" in spec:
+                raise ValueError("use traffic.seeds for paired scenarios")
+            need = p.cards * (traffic.max_replicas if traffic else 1) + (
+                pool_cards(spec["draft_pool"]) if "draft_pool" in spec else 0
+            )
+            try:
+                if need > cards:
+                    raise Incompatible("inventory")
+                validate(model, p)
+                r = predict(model, p, **opts)
+                if getattr(r, "cards", 0) > cards:
+                    raise Incompatible("inventory")
+                if name == "base":
+                    base = r
+                results = list(summaries(r, opts, cards, price, limits))
+                if traffic and not r.metrics.get("tokens", {}).get("met", True):
+                    for row in results:
+                        row["failures"].append("token_slo")
+            except Incompatible as error:
+                results = [dict(failures=[str(error)])]
+            for row in results:
+                if traffic:
+                    row["holdout"] = row.get("seed") in holdout_seeds
+                record["reasons"].extend(f"{name}/{why}" for why in row["failures"])
+            record["cases"][name] = results
+        if record["reasons"]:
+            record.update(status="rejected")
+            continue
+        samples = [x for results in record["cases"].values() for x in results]
+        keys = (
+            "output_tps",
+            "input_tps",
+            "good_qps",
+            "ttft_ms",
+            "tpot_ms",
+            "latency_p99_ms",
+            "peak_bytes",
+            "cost_per_good",
+        )
+        worst = {
+            k: (max if k in MINIMIZE else min)(x[k] for x in samples) for k in keys
+        }
+        worst.update(concurrency=p.requests, qps=qps)
+        record.update(worst=worst, status="accepted")
+        winners.append((record, base))
+    keys = {"output_tps", "latency_p99_ms", "peak_bytes", "good_qps", metric}
+    if price:
+        keys.add("cost_per_good")
+    for row, r in winners:
+        row["pareto"] = not any(
+            dominates(other["worst"], row["worst"], keys) for other, _ in winners
+        )
+        target = r.metrics if hasattr(r, "metrics") else r.extensions
+        target["certificate"] = dict(
+            **row,
+            objective=objective,
+            exhaustive=True,
+            candidates=len(log) - start,
+            accepted=len(winners),
+            evaluations=(len(log) - start) * len(cases),
+            pareto_axes=sorted(keys),
+            inventory=cards,
+        )
+
+    def ordering(item):
+        w = item[0]["worst"]
+        return (
+            w[metric] * (1 if metric in MINIMIZE else -1),
+            -w["good_qps"],
+            w["latency_p99_ms"],
+            w["peak_bytes"],
+        )
+
+    return [r for row, r in sorted(winners, key=ordering) if row["pareto"] or not only]
