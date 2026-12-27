@@ -1676,3 +1676,32 @@ class ExtensionTests(unittest.TestCase):
         self.assertNotEqual(trace, x)
         with self.assertRaises(ValueError):
             resample(trace, {"qps": 0}, 4)
+
+    def test_remote_draft_pool(self):
+        spec = {
+            "draft": Model(64, 1, 4, 2, 16, 128, 512, 4096),
+            "k": 2,
+            "acceptance": 1,
+            "draft_pool": {"workers": 2, "device": "h100", "latency_us": 5},
+        }
+        opts = {
+            "requests": [Request("a", 8, 7), Request("b", 8, 7)],
+            "experiment": {"speculation": spec},
+        }
+        x = predict(M, Plan(pp=2, batch=2), **opts)
+        w = x.timeline[0]["draft"]["workers"]
+        self.assertEqual(len(w), 2)
+        self.assertEqual(w[0]["input_bytes"], 36)
+        self.assertEqual(w[1]["output_bytes"], 8)
+        self.assertGreaterEqual(x.timeline[1]["start_ms"], w[0]["end_ms"])
+        self.assertEqual(x.metrics["speculation"]["total_cards"], 4)
+        self.assertFalse(search(M, 2, batches=[2], **opts))
+        self.assertTrue(search(M, 4, batches=[2], pp_sizes=[2], **opts))
+        self.assertAlmostEqual(
+            x.metrics["pipeline"]["stage_busy_ms"][-1],
+            sum(
+                e["end_ms"] - e["start_ms"]
+                for r in x.timeline
+                for e in r["pipeline"]["events"][-1:]
+            ),
+        )

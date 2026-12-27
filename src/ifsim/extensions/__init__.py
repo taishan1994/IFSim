@@ -102,6 +102,7 @@ def extended_predict(fn):
                     "k",
                     "heads",
                     "draft",
+                    "draft_pool",
                     "tree",
                     "seed",
                     "accepted",
@@ -116,6 +117,10 @@ def extended_predict(fn):
             from ..core import dimensions as check
 
             check(k=spec["k"], heads=spec.get("heads", 1))
+            if "draft_pool" in spec and (
+                "draft" not in spec or not isinstance(spec["draft_pool"], dict)
+            ):
+                raise ValueError("draft_pool requires draft and pool settings")
             if "draft" in spec and "heads" in spec:
                 raise ValueError("choose draft or heads")
             options["_speculation"] = spec

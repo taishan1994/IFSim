@@ -655,7 +655,8 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                                                      for row in timeline) for i in range(plan.pp)]}
     if streaming and spec:
         metrics["speculation"] = spec.report()
-        metrics["pipeline"]["stage_busy_ms"][-1] += spec.draft_ms
+        if not metrics["speculation"]["pool_cards"]:
+            metrics["pipeline"]["stage_busy_ms"][-1] += spec.draft_ms
     if import_cost:
         imports = [x["reshard"] for x in timeline if "reshard" in x] + (async_imports if streaming else [])
         metrics["reshard"] = {key: sum(e[key] for e in imports) for key in ("requests", "bytes", "ms")}

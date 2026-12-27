@@ -294,3 +294,9 @@ experiment = {
 到达流按种子隔离，接受流按种子和请求 ID 隔离。不同布局复用同一组到达，所有事件重新调度。runs 中的 arrival_ms、rounds、queue_ms 和 p99_latency_ms 分别给出时间戳、逐请求验证次数、平均排队和该次运行的尾延迟。ci95.p99_latency_ms 是各次 P99 均值的区间，合并样本的 P99 见 metrics.latency_ms.p99。
 
 示例使用 12 个合成请求，每轮输出 84 个 token，五轮验证次数分别为 31、36、37、30、32，DMA 峰值均为 2。示例采用高到达率以便让微型模型产生竞争。仿真固定请求个数和长度，包含尾部排空时间，结果不代表稳态可持续 QPS。
+
+## v1.20.30 独立 Draft GPU 池
+
+动态 speculation 同时传入 draft 和 `draft_pool={"workers":2,"tp":1,"device":"h100","link_gbps":50,"latency_us":5}`。search 从总卡数扣除 workers × tp 再枚举目标布局。predict 的 Plan 只描述目标，metrics.speculation.total_cards 包含两池。各 worker 独占一条双向串行通道，link_gbps 在这里按十进制 GB/s 计。单次往返毫秒数为 2L/1000+(输入字节+返回字节)/(带宽×10⁶)。每个 token ID 为 4 字节，首次发送历史，后续发送增量，重建后重新发送。
+
+按微批内已分配数量、空闲时间选 worker，后续请求保持亲和。各 worker 的排队、传输和独立模型算子按事件串联，返回前不能验证，其他 PP 微批可继续。timeline 中 draft.workers 列出传输和每轮生成。每个 worker 保守预留全部目标槽位的 Draft KV，容量按各自设备校验。目标峰值不包含远端常驻显存。

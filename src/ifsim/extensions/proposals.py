@@ -15,6 +15,7 @@ class Proposals:
         k,
         heads=1,
         draft=None,
+        draft_pool=None,
         tree=None,
         seed=0,
         acceptance=None,
@@ -102,6 +103,20 @@ class Proposals:
         hw = dma.fabric.hw
         start = t = max(clock[-1], record["end_ms"])
         depths = {key: self.depth[key] for g in ranks for key in g}
+        if self.independent and self.independent.cards:
+            events = self.independent.dispatch(
+                {l.id: j for j, l in chosen}, depths, record["end_ms"], self.tree
+            )
+            for e in events:
+                self.ready.update(dict.fromkeys(e["ids"], e["end_ms"]))
+                self.draft_ms += e["compute_ms"]
+            record["draft"] = {
+                "start_ms": record["end_ms"],
+                "end_ms": max(e["end_ms"] for e in events),
+                "workers": events,
+                "depths": depths,
+            }
+            return
         if self.independent:
             t, passes = self.independent.run(
                 ranks,
@@ -197,6 +212,9 @@ class Proposals:
     def report(self):
         return {
             "draft_reserved_bytes": self.independent.memory if self.independent else 0,
+            "pool_cards": self.independent.cards if self.independent else 0,
+            "total_cards": self.plan.cards
+            + (self.independent.cards if self.independent else 0),
             "seed": self.seed,
             "paths": self.paths,
             "draft_ms": self.draft_ms,

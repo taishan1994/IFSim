@@ -7,8 +7,24 @@ from ..continuous import Lane
 from ..schedule import Incompatible
 
 
+def pool_cards(pool):
+    from ..core import dimensions
+
+    if not isinstance(pool, dict) or set(pool) - {
+        "workers",
+        "tp",
+        "device",
+        "link_gbps",
+        "latency_us",
+    }:
+        raise ValueError("invalid draft_pool")
+    w, tp = pool.get("workers", 1), pool.get("tp", 1)
+    dimensions(workers=w, tp=tp)
+    return w * tp
+
+
 class Draft:
-    def __init__(self, model, plan, device, target, block, requests):
+    def __init__(self, model, plan, device, target, block, requests, pool=None):
         from ..pd import KERNEL_ENGINE
         from ..planner import predict
 
@@ -21,6 +37,31 @@ class Draft:
             for r in requests
         ):
             raise Incompatible("draft context too short")
+        self.cards = 0
+        self.events = []
+        self.sent = {}
+        if pool is not None:
+            from math import isfinite
+
+            from ..config import DEVICES
+
+            self.cards = pool_cards(pool)
+            self.free = [0.0] * pool.get("workers", 1)
+            self.speed = pool.get("link_gbps", 50)
+            self.delay = pool.get("latency_us", 0)
+            if (
+                not isfinite(self.speed)
+                or self.speed <= 0
+                or not isfinite(self.delay)
+                or self.delay < 0
+            ):
+                raise ValueError("invalid pool link")
+            name = pool.get("device")
+            if name is not None:
+                if name not in DEVICES:
+                    raise ValueError("unknown draft device")
+                device = DEVICES[name]
+            plan = Plan(tp=pool.get("tp", 1), batch=plan.requests)
         self.engine = predict(
             self.model,
             Plan(tp=plan.tp, batch=plan.batch),
@@ -75,8 +116,10 @@ class Draft:
                     size = work["hbm_bytes"]
                     link = work.get("link_bytes", 0) + work.get("intra_bytes", 0)
                 traffic.append([(0, 0, 0)] * stage + [(size, link, 0)])
-            end, segments = dma.stage(d, stage, t, service, traffic)
-            dma.reserved.extend(segments)
+            end, segments = t + service, []
+            if dma:
+                end, segments = dma.stage(d, stage, t, service, traffic)
+                dma.reserved.extend(segments)
             passes.append(
                 {
                     "start_ms": t,
@@ -88,3 +131,50 @@ class Draft:
             )
             t = end
         return t, passes
+
+    def dispatch(self, jobs, depths, now, tree):
+        groups = [[] for _ in self.free]
+        for key in depths:
+            owner = self.prefix.get(key, (None,))[0]
+            worker = (
+                owner[0]
+                if owner
+                else min(
+                    range(len(groups)), key=lambda i: (len(groups[i]), self.free[i])
+                )
+            )
+            groups[worker].append(key)
+        events = []
+        for i, g in enumerate(groups):
+            if not g:
+                continue
+            start = max(now, self.free[i])
+            sent = received = 0
+            for key in g:
+                j = jobs[key]
+                pos = j.context + 1
+                prev = self.sent.get(key, (None, 0))
+                generation = (j.preemptions, j.migrations)
+                sent += 4 * (pos - (prev[1] if prev[0] == generation else 0))
+                self.sent[key] = (generation, pos)
+                received += 4 * sum(tree[: depths[key]])
+            compute = start + self.delay / 1000 + sent / (self.speed * 1e6)
+            finish, passes = self.run(
+                [g], jobs, {key: depths[key] for key in g}, i, 0, None, compute, tree
+            )
+            end = finish + self.delay / 1000 + received / (self.speed * 1e6)
+            self.free[i] = end
+            events.append(
+                {
+                    "worker": i,
+                    "ids": g,
+                    "start_ms": start,
+                    "end_ms": end,
+                    "queue_ms": start - now,
+                    "input_bytes": sent,
+                    "output_bytes": received,
+                    "compute_ms": finish - compute,
+                    "passes": passes,
+                }
+            )
+        return events

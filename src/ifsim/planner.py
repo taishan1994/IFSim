@@ -329,7 +329,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("copy streams and DMA queues require requests")
     if _speculation and "draft" in _speculation:
         from .extensions.draft import Draft
-        _speculation = dict(_speculation, draft=Draft(_speculation["draft"], plan, device, model, block, requests))
+        _speculation = dict(_speculation, draft=Draft(_speculation["draft"], plan, device, model, block, requests, _speculation.get("draft_pool")))
     if isinstance(serving, dict):
         serving = ServingConfig(**serving)
     if serving is not None and (requests is None or not isinstance(serving, ServingConfig)):
@@ -1157,7 +1157,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         summary["scratch"] = max(entry["scratch"] for entry in entries)
         metadata.append(dict(summary))
         weight_bytes = summary["payload"]+summary["scales"]+summary["zeros"]
-        if last and _speculation is not None:
+        if last and _speculation is not None and "draft_pool" not in _speculation:
             weight_bytes += (_speculation["draft"].memory if "draft" in _speculation else
                              2*m.hidden*ceil(m.vocab/p.tp)*_speculation.get("heads", 1))
         layout.append((weight_bytes, depth, routed, gdn_count, last))
@@ -1538,6 +1538,12 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
     for b in batches:
         dimensions(batch=b)
     results = []
+    spec = (kwargs.get("experiment") or {}).get("speculation", {})
+    if "draft_pool" in spec:
+        from .extensions.draft import pool_cards
+        cards -= pool_cards(spec["draft_pool"])
+        if cards < 1:
+            return []
     divisors = [i for i in range(1, cards+1) if cards % i == 0]
     sizes = [kwargs.get("prefill_chunk_size")]
     if chunk_sizes is not None:
