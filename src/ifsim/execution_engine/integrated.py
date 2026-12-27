@@ -98,6 +98,10 @@ def lower(program, graph, plan, resources, policy, times, work, *, topology, pha
         from ifsim.hardware.traffic import price_traffic
 
         price_traffic(steps, resources, policy.transactions, stats, phase)
+    if policy.buffering:
+        from ifsim.hardware.inner_loop import price_pipeline
+
+        price_pipeline(steps, resources, policy.buffering, stats)
     # Price in the order of the actual PP layout, never in template order.
     for step in steps:
         if step.demand is not None and policy.kernel_us:

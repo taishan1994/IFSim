@@ -75,10 +75,36 @@ class Transactions:
 
 
 @dataclass(frozen=True)
+class Buffering:
+    tile_k: int | None = None
+    buffers: int | None = None
+    issue_gops: float | None = None
+    latency_us: float = 0
+    bank_conflict: int = 1
+    smem_bytes: int | None = None
+    loader_fraction: float | None = None
+
+    def __post_init__(self):
+        from ifsim.hardware.core import positive
+
+        dimensions(bank_conflict=self.bank_conflict)
+        for k in ("buffers", "tile_k", "smem_bytes"):
+            v = getattr(self, k)
+            if v is not None:
+                dimensions(**{k: v})
+        nonnegative(latency_us=self.latency_us)
+        if self.issue_gops is not None:
+            positive(issue_gops=self.issue_gops)
+        if self.loader_fraction is not None and not 0 < self.loader_fraction < 1:
+            raise ValueError("loader_fraction must be in (0,1)")
+
+
+@dataclass(frozen=True)
 class Integration:
     auto: bool = True
     kernel_us: float = 0
     trace: bool = False
+    buffering: object = None
     transactions: object = None
     fusion: object = None
 
@@ -86,6 +112,7 @@ class Integration:
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
         nonnegative(kernel_us=self.kernel_us)
+        section(self, "buffering", Buffering, self.auto)
         section(self, "transactions", Transactions, self.auto)
         section(self, "fusion", Fusion, self.auto)
 

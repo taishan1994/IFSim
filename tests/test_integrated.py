@@ -176,3 +176,60 @@ class Transactions(unittest.TestCase):
             )
             self.assertGreater(a.prefill_work["integrated_hbm_bytes"], 0)
             self.assertGreater(a.tpot_ms, 0)
+
+
+class Buffering(unittest.TestCase):
+    def test_recurrence(self):
+        from ifsim.hardware.inner_loop import pipeline_time
+
+        for count in (1, 2, 17):
+            for n in (1, 2, 3):
+                for a, b in [(1, 2), (3, 1)]:
+                    r = price(
+                        theory={
+                            "buffering": dict(
+                                tiles=count,
+                                buffers=n,
+                                load_bytes=0,
+                                latency_us=a,
+                                flops=0,
+                                issue_ops=1000 * b,
+                                issue_gops=1,
+                            )
+                        }
+                    )
+                    self.assertAlmostEqual(
+                        r.extensions["theory"]["buffering"]["ms"],
+                        pipeline_time(count, n, a / 1000, b / 1000),
+                    )
+
+    def test_buffered_time_and_constraints(self):
+        def run(n):
+            return price(
+                integrated=dict(
+                    auto=False, buffering=dict(buffers=n, tile_k=32), trace=True
+                )
+            )
+
+        a, b = run(1), run(2)
+        self.assertGreater(a.ttft_ms, b.ttft_ms)
+        self.assertGreater(a.tpot_ms, b.tpot_ms)
+        self.assertGreater(b.tpot_ms, price().tpot_ms)
+        self.assertAlmostEqual(
+            a.tpot_ms - price().tpot_ms, a.decode_work["integrated_pipeline_delta_ms"]
+        )
+        self.assertFalse(
+            s.search(M, 1, batches=[1], integrated=dict(buffering=dict(smem_bytes=1)))
+        )
+        with self.assertRaises(ValueError):
+            price(integrated=dict(buffering=dict(buffers=0)))
+
+    def test_profile(self):
+        a = price(performance_model="hardware_aware", integrated=dict(trace=True))
+        r = a.execution["integrated_trace"][0]
+        self.assertEqual(
+            r["summary"]["pipeline_steps"],
+            sum(k.get("k_tiles", 0) for k in r["kernels"]),
+        )
+        self.assertGreater(r["summary"]["pipeline_steps"], 0)
+        self.assertAlmostEqual(sum(k["ms"] for k in r["kernels"]), r["summary"]["ms"])

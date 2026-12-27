@@ -27,3 +27,9 @@ print(x.ttft_ms, x.tpot_ms, x.output_tps)
 例如 `integrated={'transactions':{'sector':32,'offset':2,'row_padding':4,'l2_bytes':1048576,'l2_gbs':8000,'warm_weights':True}}`。矩阵输入、权重（含比例因子）与输出分开取整。连续区间按首地址偏移与总跨度向上取整，非零行间距按每行起点对事务大小的模周期求和。其他内核采用单区间上界假设，不能还原未知地址分布。
 
 自动设置 sector 为 32 字节，偏移与行间距为零，未给容量时不假定跨核命中。提供容量时采用全相联、写穿的对象 LRU，按阶段隔离。只有已知消费者的直接中间量可复用，权重仅在 warm_weights 开启时以稳态相同 Decode 的前一轮预热，关闭时各轮冷起。重放不把未采纳的调度候选当作已执行访问。有效 HBM 字节等于 transaction_bytes 减 l2_hit_bytes；若给定 L2 速率或硬件 profile，命中仍占片上服务时间。默认硬件 Tile 内重复访问由原 scenario 处理，不再次扣减。
+
+## v2.8.4 把 Tile 搬运、填充和排空接入 GEMM
+
+自动读取硬件感知模式选中的 K Tile、缓冲级数、驻留和共享内存。理想模式采用 K=32、双缓冲、M/N 各至多 64 的分析假设。`integrated={'buffering':{'buffers':2,'latency_us':0.02,'issue_gops':100000,'bank_conflict':2}}` 可改写。硬件模式请用 execution_profile 选 K，避免 Tile 与驻留不一致。
+
+设 B=ceil(K/tile_k)。将矩阵读取服务和算力工作各分成 B 个等量段，掩码尾部已包含在原始工作量或硬件填充中。单缓冲取 B(L+C)，多缓冲取 L+C+(B−1)max(L,C)，再加一次输出写回与已有 CTA 延迟。L 为单段读时加搬运延迟，C 为算力、片上访存、指令发射各自耗时最大值除 B。可选 loader_fraction 将吞吐按角色拆分，bank_conflict 作用于有共享内存估算的硬件 profile。此式替代原矩阵时长，不叠加旧 Roofline 时间。超过共享内存预算的布局会被拒绝。
