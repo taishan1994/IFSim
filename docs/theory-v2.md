@@ -21,3 +21,7 @@
 ## v2.1.1 融合与重计算搜索
 
 `theory` 同时传 `tensors` 和 `fusion={'max_group':3,'launch_us':1}`，按连续区间动态规划最小串行时间。每个 kernel 可指定 flops、scalar_ops、registers、smem、barrier。每组耗时为启动加算力、标量与带宽时间的最大值。中间值只有消费者都在组内且无别名或 retain 时才扣读写；额外消费者按 recompute_flops 计费。限于用户提供的合法融合链和 BF16 峰值，寄存器及共享内存按组相加。
+
+## v2.2.0 访存事务与跨内核 L2 复用
+
+`theory={'transactions':{'line':128,'l2_bytes':256,'accesses':[{'tensor':'kv','indices':[0,64,1],'width':2}]}}` 以元素下标生成地址，每 warp 合并同一行。按给定顺序进行全相联 LRU，写分配不读旧行，脏行逐出时写回；flush 可计入结尾写回。指定 hit_rate 时关闭容量推导。省略 accesses 时重放 tensors 的输入输出，适合小块精确分析，复杂度随触及元素数增长。

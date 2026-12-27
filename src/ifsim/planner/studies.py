@@ -6,6 +6,7 @@ from ifsim.serving.router import route
 STUDIES = {
     "tensors": "operators.tensors",
     "fusion": "operators.fusion",
+    "transactions": "hardware.transactions",
     "capabilities": "planner.studies",
 }
 

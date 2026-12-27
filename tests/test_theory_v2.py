@@ -127,3 +127,20 @@ class Theory(unittest.TestCase):
                 ).extensions["theory"]["fusion"]
                 self.assertEqual(r["saved_bytes"], expected)
                 self.assertLessEqual(r["ms"], r["serial_ms"])
+
+    def test_v2_2_0(self):
+        def solve(x, **kw):
+            return s.predict(
+                M, theory=dict(transactions=dict(accesses=x, **kw))
+            ).extensions["theory"]["transactions"]
+
+        a = dict(tensor="x", width=2, indices=[0, 1, 2])
+        b = dict(a, indices=[0, 64, 128])
+        self.assertEqual(solve([a, a], l2_bytes=128)["hbm_bytes"], 128)
+        self.assertEqual(solve([b, b], l2_bytes=128)["hbm_bytes"], 768)
+        self.assertEqual(solve([dict(a, offset=127)])["hbm_bytes"], 256)
+        self.assertEqual(
+            solve([dict(a, write=True), a], l2_bytes=128, flush=True)["hbm_bytes"], 128
+        )
+        with self.assertRaises(ValueError):
+            solve([a], hit_rate=0.5, l2_bytes=128)
