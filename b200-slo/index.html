@@ -1115,7 +1115,7 @@
         <li class="md-nav__item">
   <a href="#_3" class="md-nav__link">
     <span class="md-ellipsis">
-      如何计算
+      只切换计价方式，选中的并发会变吗
     </span>
   </a>
   
@@ -1123,6 +1123,15 @@
       
         <li class="md-nav__item">
   <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      如何计算
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
     <span class="md-ellipsis">
       在本地复算
     </span>
@@ -2616,7 +2625,7 @@
         <li class="md-nav__item">
   <a href="#_3" class="md-nav__link">
     <span class="md-ellipsis">
-      如何计算
+      只切换计价方式，选中的并发会变吗
     </span>
   </a>
   
@@ -2624,6 +2633,15 @@
       
         <li class="md-nav__item">
   <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      如何计算
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
     <span class="md-ellipsis">
       在本地复算
     </span>
@@ -2678,7 +2696,64 @@
 |NVFP4|28|280|1950.975|6.943|31958.95|3994.87|达标|
 |NVFP4|29|290|2019.164|7.126|32254.99|4031.87|TTFT 超限|</p>
 <p>把并发从 9 提到 10 后，BF16 的 TPOT 仍低于 30 ms。瓶颈来自新请求等待 Prefill。8192 个输入 Token 可以一次处理，但每轮预算 16384，最多容纳两个完整提示词。遇到后台 Decode，还要为这些请求留出本轮的 Token 预算。吞吐提升不足以抵消首 Token 违约。</p>
-<h2 id="_3">如何计算<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h2 id="_3">只切换计价方式，选中的并发会变吗<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<p>同为 NVFP4，保持模型、单卡、请求到达规则、KV 类型、分块和时延上限不变。分别运行原模型和精细模型，候选限定为并发 26、27、28、29。每档仍有 10C 个请求，两种计算只更换算子和调度的计价规则。<a href="../data/nvfp4-boundary.csv">下载 8 个候选的完整 CSV</a>。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">并发</th>
+<th style="text-align: right;">原 TTFT (ms)</th>
+<th style="text-align: right;">精细 TTFT (ms)</th>
+<th style="text-align: right;">原 TPOT (ms)</th>
+<th style="text-align: right;">精细 TPOT (ms)</th>
+<th style="text-align: right;">原输出 Token/s</th>
+<th style="text-align: right;">精细输出 Token/s</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">26</td>
+<td style="text-align: right;">1891.205</td>
+<td style="text-align: right;">1809.767</td>
+<td style="text-align: right;">6.683</td>
+<td style="text-align: right;">6.576</td>
+<td style="text-align: right;">3850.88</td>
+<td style="text-align: right;">3914.65</td>
+</tr>
+<tr>
+<td style="text-align: right;">27</td>
+<td style="text-align: right;">1962.197</td>
+<td style="text-align: right;">1877.792</td>
+<td style="text-align: right;">6.870</td>
+<td style="text-align: right;">6.759</td>
+<td style="text-align: right;">3890.70</td>
+<td style="text-align: right;">3955.82</td>
+</tr>
+<tr>
+<td style="text-align: right;"><strong>28</strong></td>
+<td style="text-align: right;"><strong>2038.693</strong></td>
+<td style="text-align: right;"><strong>1950.975</strong></td>
+<td style="text-align: right;"><strong>7.058</strong></td>
+<td style="text-align: right;"><strong>6.943</strong></td>
+<td style="text-align: right;"><strong>3928.48</strong></td>
+<td style="text-align: right;"><strong>3994.87</strong></td>
+</tr>
+<tr>
+<td style="text-align: right;">29</td>
+<td style="text-align: right;">2109.828</td>
+<td style="text-align: right;">2019.164</td>
+<td style="text-align: right;">7.246</td>
+<td style="text-align: right;">7.126</td>
+<td style="text-align: right;">3964.27</td>
+<td style="text-align: right;">4031.87</td>
+</tr>
+</tbody>
+</table>
+<p>同样是并发 28，原模型超过首 Token 上限 38.693 ms，精细模型余下 49.025 ms。两种模型都通过了 TPOT 约束。原模型在四档里选中并发 27，精细模型选中 28。这里改变的是理论预测和准入判断，不能将两档吞吐差当成更换推理软件带来的实测加速。</p>
+<p>复算时运行下面的命令，按 CSV 中的 <code>quant</code> 列分组比较。<code>nvfp4_legacy</code> 使用原模型，<code>nvfp4</code> 使用自动精细模型。</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>examples/integrated.py<span class="w"> </span>--sweep<span class="w"> </span>--legacy<span class="w"> </span>--quant<span class="w"> </span>nvfp4<span class="w"> </span>--batches<span class="w"> </span><span class="m">26</span><span class="w"> </span><span class="m">27</span><span class="w"> </span><span class="m">28</span><span class="w"> </span><span class="m">29</span><span class="w"> </span>--csv<span class="w"> </span>boundary.csv<span class="w"> </span>--save<span class="w"> </span>boundary.json
+</code></pre></div>
+<h2 id="_4">如何计算<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>固定工作负载</strong>。同一卡上执行 Prefill 和 Decode，批量上限与并发 C 相同。每个请求输入 8192、输出 1024，KV 为 BF16，chunk 上限为 8192，每轮最多 16384 个 Token。使用仓库的 Qwen3.8-27B 配置与 B200 峰值，TP、PP、DP、EP 均为 1。</li>
 <li><strong>闭环请求</strong>。初始提交 C 个请求，每完成一个就补一个，总计 10C 个。使用普通 Continuous Batching，显式开启精细计价。未提供主机和网络时延，不额外加入这些时间。每个请求第一个输出来自 Prefill，随后有 1023 个解码间隔。</li>
@@ -2686,7 +2761,7 @@
 <li><strong>吞吐</strong>。用末次交付时间减最早到达时间得到 T 毫秒。输入吞吐为 1000 × 10C × 8192 / T，输出吞吐为 1000 × 10C × 1024 / T。两者比值恒为 8。只在所有请求达标的候选中最大化输出吞吐。</li>
 <li><strong>适用范围</strong>。全部枚举给定的有限网格，未推断更高并发或其他输入分布。开放流量的最大可持续 QPS 还要考察到达过程、排队、丢弃和稳定性，见<a href="../traffic/">开放流量分析</a>。</li>
 </ul>
-<h2 id="_4">在本地复算<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
+<h2 id="_5">在本地复算<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h2>
 <p>先在仓库根目录运行 <code>python -m pip install -e .</code>，再选择一条命令。第一条快速复核一个边界，第二条重新执行全部 64 个候选。脚本只用 CPU 做理论计算，全量逐 Token 回放需要更长时间。</p>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>examples/integrated.py<span class="w"> </span>--sweep<span class="w"> </span>--quant<span class="w"> </span>bf16<span class="w"> </span>--batches<span class="w"> </span><span class="m">9</span><span class="w"> </span><span class="m">10</span><span class="w"> </span>--save<span class="w"> </span>edge.json
 python<span class="w"> </span>examples/integrated.py<span class="w"> </span>--sweep<span class="w"> </span>--quant<span class="w"> </span>bf16<span class="w"> </span>nvfp4<span class="w"> </span>--through<span class="w"> </span><span class="m">32</span><span class="w"> </span>--csv<span class="w"> </span>b200-slo.csv<span class="w"> </span>--save<span class="w"> </span>candidates.json

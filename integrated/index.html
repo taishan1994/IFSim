@@ -641,6 +641,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v2828" class="md-nav__link">
+    <span class="md-ellipsis">
+      v2.8.28 精细计价开关与同精度搜索对照
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3061,6 +3070,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v2828" class="md-nav__link">
+    <span class="md-ellipsis">
+      v2.8.28 精细计价开关与同精度搜索对照
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3328,6 +3346,21 @@ python<span class="w"> </span>examples/integrated.py<span class="w"> </span>--sw
 <li>执行 <code>python -m unittest discover -s tests -p validate_integrated_grid.py</code> 额外覆盖 H100、B200，五种量化、两种性能模式和多种模型及分片。对可行组合比较模板与逐核展开，对设备不支持的格式或无效 DCP 布局比较拒绝行为。</li>
 </ul>
 <p>所有数值均为本地配置驱动的理论预测。所给上限限定了网格内的可行解；达到某一档并不保证其他长度、硬件配置或线上负载也能达到相同吞吐。</p>
+<h2 id="v2828">v2.8.28 精细计价开关与同精度搜索对照<a class="headerlink" href="#v2828" title="Permanent link">&para;</a></h2>
+<p>普通 <code>predict</code>、<code>analyze</code> 和 <code>search</code> 保留旧默认值。<code>search(..., certify=...)</code> 省略 <code>integrated</code> 时自动使用精细模型。此前的版本会把复核模式下顶层显式传入的 False 或 None 当作省略。现在显式关闭在静态和动态回放中都生效。CLI 使用 <code>--integrated-config policy.json</code>，文件内容为 JSON 布尔值 <code>false</code> 时关闭。空对象 <code>{}</code> 表示启用自动配置。</p>
+<p>优先级由低到高为顶层、候选 variants、压力场景 cases。每条候选在自己的作用域计算，退出后还原先前设置。对同一批请求分别求两种策略的最优方案时可独立调用两次，避免将两个策略放在同一候选集中只返回一个第一名。</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">ifsim</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">s</span>
+
+<span class="n">tiny</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">Model</span><span class="p">(</span><span class="mi">128</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">256</span><span class="p">,</span> <span class="mi">512</span><span class="p">,</span> <span class="mi">4096</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">use_fine</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">):</span>
+    <span class="n">log</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">tiny</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">prompt</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">batches</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span>
+                    <span class="n">integrated</span><span class="o">=</span><span class="n">use_fine</span><span class="p">,</span> <span class="n">max_ttft_ms</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_tpot_ms</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+                    <span class="n">certify</span><span class="o">=</span><span class="p">{</span><span class="s2">"plans"</span><span class="p">:[{}],</span> <span class="s2">"multiple"</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span> <span class="s2">"keep"</span><span class="p">:</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"log"</span><span class="p">:</span><span class="n">log</span><span class="p">})</span>
+    <span class="k">if</span> <span class="n">rows</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">use_fine</span><span class="p">,</span> <span class="n">rows</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">plan</span><span class="o">.</span><span class="n">batch</span><span class="p">,</span> <span class="n">rows</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">metrics</span><span class="p">[</span><span class="s2">"certificate"</span><span class="p">][</span><span class="s2">"worst"</span><span class="p">])</span>
+</code></pre></div>
+<p>在<a href="../b200-slo/">单卡 B200 同精度对照</a>中，NVFP4 并发 28 的最大 TTFT 从 2038.693 ms 变为 1950.975 ms，最慢请求的平均 TPOT 从 7.058 ms 变为 6.943 ms。首 Token 上限 2 秒时，准入结果随计价方式改变。逐候选开关在此前版本已生效，此修复不改变原有的 64 档自动计价结果。</p>
 
 
 
