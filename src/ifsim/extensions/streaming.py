@@ -30,6 +30,7 @@ def replay(
     preemption,
     policy,
     transfer,
+    import_cost,
 ):
     def pages(j):
         n = j.planned_context
@@ -59,6 +60,7 @@ def replay(
 
     copies = []
     copying = None
+    dma_until = 0.0
     prices = {}
     now = 0.0
     while waiting or active:
@@ -169,8 +171,10 @@ def replay(
         )
         if inflight:
             wake = min(wake, inflight[0][0])
-        if copying is None and (
-            serving.dp_migration != "off" or serving.migration != "off"
+        if (
+            now >= dma_until
+            and copying is None
+            and (serving.dp_migration != "off" or serving.migration != "off")
         ):
             copying = choose_copy(
                 active,
@@ -190,6 +194,7 @@ def replay(
                 j, e = copying
                 d, i = e["dst_replica"], e["dst_rank"]
                 copies.append(e)
+                dma_until = e["end_ms"]
                 busy.add(j.request.id)
                 reserved[d][i] += pages(j)
                 counts[d][i] += 1
@@ -228,6 +233,7 @@ def replay(
                     (g, reserved[d][i], counts[d][i] - len(g))
                     for i, g in enumerate(groups)
                 ]
+                imported = import_cost(parts, d) if import_cost else None
                 probe = evaluate(parts, steps[d])
                 if not probe:
                     continue
@@ -237,6 +243,16 @@ def replay(
                     if name:
                         cost["cp_layout"] = name
                     profile = cost.pop("_profile")
+                    if imported:
+                        delay = max(0.0, dma_until - now)
+                        cost["reshard"] = dict(
+                            imported,
+                            queue_ms=delay,
+                            start_ms=now + delay,
+                            end_ms=now + delay + imported["ms"],
+                        )
+                        cost["ops_ms"]["kv_reshard"] = imported["ms"]
+                        profile[0] += delay + imported["ms"]
                     if cuda:
                         price_round(cuda, cost, parts, seen[d])
                         if pools and not pools[d].price(cost):
@@ -269,6 +285,8 @@ def replay(
                 seen[d].add(cost.pop("_graph_key"))
                 if pools:
                     pools[d].commit(cost.pop("_pool_pending"))
+            if "reshard" in cost:
+                dma_until = cost["reshard"]["end_ms"]
             clock[:] = [e["end_ms"] for e in events]
             steps[d] += 1
             for j, _ in chosen:

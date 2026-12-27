@@ -1165,3 +1165,45 @@ class ExtensionTests(unittest.TestCase):
         )
         self.assertAlmostEqual(a.ttft_ms, b.ttft_ms)
         self.assertEqual(a.peak.cache, b.peak.cache)
+
+    def test_layer_import(self):
+        layers = [
+            {"attention": "gqa", "ffn": "dense"},
+            {
+                "attention": "gdn",
+                "ffn": "dense",
+                "geometry": {
+                    "key_heads": 2,
+                    "value_heads": 2,
+                    "key_dim": 16,
+                    "value_dim": 16,
+                    "conv_kernel": 4,
+                },
+            },
+        ]
+        exp = {"architecture": {"layers": layers}}
+        opts = {
+            "experiment": exp,
+            "kv_source": Plan(tp=2),
+            "cached_tokens": 8,
+            "block": 4,
+            "attention_backend": "paged",
+        }
+        p = Plan(pp=2, cp=2, batch=2)
+        x = predict(
+            M, p, prompt=16, output=4, decode_batch=2, decode_history=12, **opts
+        )
+        bill = x.execution["reshard"]
+        self.assertEqual(bill["kv_bytes"], 2 * 8 * 2 * 2 * 16 * 2)
+        self.assertEqual(bill["state_bytes"], 2 * 2 * (4 * 2 * 16 * 16 + 2 * 4 * 96))
+        self.assertEqual(bill["bytes"], sum(f["bytes"] for f in bill["flows"]))
+        req = [Request("a", 16, 4), Request("b", 12, 3)]
+        a = predict(M, p, requests=req, **opts)
+        self.assertEqual(a.metrics["reshard"]["bytes"], bill["bytes"])
+        exp["pipeline"] = {"microbatch_size": 1, "streaming": True}
+        b = predict(M, p, requests=req, **opts)
+        self.assertEqual(b.metrics["reshard"]["bytes"], bill["bytes"])
+        self.assertEqual(b.metrics["reshard"]["requests"], 2)
+        self.assertTrue(
+            search(M, 4, pp_sizes=[2], cp_sizes=[2], batches=[2], requests=req, **opts)
+        )

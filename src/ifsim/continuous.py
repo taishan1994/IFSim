@@ -597,10 +597,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     streaming_moves = []
     if streaming:
         from .extensions.streaming import replay
-        if import_cost or serving.contention != "none" or serving.max_inflight != 1:
+        if serving.contention != "none" or serving.max_inflight != 1:
             raise ValueError("streaming PP uses a single copy engine without bandwidth arbitration")
         streaming_moves = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
-               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer)
+               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost)
     elif distributed:
         from .dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,

@@ -128,7 +128,7 @@ print(r.timeline[0]["pipeline"])
 
 ## v1.20.5 逐层架构原生计费与并行量化
 
-`experiment={"architecture":{"layers":[{"attention":"gqa","ffn":"dense"},{"attention":"gqa","ffn":"moe","experts":{"experts":4,"top":1,"expert_dim":128}}]}}` 用于两层模型。可与 Plan(tp=2,pp=2,ep=2)、B200、quant="nvfp4"、kv_dtype="fp8" 和 prefill_chunk_size=8 一起使用。各层在实际 chunk 与历史长度下生成算子，再由 Planner 按 quant_overrides、EP 分派及 TP 集合通信计价。各 PP 段按连续层分配。段权重按 payload、scales、zeros 累加，KV 和 GDN 状态按层求和，临时区取段内最大值。layers 数组给出每层归属、算子参数、物理存储、缓存字节及 Prefill 时间。从 v1.20.9 到 v1.20.11 依次接入 CP、Grouped MoE 和 CUDA Graph 池。自定义层使用静态请求，不混入背景 Decode 或外部 KV。
+`experiment={"architecture":{"layers":[{"attention":"gqa","ffn":"dense"},{"attention":"gqa","ffn":"moe","experts":{"experts":4,"top":1,"expert_dim":128}}]}}` 用于两层模型。可与 Plan(tp=2,pp=2,ep=2)、B200、quant="nvfp4"、kv_dtype="fp8" 和 prefill_chunk_size=8 一起使用。各层在实际 chunk 与历史长度下生成算子，再由 Planner 按 quant_overrides、EP 分派及 TP 集合通信计价。各 PP 段按连续层分配。段权重按 payload、scales、zeros 累加，KV 和 GDN 状态按层求和，临时区取段内最大值。layers 数组给出每层归属、算子参数、物理存储、缓存字节及 Prefill 时间。从 v1.20.9 到 v1.20.11 依次接入 CP、Grouped MoE 和 CUDA Graph 池。v1.20.16 至 v1.20.18 继续覆盖连续请求、背景 Decode 和外部 KV。
 
 ## v1.20.6 从理论输入推导接受率、命中率与能耗区间
 
@@ -146,13 +146,13 @@ ifsim predict examples/qwen3-8b --device b200 --batch 3 --pp 2 --prompt 6 --outp
 
 `predict(m, Plan(pp=2,batch=4), requests=trace, experiment={"pipeline":{"microbatch_size":1,"streaming":True}})`。每个副本维护各阶段可用时刻 F，按到达、首段释放和末段完成事件推进。微批每段起点为 max(上一段结束,F)，按各 EP 源重新计价并取阶段最大值。首段可用即可接入其他就绪请求。相同请求的后续 chunk 或 token 必须等该请求离开末段。timeline 中的 pipeline.events 使用绝对毫秒，metrics.pipeline 给出最大在途微批数和阶段忙时。DP 活跃时长按区间并集合计。默认 streaming=False 保留轮末补位。
 
-固定放置，按已知输出长度预留完整 KV 页直至请求完成，满额时排队。支持分块、闭环、TP、EP 与 CUDA Graph，SLO 用于排序和结果过滤。此路径不做抢占、动态迁移、自动 CP 布局和串行内核重放。
+默认已知输出长度，按完整 KV 页预留。支持分块、闭环、TP、EP 与 CUDA Graph，SLO 用于排序和结果过滤。在线预测、自动 CP、抢占和动态迁移见 v1.20.12 至 v1.20.14。流水时间线不启用串行内核重放。
 
 ## v1.20.8 投机解码各微批独立接受路径
 
 `experiment={"pipeline":{"batches":[1,2]},"speculation":{"k":2,"seed":7,"paths":[{"accepted":[1,2,1]},{"acceptance":[0.7,0.4]}]}}` 适用于 batch=3、output=8。每个微批给定逐轮接受数或逐深度条件概率，后者用 seed 与微批序号生成独立可复现的样本。每轮剩余 R 个输出时，深度取 min(k,R−1)，接受 a 个则提交 a+1 个。按本微批已提交长度重算草稿 Decode 和目标 Verify。拒绝节点回滚占用末段。各微批独立返回首段，按就绪时刻竞争同一组 PP 阶段。支持 MTP heads 和树宽上界，省略 paths 时沿用同步期望模型。
 
-speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微批实际模拟时刻。整批输出吞吐为请求数 × 输出长度 / 最晚完成秒数。整批 TTFT 取最慢首 token，token_slo 按微批大小加权。概率路径是单种子样本，同一微批内请求共享路径。草稿和验证共享各阶段，草稿模型需兼容相同并行度，临时 KV 按全批最大树宽总行数保守预留。
+speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微批实际模拟时刻。整批输出吞吐为请求数 × 输出长度 / 最晚完成秒数。整批 TTFT 取最慢首 token，token_slo 按微批大小加权。概率路径是单种子样本，使用 paths 时同一微批内共享路径，v1.20.15 新增 request_paths 可逐请求设置。草稿和验证共享各阶段，草稿模型需兼容相同并行度，临时 KV 按全批最大树宽总行数保守预留。
 
 ## v1.20.9 逐层架构与 CP、PCP、DCP
 
@@ -197,3 +197,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.17 逐层 Prefill 与背景 Decode 联合计费
 
 静态自定义层可设置 `prompt=32,output=5,prefill_chunk_size=8,decode_batch=3,decode_history=64,decode_steps=6`。前四轮中，按前景局部行数加背景行数合并投影与 FFN，注意力和 GDN 仍按序列历史单独执行。余下两轮与前景 Decode 继续合批，随后移除背景。每层 mixed_chunks 列出各 Prefill 块的局部行数、背景行数及历史。背景总输出为实际活动轮数 × decode_batch × DP × EP，KV 按最后活动位置预留，状态按同时存活的最大值计算，权重不因背景分支重复驻留。
+
+## v1.20.18 异构逐层 KV 导入与流水 DMA
+
+指定 `kv_source=Plan(tp=2),cached_tokens=8,block=4`，目标可采用另一组 TP、CP、PP。按每层源和目的阶段、KV head 或潜变量、有效窗口和位置余数构造传输。GDN 按两侧 TP 的最小公倍数分片状态，目标每个 CP 副本保留一份。所有层先汇总到 GPU 对，再按最忙发送和接收端估算读、链路、写和启动耗时。目的页表对同一阶段只计最长有效范围。静态模式只在首块导入前景 KV，背景 Decode 已驻留。连续模式按首次消费外部前缀的请求组导入，抢占丢弃后重建需要重新导入。streaming 模式导入与运行中迁移共享串行 DMA 队列，导入位于首段计算之前，reshard.queue_ms 记录排队。

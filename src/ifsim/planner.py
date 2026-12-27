@@ -418,7 +418,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             return reshard_kv(model, kv_source, target, initial_cache, device=device,
                               topology=topology, kv_dtype=kv_dtype, kv_group_size=kv_group_size,
                               block=block, page_bytes=attn.page_bytes if attn.paged else 0,
-                              startup_us=reshard_startup_us, routes=routes)
+                              startup_us=reshard_startup_us, routes=routes, custom=custom)
         if requests is not None:
             cached_tokens = 0
     elif reshard_startup_us:
@@ -472,8 +472,6 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     cost_for = lru_cache(maxsize=None)(quantized_linear)
     compute_hw = lru_cache(maxsize=None)(device.hardware)
     if custom:
-        if kv_source:
-            raise Incompatible("explicit layers need local KV")
         if prefix and any(z.window for z in shapes):
             raise Incompatible("shared prefix with windowed layers")
         for z, tag in custom:

@@ -1,6 +1,6 @@
 """Redistribute live cache rows between two disjoint device groups."""
 from collections import Counter, defaultdict
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from math import ceil, lcm
 
 from .config import DEVICES, Plan
@@ -42,7 +42,7 @@ def _stage(layer, plan, depth):
 
 def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topology=None,
                kv_dtype="bf16", kv_group_size=None, block=1, page_bytes=0,
-               startup_us=0., routes=None, row_start=0, include_state=True, layer=None):
+               startup_us=0., routes=None, row_start=0, include_state=True, layer=None, custom=None):
     """One synchronous import. Routes are (source group, target group, requests)."""
     from .planner import validate
 
@@ -51,29 +51,26 @@ def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topolog
         raise ValueError("invalid cache length or precision")
     if not 0 <= startup_us < float("inf") or type(page_bytes) is not int or page_bytes < 0:
         raise ValueError("invalid reshard startup or page width")
-    for plan in (source, target):
-        if not isinstance(plan, Plan):
-            raise ValueError("expected source and target Plan")
-        validate(model, plan)
-        copies = plan.tp if model.latent else max(1, plan.tp//model.kv_heads)
-        if plan.tp % plan.dcp or copies % plan.dcp:
-            raise Incompatible("DCP cannot partition available KV copies")
-    width = kv_width(model, kv_dtype, kv_group_size)
-    unit = round(width*(model.latent+model.rope+model.index_dim if model.latent else 2*model.dim))
-    heads = 1 if model.latent else model.kv_heads
-    local_heads = max(1, heads//target.tp)
     if type(row_start) is not int or not 0 <= row_start < tokens:
         raise ValueError("invalid first transferred position")
-    start = max(row_start, tokens-model.window) if model.window else row_start
-    intersections = position_counts(start, tokens, source.kv_ranks, target.kv_ranks)
     depth = model.layers
     if layer is not None and (type(layer) is not int or not 0 <= layer < depth):
         raise ValueError("invalid KV layer")
-    stages = Counter((_stage(i, source, depth), _stage(i, target, depth),
-                      bool(model.layer_types and model.layer_types[i] == "linear_attention"))
-                     for i in (range(depth) if layer is None else [layer]))
-    state = (4*model.value_heads*model.key_dim*model.value_dim+
-             2*model.conv_kernel*(2*model.key_heads*model.key_dim+model.value_heads*model.value_dim))
+    if not isinstance(source, Plan) or not isinstance(target, Plan):
+        raise ValueError("expected source and target Plan")
+    stages = Counter()
+    for idx in (range(depth) if layer is None else [layer]):
+        shape, kind = custom[idx] if custom else (model, model.layer_types[idx] if model.layer_types else None)
+        stages[_stage(idx, source, depth), _stage(idx, target, depth), kind == "linear_attention", shape] += 1
+    for plan in (source, target):
+        for _, _, recurrent, shape in stages:
+            validate(shape, replace(plan, ep=1) if custom and not shape.experts else plan)
+            if recurrent and (shape.key_heads % plan.tp or shape.value_heads % plan.tp):
+                raise Incompatible("GDN state cannot be split across source or destination TP")
+            copies = plan.tp if shape.latent else max(1, plan.tp//shape.kv_heads)
+            if plan.tp % plan.dcp or (not recurrent and copies % plan.dcp):
+                raise Incompatible("DCP cannot partition available KV copies")
+    start = min(max(row_start, tokens-z.window) if z.window else row_start for _, _, _, z in stages)
     src_groups, dst_groups = source.dp*source.ep, target.dp*target.ep
     if routes is None:
         routes = [(j % src_groups, j, target.batch) for j in range(dst_groups)]
@@ -97,29 +94,37 @@ def reshard_kv(model, source, target, tokens, *, device=DEVICES["h100"], topolog
         if not (0 <= src < src_groups and 0 <= dst < dst_groups):
             raise ValueError("invalid replica or EP index")
         count += batch
-        seen = set()
-        for (i, j, recurrent), layers in stages.items():
-            old = _owners(model, source, i, *divmod(src, source.ep), topology)
-            new = _owners(model, target, j, *divmod(dst, target.ep), topology)
+        seen = Counter()
+        for (i, j, recurrent, z), layers in stages.items():
+            old = _owners(z, source, i, *divmod(src, source.ep), topology)
+            new = _owners(z, target, j, *divmod(dst, target.ep), topology)
             if recurrent:
                 if not include_state:
                     continue
+                state = (4*z.value_heads*z.key_dim*z.value_dim+
+                         2*z.conv_kernel*(2*z.key_heads*z.key_dim+z.value_heads*z.value_dim))
                 pieces = lcm(source.tp, target.tp)
                 for h in range(pieces):
                     send(old[None, h*source.tp//pieces], new[None, h*target.tp//pieces],
                          batch*layers*(state//pieces))
                 state_total += batch*layers*state*target.prefill_ranks
                 continue
-            for a, b, rows in intersections:
+            first = max(row_start, tokens-z.window) if z.window else row_start
+            width = kv_width(z, kv_dtype, kv_group_size)
+            unit = round(width*(z.latent+z.rope+z.index_dim if z.latent else 2*z.dim))
+            heads = 1 if z.latent else z.kv_heads
+            local_heads = max(1, heads//target.tp)
+            for a, b, rows in position_counts(first, tokens, source.kv_ranks, target.kv_ranks):
                 for head in range(heads):
                     send(old[a, head], new[b, head], batch*layers*rows*unit)
             copies = target.tp*target.prefill_ranks//target.kv_ranks
-            kv_total += batch*layers*(tokens-start)*unit*local_heads*copies
-            if j not in seen and page_bytes:
+            kv_total += batch*layers*(tokens-first)*unit*local_heads*copies
+            layer_pages = ceil((tokens-first)/(target.kv_ranks*block))
+            if layer_pages > seen[j] and page_bytes:
                 for t in range(target.tp):
                     for gpu in new[None, t]:
-                        tables[offset+gpu] += batch*pages*page_bytes
-                seen.add(j)
+                        tables[offset+gpu] += batch*(layer_pages-seen[j])*page_bytes
+                seen[j] = layer_pages
     if not count:
         raise ValueError("expected nonempty routes")
     if sum(sent.values()) != kv_total+state_total:
