@@ -173,3 +173,14 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(x["accepted"] + x["dropped"], 4)
         self.assertGreater(x["replica_bytes"], 0)
         self.assertGreater(x["rerouted"], 0)
+
+    def test_output_path(self):
+        def run(**options):
+            return predict(M, prompt=32, output=4, token_slo={}, experiment={"output_path": options})
+
+        baseline = predict(M, prompt=32, output=4)
+        self.assertAlmostEqual(run(sample=False).ttft_ms, baseline.ttft_ms)
+        x = run(rtt_ms=2, tokenize_tps=32000, detokenize_tps=1000, top_k=16, stream_tokens=2)
+        self.assertGreater(x.ttft_ms, 5)
+        self.assertEqual(x.decode_intervals[0], 0)
+        self.assertAlmostEqual(x.output_tps, 4000 / x.extensions["output_path"]["visible_ms"][-1])

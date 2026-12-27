@@ -7,7 +7,7 @@ from ..config import DEVICES
 
 FEATURES = (
     ("graph",) + ("lifetime",) + ("locality",) + ("formats",) + ("pipeline",) + ("network",) + ("experts",)
-)
+) + ("output_path",)
 
 
 def run(result, model, options, experiment):

@@ -57,3 +57,7 @@ Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"pref
 ## v1.17.2 专家容量与副本选择
 
 `experts` 输入 routes[源卡][token][有序候选专家] 和 replicas 列表 [专家,目标卡]。每副本容量为 ceil(系数×总分配数/专家数)，选择最轻负载副本，超限 drop 或按候选顺序 reroute。对最慢卡按活跃权重、处理行数与收发端点重算阶段时间，cold 可加入副本复制时间。适用 BF16、PP=1、每层相同路由、无共享专家的基础 EP 模型，额外权重按单卡峰值保守计入。
+
+## v1.18.0 采样与用户可见延迟
+
+`experiment={"output_path":{"top_k":32,"top_p":0.9,"tokenize_tps":32000,"cpu_cores":8,"rtt_ms":2,"network_gbs":1}}`。按词表扫描、log₂K 比较及可选归一化估计采样；top_p 给出截断场景，合并局部候选按 K 估算。CPU 按请求波数计分词和反分词，queue_ms 为给定等待。GPU 逐步依赖已选 token，CPU 和出口可与下一步重叠。stream_tokens 控制合并发送，输出 logits、服务端 token 与用户可见时钟，关闭 sample 和所有附加项回到原模型。
