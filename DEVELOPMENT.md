@@ -6,6 +6,7 @@
 
 ## 2026-12-27 · v1.20.25（开发中）
 
+- 整体验证通过 456 项 unittest（含 51 项扩展专项），扩展目录、专项测试和新示例通过 Ruff。已复跑五种子示例、校验本地包版本、MkDocs 严格构建及浏览器左侧折叠菜单和六版章节。
 - **动态多种子联合仿真与搜索**。汇总每个种子的 DMA、投机、显存和抢占指标，按全部请求和区间重算 SLO，新增 CLI --kv-lookahead 和 examples/streaming_speculation.py。覆盖动态到达、外部导入、搜索过滤、复现性与单 token 边界。
 - 已通过对应的 Planner 专项测试，公式与使用说明见 docs/extensions.md。
 
