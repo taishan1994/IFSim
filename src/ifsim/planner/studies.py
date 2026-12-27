@@ -8,6 +8,7 @@ STUDIES = {
     "fusion": "operators.fusion",
     "transactions": "hardware.transactions",
     "buffering": "hardware.buffering",
+    "branches": "model.branches",
     "capabilities": "planner.studies",
 }
 

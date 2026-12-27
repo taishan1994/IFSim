@@ -151,6 +151,10 @@ def extended_predict(fn):
             assumptions = resolve(options, experiment, **experiment.pop("assumptions"))
         if static and isinstance(experiment, dict) and "architecture" in experiment:
             options["_layers"] = experiment["architecture"].get("layers")
+        if "pp_depths" in options:
+            if not static and any(options.get(k) is not None for k in ("traffic","agent","pd","prefix_cache")):
+                raise ValueError("pp_depths requires static or continuous input")
+            options["_layers"]=dict(depths=tuple(options.pop("pp_depths")),layers=options.get("_layers"))
         if static and slo is not None:
             options["exact_decode"] = True
         if review:

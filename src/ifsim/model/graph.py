@@ -31,7 +31,7 @@ class ModelGraph:
         return tuple((i - 1, i) for i in range(1, len(self.layers)))
 
 
-def compile_model(model, plan, *, overrides=(), preempt=None, custom=None):
+def compile_model(model, plan, *, overrides=(), preempt=None, custom=None, depths=None):
     from ifsim.serving.schedule import Incompatible
 
     if plan.pp > model.layers:
@@ -41,10 +41,12 @@ def compile_model(model, plan, *, overrides=(), preempt=None, custom=None):
     unique = {k.partition(".")[0] for k in overrides if "." in k}
     if preempt is not None:
         unique.add(str(preempt))
-    depths = tuple(
+    depths = tuple(depths) if depths is not None else tuple(
         model.layers // plan.pp + int(i < model.layers % plan.pp)
         for i in range(plan.pp)
     )
+    if len(depths)!=plan.pp or any(type(x) is not int or x<=0 for x in depths) or sum(depths)!=model.layers:
+        raise Incompatible("pp_depths must partition all layers")
     layers = []
     for stage, depth in enumerate(depths):
         for _ in range(depth):

@@ -168,3 +168,29 @@ class Theory(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             run(2, registers=256, register_limit=255)
+
+    def test_v2_3_0(self):
+        from dataclasses import replace
+
+        model = replace(M, layers=4)
+        nodes = [
+            dict(id=k, inputs=["x"], outputs=[k], ms=i, weight="w", bytes=8)
+            for i, k in enumerate("ab", 1)
+        ]
+        nodes.append(
+            dict(id="join", inputs=["a", "b", "x"], outputs=["out"], ms=1, stage=1)
+        )
+        p = s.Plan(pp=2)
+        x = s.predict(
+            model,
+            p,
+            pp_depths=[1, 3],
+            theory=dict(branches=dict(inputs=["x"], nodes=nodes)),
+        )
+        y = s.predict(model, p)
+        self.assertEqual(sum(x.stage_parameters), sum(y.stage_parameters))
+        self.assertLess(x.stage_parameters[0], y.stage_parameters[0])
+        r = x.extensions["theory"]["branches"]
+        self.assertEqual((r["ms"], r["weight_bytes"]), (3, [8, 0]))
+        with self.assertRaises(ValueError):
+            s.predict(model, p, pp_depths=[1, 1])

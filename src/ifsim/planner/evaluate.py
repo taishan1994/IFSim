@@ -213,6 +213,9 @@ def predict(
         dsa_barrier_ns,
     )
     tiled = attn.backend != "ideal"
+    depths = None
+    if isinstance(_layers,dict):
+        depths,_layers=_layers["depths"],_layers["layers"]
     custom = None
     if _layers is not None:
         from ifsim.model.architecture import compile_layers
@@ -541,6 +544,7 @@ def predict(
         m,
         p,
         overrides=overrides,
+        depths=depths,
         preempt=sm.preempt_layer if sm else None,
         custom=custom,
     )

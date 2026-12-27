@@ -29,3 +29,7 @@
 ## v2.2.1 异步搬运与多缓冲流水
 
 `theory={'buffering':{'tiles':8,'buffers':2,'load_bytes':4096,'flops':65536}}` 每块搬运等待上次搬运及同槽前块计算结束，计算等待数据就绪及前块计算结束。算力、issue_ops / issue_gops 和 smem_io × bank_conflict / smem_gbs 取最大时间。warps 可按 loader 和 compute 数量比例分配吞吐，省略时独享各自峰值。未传工作量时分别用 transactions 和 tensors 总量均分，适用于等长 Tile。
+
+## v2.3.0 张量分支与非均匀 PP
+
+`predict(..., pp_depths=[1,3])` 实际修改四层 PP2 的阶段归属和显存，静态与连续请求可用。`theory={'branches':{'inputs':['x'],'nodes':nodes}}` 另算给定子图。节点提供 id、inputs、outputs、stage、ms 或 flops 与 traffic，依张量名称推导残差、分叉、汇合。同阶段 weight 同名且 bytes 相等只驻留一次。跨阶段边若有传输耗时需显式插入传输节点。
