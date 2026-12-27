@@ -61,3 +61,7 @@ Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"pref
 ## v1.18.0 采样与用户可见延迟
 
 `experiment={"output_path":{"top_k":32,"top_p":0.9,"tokenize_tps":32000,"cpu_cores":8,"rtt_ms":2,"network_gbs":1}}`。按词表扫描、log₂K 比较及可选归一化估计采样；top_p 给出截断场景，合并局部候选按 K 估算。CPU 按请求波数计分词和反分词，queue_ms 为给定等待。GPU 逐步依赖已选 token，CPU 和出口可与下一步重叠。stream_tokens 控制合并发送，输出 logits、服务端 token 与用户可见时钟，关闭 sample 和所有附加项回到原模型。
+
+## v1.18.1 投机生成与有限输出回滚
+
+`experiment={"speculation":{"k":3,"acceptance":[0.8,0.6,0.4],"heads":2}}`。独立 draft 传 Model 字段映射，默认同规模副本，或用 heads 表示额外线性预测头。按条件接受率乘积得到各前缀概率，用有限长度递推截断最后一轮。Verify 由 Planner 以代表历史和候选节点数加一重新计算。tree 指每层候选数，按稠密因果上界计费，非精确树掩码。拒绝节点释放临时 KV，rollback_us 按节点计。accepted 指定逐轮接受数可还原具体轨迹；概率模式的间隔来自期望释放时间，不能解读为实测尾分布。

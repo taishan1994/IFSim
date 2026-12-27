@@ -184,3 +184,16 @@ class ExtensionTests(unittest.TestCase):
         self.assertGreater(x.ttft_ms, 5)
         self.assertEqual(x.decode_intervals[0], 0)
         self.assertAlmostEqual(x.output_tps, 4000 / x.extensions["output_path"]["visible_ms"][-1])
+
+    def test_speculation(self):
+        def run(a, **kw):
+            return predict(M, prompt=32, output=9, experiment={"speculation": dict(k=3, acceptance=a, **kw)})
+
+        self.assertEqual(run(0).extensions["speculation"]["rounds"], 8)
+        self.assertEqual(run(1).extensions["speculation"]["rounds"], 2)
+        x = run(0.5, heads=2, tree=[2, 3, 4], accepted=[3, 0, 3]).extensions["speculation"]
+        self.assertEqual(x["committed"], 8)
+        self.assertEqual(x["remaining_temporary_rows"], 0)
+        self.assertEqual(sum(v["submitted"] - v["accepted"] for v in x["trace"]), x["discarded"])
+        r = run([0.8, 0.6, 0.2])
+        self.assertAlmostEqual(sum(r.decode_intervals), r.tpot_ms * 8)
