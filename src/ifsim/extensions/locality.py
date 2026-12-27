@@ -1,6 +1,7 @@
 """Kernel-chain LRU and optional adjacent producer-consumer fusion."""
 
 from collections import Counter, OrderedDict
+
 from ..core import dimensions, positive
 from .engine import charge, device
 
@@ -79,7 +80,13 @@ def apply(
             time -= min(compute, io) * (tiles - 1) / tiles
         total += time
         rows.append(
-            dict(hbm_bytes=read + write + spill, hit_bytes=hit, fused_bytes=saved, spill_bytes=spill, ms=time)
+            {
+                "hbm_bytes": read + write + spill,
+                "hit_bytes": hit,
+                "fused_bytes": saved,
+                "spill_bytes": spill,
+                "ms": time,
+            }
         )
     if set(fuse) != seen:
         raise ValueError("unknown fusion")
@@ -88,5 +95,9 @@ def apply(
         raise ValueError("unknown phase entry")
     delta = total - sum(ledger[k] for k in set(replace_ops))
     return charge(
-        r, o, "locality", dict(kernels=rows, ms=total), **{"pre" if phase == "prefill" else "dec": delta}
+        r,
+        o,
+        "locality",
+        {"kernels": rows, "ms": total},
+        **{"pre" if phase == "prefill" else "dec": delta},
     )

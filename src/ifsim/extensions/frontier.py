@@ -8,7 +8,9 @@ def point(row, options, watts, hourly):
         m = row.metrics
         scope = m["search_metrics"]
         consumed = sum(x["card_ms"] for x in m["runs"])
-        completed = sum(x.get("met", False) for x in getattr(row, "tasks", row.requests))
+        completed = sum(
+            x.get("met", False) for x in getattr(row, "tasks", row.requests)
+        )
         volume = scope["good_qps"]
         latency = scope["latency_ms"]["p99"]
         cost = scope["cost_per_good_request"]
@@ -20,7 +22,7 @@ def point(row, options, watts, hourly):
         cost = consumed * hourly / (3600000 * completed) if hourly is not None else None
     else:
         raise ValueError("frontier requires static or open traffic search")
-    data = dict(rps=volume, latency_ms=latency, card_ms=consumed / completed)
+    data = {"rps": volume, "latency_ms": latency, "card_ms": consumed / completed}
     if watts is not None:
         data["joules"] = watts * data["card_ms"] / 1000
     if cost is not None:
@@ -68,12 +70,22 @@ def frontier(search, args, options, cases=None, watts=None, hourly=None, only=Tr
         }:
             raise ValueError("unsupported scenario variable")
         opts = {**options, **changes}
+        if isinstance(opts.get("device"), str):
+            from ..config import DEVICES
+
+            opts["device"] = DEVICES[opts["device"]]
+        if isinstance(opts.get("topology"), dict):
+            from ..theory import Topology
+
+            opts["topology"] = Topology(**opts["topology"])
         rows = base if name == "base" else search(*args, **opts)
         table = {}
         for row in rows:
             key = identity(row)
             if key in table:
-                raise ValueError("ambiguous candidate identity; fix secondary search axes")
+                raise ValueError(
+                    "ambiguous candidate identity; fix secondary search axes"
+                )
             table[key] = point(row, opts, watts, hourly)
         tables[name] = table
     keys = set.intersection(*(set(t) for t in tables.values()))
@@ -81,16 +93,22 @@ def frontier(search, args, options, cases=None, watts=None, hourly=None, only=Tr
     for key in keys:
         samples = {name: t[key] for name, t in tables.items()}
         ranges = {
-            k: [min(x[k] for x in samples.values()), max(x[k] for x in samples.values())]
+            k: [
+                min(x[k] for x in samples.values()),
+                max(x[k] for x in samples.values()),
+            ]
             for k in samples["base"]
         }
         changes = {
-            name: {k: v - samples["base"][k] for k, v in data.items()} for name, data in samples.items()
+            name: {k: v - samples["base"][k] for k, v in data.items()}
+            for name, data in samples.items()
         }
-        reports[key] = dict(samples=samples, ranges=ranges, delta=changes)
+        reports[key] = {"samples": samples, "ranges": ranges, "delta": changes}
 
     def vector(k):
-        return [-v[0] if name == "rps" else v[1] for name, v in reports[k]["ranges"].items()]
+        return [
+            -v[0] if name == "rps" else v[1] for name, v in reports[k]["ranges"].items()
+        ]
 
     def dominates(a, b):
         pairs = list(zip(vector(a), vector(b)))
@@ -107,7 +125,9 @@ def frontier(search, args, options, cases=None, watts=None, hourly=None, only=Tr
             name
             for name, t in tables.items()
             if any(
-                (tables["base"][key]["rps"] - tables["base"][x]["rps"]) * (t[key]["rps"] - t[x]["rps"]) < 0
+                (tables["base"][key]["rps"] - tables["base"][x]["rps"])
+                * (t[key]["rps"] - t[x]["rps"])
+                < 0
                 for x in keys
             )
         ]

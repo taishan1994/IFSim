@@ -1,6 +1,7 @@
 """Work-conserving DAG scheduling with dependencies and stream ordering."""
 
-from collections import defaultdict, Counter
+from collections import Counter, defaultdict
+
 from ..core import positive
 from ..fabric import rates
 from .engine import charge
@@ -49,7 +50,7 @@ def schedule(nodes):
                 finished.append(k)
         for k in finished:
             start = ready.pop(k)
-            done[k] = dict(start_ms=start, end_ms=now, elapsed_ms=now - start)
+            done[k] = {"start_ms": start, "end_ms": now, "elapsed_ms": now - start}
             for child in edges[k]:
                 pending[child].remove(k)
                 if not pending[child]:
@@ -63,15 +64,27 @@ def schedule(nodes):
         while key is not None:
             path.append(key)
             key = prev.get(key)
-    return dict(ms=now, events=done, critical_path=path[::-1], resource_ms=dict(usage))
+    return {
+        "ms": now,
+        "events": done,
+        "critical_path": path[::-1],
+        "resource_ms": dict(usage),
+    }
 
 
 def apply(r, m, o, prefill=None, decode=None):
     report = {}
     deltas = []
-    for phase, spec, ledger in [("prefill", prefill, r.prefill_ms), ("decode", decode, r.decode_ms)]:
+    for phase, spec, ledger in [
+        ("prefill", prefill, r.prefill_ms),
+        ("decode", decode, r.decode_ms),
+    ]:
         if spec is None:
-            nodes = [dict(id=k, ms=v, stream="serial") for k, v in ledger.items() if v > 0]
+            nodes = [
+                {"id": k, "ms": v, "stream": "serial"}
+                for k, v in ledger.items()
+                if v > 0
+            ]
             removed = sum(x["ms"] for x in nodes)
         else:
             nodes = []

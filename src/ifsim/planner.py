@@ -32,6 +32,7 @@ from .execution import Scenario, kernel_cost, resolve_execution
 from .kernels import rmsnorm, p2p
 from .theory import Topology
 from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS, Incompatible, Round, schedule
+from .extensions import extended_predict, extended_search
 from .precision import policy, quantized_linear, kv_width
 
 GIB = 2**30
@@ -253,8 +254,6 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
     return Memory(weight_bytes, cache, scratch+scratch_extra, reserve*GIB)
 
 
-from .extensions import extended_predict, extended_search
-
 @extended_predict
 def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             prompt=512, output=128, dtype="bf16", kv_dtype="bf16", reserve=2.0,
@@ -272,7 +271,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             kv_splits=None, page_entry_bytes=4, attention_saturation_ctas=None,
             dsa_layout="scattered", dsa_fusion=1, dsa_sinks=4, sliding_window=None,
             dsa_sort="presorted", dsa_transaction_bytes=0, dsa_gather_latency_ns=0,
-            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None, traffic=None):
+            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None, traffic=None, _microbatch=None):
     """Estimate serial chunk rounds followed by decode.
 
     Batch is the foreground count per replica. An optional background cohort
@@ -1071,7 +1070,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         def evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm):
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
-            program = Program() if cuda or requests is KERNEL_ENGINE else None
+            program = Program() if cuda or _microbatch or requests is KERNEL_ENGINE else None
             if lanes:
                 times, work, selected = phase(t, False, segment, lanes, sources, step,
                                               stages if not stages else None, rank, program, algorithm)
@@ -1124,6 +1123,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 if cost is None:
                     return None
                 costs[rank] = cost
+            if _microbatch:
+                from .extensions.pipeline import round_pipeline
+                return round_pipeline(costs[0], parts[0], _microbatch, p.pp,
+                                      lambda group: evaluate_rank(0, group, pages, paused,
+                                          (sum(x.query for x in group),), step, None, algorithm))
             critical = max(costs, key=lambda i: costs[i]["ms"])
             result = dict(costs[critical])
             if pooled:
@@ -1479,11 +1483,11 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
                                                                      kv_splits=splits, dsa_fusion=fusion,
                                                                      dsa_fusion_mode=mode, moe=cfg, serving=serving, cuda=cuda, ep_policy=ep_policy))
             except Incompatible:
-                if kwargs.get("review_decode") or kwargs.get("requests") is not None or cfg is not None:
+                if kwargs.get("experiment") or kwargs.get("review_decode") or kwargs.get("requests") is not None or cfg is not None:
                     continue
                 break
             if not r.fits:
-                if kwargs.get("review_decode") or cfg is not None or kwargs.get("max_num_batched_tokens", DEFAULT_MAX_NUM_BATCHED_TOKENS):
+                if kwargs.get("experiment") or kwargs.get("review_decode") or cfg is not None or kwargs.get("max_num_batched_tokens", DEFAULT_MAX_NUM_BATCHED_TOKENS):
                     continue
                 break
             if kwargs.get("target_ttft_ms") is not None and not r.ttft_slo["met"]:

@@ -1,12 +1,16 @@
 """Tensor transport including conversion at both endpoints."""
 
+import itertools
 from math import ceil
+
 from ..core import dimensions, positive
 from ..precision import policy
 from .engine import charge, device
 
 
-def apply(r, m, o, tensors, link_gbs=None, conversion_gops=None, alignment=1, source_gbs=None):
+def apply(
+    r, m, o, tensors, link_gbs=None, conversion_gops=None, alignment=1, source_gbs=None
+):
     dimensions(alignment=alignment)
     gpu = device(o)
     link = gpu.link if link_gbs is None else link_gbs
@@ -25,19 +29,32 @@ def apply(r, m, o, tensors, link_gbs=None, conversion_gops=None, alignment=1, so
             payload, scale, zero = fmt.storage(k, n)
             total = ceil((payload + scale + zero) / alignment) * alignment
             sizes.append(
-                dict(payload=payload * copies, scale=scale * copies, zero=zero * copies, bytes=total * copies)
+                {
+                    "payload": payload * copies,
+                    "scale": scale * copies,
+                    "zero": zero * copies,
+                    "bytes": total * copies,
+                }
             )
         a, b, c = [x["bytes"] for x in sizes]
         convert = []
-        for x, y in zip(formats, formats[1:]):
+        for x, y in itertools.pairwise(formats):
             ops = 0
             if x != y:
                 for fmt in [x, y]:
                     if fmt.weight not in ("bf16", "fp16"):
-                        ops += 1 + int(fmt.zero_point) + int(fmt.weight in ("int4", "nvfp4"))
+                        ops += (
+                            1
+                            + int(fmt.zero_point)
+                            + int(fmt.weight in ("int4", "nvfp4"))
+                        )
                 ops = max(1, ops)
             convert.append(k * n * copies * ops / (conversion * 1e6))
-        ms = max(a / (src * 1e6), convert[0]) + b / (link * 1e6) + max(c / (gpu.bandwidth * 1e6), convert[1])
+        ms = (
+            max(a / (src * 1e6), convert[0])
+            + b / (link * 1e6)
+            + max(c / (gpu.bandwidth * 1e6), convert[1])
+        )
         if t.get("per_token", False):
             dec += ms
         else:
@@ -45,8 +62,13 @@ def apply(r, m, o, tensors, link_gbs=None, conversion_gops=None, alignment=1, so
         if t.get("resident", False):
             resident += c
         rows.append(
-            dict(
-                name=t["name"], source=sizes[0], wire=sizes[1], target=sizes[2], conversion_ms=convert, ms=ms
-            )
+            {
+                "name": t["name"],
+                "source": sizes[0],
+                "wire": sizes[1],
+                "target": sizes[2],
+                "conversion_ms": convert,
+                "ms": ms,
+            }
         )
-    return charge(r, o, "formats", dict(tensors=rows), pre, dec, resident)
+    return charge(r, o, "formats", {"tensors": rows}, pre, dec, resident)

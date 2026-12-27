@@ -1,0 +1,45 @@
+{
+  "graph": {
+    "prefill": [
+      {
+        "id": "projection",
+        "operator": "qkv",
+        "stream": "compute",
+        "load": {
+          "hbm": 0.6
+        }
+      },
+      {
+        "id": "kv_import",
+        "ms": 0.4,
+        "stream": "dma",
+        "load": {
+          "hbm": 0.8
+        }
+      },
+      {
+        "id": "attend",
+        "operator": "attention",
+        "deps": [
+          "projection",
+          "kv_import"
+        ],
+        "stream": "compute",
+        "load": {
+          "hbm": 0.8
+        }
+      }
+    ]
+  },
+  "lifetime": {
+    "alignment": 256,
+    "allocations": [
+      {
+        "storage": "staging",
+        "bytes": 1048576,
+        "start": "kv_import",
+        "end": "attend"
+      }
+    ]
+  }
+}

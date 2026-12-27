@@ -1,0 +1,13 @@
+{
+  "cases": {
+    "long": {
+      "prompt": 1024
+    },
+    "low_bandwidth": {
+      "device": "h100"
+    }
+  },
+  "watts": 500,
+  "hourly": 5,
+  "only": false
+}

@@ -1,7 +1,8 @@
 """Image patches, shared model inventory and batched low-rank adapters."""
 
-from math import ceil
 from dataclasses import replace
+from math import ceil
+
 from ..core import dimensions, positive
 from ..schedule import Incompatible
 from .engine import charge, device
@@ -22,10 +23,14 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
     if vision:
         if r.extensions:
             raise ValueError("vision input must be expanded before other experiments")
-        h, w, patch, dim, depth = [vision[k] for k in ("height", "width", "patch", "hidden", "layers")]
+        h, w, patch, dim, depth = [
+            vision[k] for k in ("height", "width", "patch", "hidden", "layers")
+        ]
         images = vision.get("images", 1)
         merge = vision.get("merge", 1)
-        dimensions(h=h, w=w, patch=patch, dim=dim, depth=depth, images=images, merge=merge)
+        dimensions(
+            h=h, w=w, patch=patch, dim=dim, depth=depth, images=images, merge=merge
+        )
         rows = ceil(h / patch)
         cols = ceil(w / patch)
         patches = rows * cols
@@ -33,11 +38,16 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
         params = 3 * patch * patch * dim + depth * 12 * dim * dim + dim * m.hidden
         weights += 2 * params
         flops = (
-            images * p.batch * (2 * patches * (params - dim * m.hidden) + 4 * depth * patches**2 * dim)
+            images
+            * p.batch
+            * (2 * patches * (params - dim * m.hidden) + 4 * depth * patches**2 * dim)
             + 2 * p.batch * inserted * dim * m.hidden
         )
         workspace = 2 * p.batch * images * patches * dim * 4
-        vision_ms = max(flops / (gpu.bf16 * 1e9), (weights + workspace * depth) / (gpu.bandwidth * 1e6))
+        vision_ms = max(
+            flops / (gpu.bf16 * 1e9),
+            (weights + workspace * depth) / (gpu.bandwidth * 1e6),
+        )
         pre += vision_ms
         o = dict(o, prompt=o.get("prompt", 512) + inserted)
         r = predict(m, p, **o)
@@ -68,7 +78,7 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
         if a.get("cold"):
             loaded += size
     if active > p.batch:
-        raise ValueError("adapter requests exceed local batch")
+        raise Incompatible("adapter requests exceed local batch")
     for item in models:
         for tensor in item["tensors"]:
             key = ("weight", tensor["id"])

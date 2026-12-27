@@ -135,6 +135,9 @@ def main():
     parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
     parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
     parser.add_argument("--slo-scope",choices=["pooled","per_seed"],help="open traffic search aggregation")
+    parser.add_argument("--review-decode",action="store_true")
+    parser.add_argument("--token-slo",help="JSON object of token limits")
+    parser.add_argument("--holdout-seeds",type=int,nargs="+")
     parser.add_argument("--frontier",help="scenario envelope JSON file for search")
     parser.add_argument("--experiment",help="static Planner experiment JSON file")
     parser.add_argument("--traffic",help="open-loop TrafficConfig JSON file")
@@ -265,6 +268,16 @@ def main():
             with open(path, encoding="utf-8-sig") as f:
                 return Plan(**json.load(f))
 
+        if a.review_decode:
+            options["review_decode"]=True
+        if a.token_slo:
+            options["token_slo"]=json.loads(a.token_slo)
+            if not isinstance(options["token_slo"],dict):
+                parser.error("--token-slo needs a JSON object")
+        if a.holdout_seeds:
+            if a.command!="search" or not a.traffic:
+                parser.error("--holdout-seeds requires search with --traffic")
+            options["holdout_seeds"]=a.holdout_seeds
         if a.frontier:
             if a.command!="search":
                 parser.error("--frontier requires search")
@@ -421,7 +434,7 @@ def main():
             plan = Plan(*(1 if x is None else x for x in fixed))
             if a.command == "analyze":
                 report = analyze(model, plan, overlap_fraction=a.overlap or 0, **options)
-                if not a.traffic and not a.requests and not a.pd and not a.prefix_cache:
+                if not a.review_decode and not a.token_slo and not a.experiment and not a.traffic and not a.requests and not a.pd and not a.prefix_cache:
                     report["max_local_batch_capped_65536"] = max_batch(model, plan, **options)
                 print(json.dumps(report, indent=2))
                 return 0 if report["prediction"]["fits"] else 1
@@ -430,7 +443,7 @@ def main():
         parser.error(str(exc))
     if a.traffic or a.requests or a.pd or a.prefix_cache or a.cache_configs:
         print(json.dumps([asdict(r) for r in rows], indent=2))
-    elif a.frontier or a.experiment or a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
+    elif a.review_decode or a.token_slo or a.frontier or a.experiment or a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,
                                requests=r.plan.requests, cards=r.plan.cards) for r in rows],
                          indent=2))

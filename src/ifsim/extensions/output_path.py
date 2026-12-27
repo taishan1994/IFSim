@@ -1,7 +1,9 @@
 """Logits, token sampling, CPU service and final byte delivery."""
 
-from math import ceil, log2
+import itertools
 from dataclasses import replace
+from math import ceil, log2
+
 from ..core import dimensions, positive
 from .engine import charge, device
 
@@ -25,7 +27,12 @@ def apply(
     stream_tokens=1,
     sample=True,
 ):
-    dimensions(top_k=top_k, cores=cpu_cores, bytes_per_token=bytes_per_token, stream=stream_tokens)
+    dimensions(
+        top_k=top_k,
+        cores=cpu_cores,
+        bytes_per_token=bytes_per_token,
+        stream=stream_tokens,
+    )
     if not 0 < top_p <= 1 or top_k > m.vocab or min(queue_ms, scheduler_ms, rtt_ms) < 0:
         raise ValueError("invalid output path")
     if "pipeline" in r.extensions:
@@ -45,9 +52,19 @@ def apply(
     ops = (
         rows
         * width
-        * (1 + int(temperature) + 2 * int(penalties) + ceil(log2(top_k)) + (5 if top_p < 1 else 0))
+        * (
+            1
+            + int(temperature)
+            + 2 * int(penalties)
+            + ceil(log2(top_k))
+            + (5 if top_p < 1 else 0)
+        )
     )
-    sampling = max(ops / (gpu.scalar * 1e9), rows * width * 2 / (gpu.bandwidth * 1e6)) if sample else 0.0
+    sampling = (
+        max(ops / (gpu.scalar * 1e9), rows * width * 2 / (gpu.bandwidth * 1e6))
+        if sample
+        else 0.0
+    )
     # Merge local candidates before broadcasting the selected token.
     merge = rows * top_k * 8 * (p.tp - 1) if not o.get("gather_logits") else 0
     broadcast = 4 * rows * ceil(log2(p.tp * p.pp))
@@ -68,14 +85,18 @@ def apply(
             wire = max(host, wire) + transfer * count
             visible.extend([wire + rtt_ms / 2] * count)
     d = (visible[-1] - visible[0]) / max(1, n - 1)
-    report = dict(
-        logits_ms=inbound + scheduler_ms + r.ttft_ms,
-        server_ms=server,
-        visible_ms=visible,
-        sampling_ms=sampling,
-        sync_ms=sync,
-        tokenize_ms=cpu_in,
-        detokenize_ms=cpu_out,
+    report = {
+        "logits_ms": inbound + scheduler_ms + r.ttft_ms,
+        "server_ms": server,
+        "visible_ms": visible,
+        "sampling_ms": sampling,
+        "sync_ms": sync,
+        "tokenize_ms": cpu_in,
+        "detokenize_ms": cpu_out,
+    }
+    out = charge(
+        r, o, "output_path", report, visible[0] - r.ttft_ms, d - (r.tpot_ms or 0)
     )
-    out = charge(r, o, "output_path", report, visible[0] - r.ttft_ms, d - (r.tpot_ms or 0))
-    return replace(out, decode_intervals=tuple(b - a for a, b in zip(visible, visible[1:])))
+    return replace(
+        out, decode_intervals=tuple(b - a for a, b in itertools.pairwise(visible))
+    )

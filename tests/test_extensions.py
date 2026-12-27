@@ -1,6 +1,16 @@
 import unittest
 from dataclasses import replace
-from ifsim import Model, Plan, predict, search, Request, DEVICES, PDConfig, TrafficConfig
+
+from ifsim import (
+    DEVICES,
+    Model,
+    PDConfig,
+    Plan,
+    Request,
+    TrafficConfig,
+    predict,
+    search,
+)
 from ifsim.extensions import token_metrics
 
 M = Model(128, 2, 8, 2, 16, 256, 512, 4096)
@@ -8,15 +18,23 @@ M = Model(128, 2, 8, 2, 16, 256, 512, 4096)
 
 class ExtensionTests(unittest.TestCase):
     def test_metrics(self):
-        rows = [dict(ttft_ms=1, token_ms=[1, 2, 3, 13])]
+        rows = [{"ttft_ms": 1, "token_ms": [1, 2, 3, 13]}]
         self.assertTrue(token_metrics(rows, {"mean_tpot_ms": 5})["met"])
         self.assertFalse(token_metrics(rows, {"max_itl_ms": 5})["met"])
-        self.assertIsNone(predict(M, output=1, token_slo={}).extensions["tokens"]["mean_tpot_ms"])
-        self.assertFalse(search(M, 1, batches=[1], output=4, token_slo={"max_itl_ms": 1e-9}))
+        self.assertIsNone(
+            predict(M, output=1, token_slo={}).extensions["tokens"]["mean_tpot_ms"]
+        )
+        self.assertFalse(
+            search(M, 1, batches=[1], output=4, token_slo={"max_itl_ms": 1e-9})
+        )
         for opts in [
-            dict(requests=[Request("x", 8, 4)]),
-            dict(pd=PDConfig(prefill_device="h100")),
-            dict(traffic=TrafficConfig(qps=1000, duration_ms=10, warmup_ms=0, arrivals="regular")),
+            {"requests": [Request("x", 8, 4)]},
+            {"pd": PDConfig(prefill_device="h100")},
+            {
+                "traffic": TrafficConfig(
+                    qps=1000, duration_ms=10, warmup_ms=0, arrivals="regular"
+                )
+            },
         ]:
             r = predict(M, prompt=8, output=4, token_slo={}, **opts)
             self.assertEqual(r.metrics["tokens"]["intervals"], 3 * len(r.requests))
@@ -38,7 +56,10 @@ class ExtensionTests(unittest.TestCase):
         self.assertGreater(log[0]["midpoint_ms"], 3.5)
         self.assertEqual(sum(s["steps"] for s in log[0]["segments"]), 1023)
         self.assertEqual(len(log[0]["segments"]), 2)
-        self.assertEqual(search(M, 1, batches=[1, 2], candidate_log=log, max_ttft_ms=1e-8, output=2), [])
+        self.assertEqual(
+            search(M, 1, batches=[1, 2], candidate_log=log, max_ttft_ms=1e-8, output=2),
+            [],
+        )
         self.assertEqual(log[-1]["reason"], "max_ttft_ms")
 
     def test_crosscheck(self):
@@ -52,18 +73,23 @@ class ExtensionTests(unittest.TestCase):
     def test_graph(self):
         from ifsim.extensions.graph import schedule
 
-        nodes = [dict(id="gemm", ms=2, load={"hbm": 1}), dict(id="dma", ms=2, load={"hbm": 1})]
+        nodes = [
+            {"id": "gemm", "ms": 2, "load": {"hbm": 1}},
+            {"id": "dma", "ms": 2, "load": {"hbm": 1}},
+        ]
         self.assertEqual(schedule(nodes)["ms"], 4)
         nodes[1]["load"] = {"nic": 1}
         self.assertEqual(schedule(nodes)["ms"], 2)
         x = predict(M, experiment={"graph": {"prefill": nodes}})
         self.assertAlmostEqual(x.ttft_ms, predict(M).ttft_ms + 2)
         with self.assertRaises(ValueError):
-            schedule([dict(id=1, ms=2, deps=[1])])
-        self.assertAlmostEqual(predict(M, experiment={"graph": {}}).ttft_ms, predict(M).ttft_ms)
+            schedule([{"id": 1, "ms": 2, "deps": [1]}])
+        self.assertAlmostEqual(
+            predict(M, experiment={"graph": {}}).ttft_ms, predict(M).ttft_ms
+        )
 
     def test_lifetime(self):
-        a = dict(bytes=101, start=0, end=2, storage="kv")
+        a = {"bytes": 101, "start": 0, "end": 2, "storage": "kv"}
         alloc = [
             a,
             dict(a, start=1, end=3),
@@ -74,11 +100,15 @@ class ExtensionTests(unittest.TestCase):
         report = r.extensions["lifetime"][0]
         self.assertEqual(report["peak_extra"], 512)
         self.assertEqual(report["timeline"][-1]["used_bytes"], 0)
-        self.assertFalse(predict(M, experiment={"lifetime": {"allocations": [dict(a, bytes=2**40)]}}).fits)
+        self.assertFalse(
+            predict(
+                M, experiment={"lifetime": {"allocations": [dict(a, bytes=2**40)]}}
+            ).fits
+        )
         r = predict(
             M,
             experiment={
-                "graph": {"prefill": [dict(id="a", ms=1)]},
+                "graph": {"prefill": [{"id": "a", "ms": 1}]},
                 "lifetime": {"allocations": [dict(a, start="a", end="a")]},
             },
         )
@@ -86,14 +116,20 @@ class ExtensionTests(unittest.TestCase):
 
     def test_locality(self):
         ks = [
-            dict(reads={"x": 64}, writes={"y": 32}, compute_ms=0.1, tiles=8, tile_bytes=32),
-            dict(reads={"y": 32, "x": 64}, spill_bytes=10),
+            {
+                "reads": {"x": 64},
+                "writes": {"y": 32},
+                "compute_ms": 0.1,
+                "tiles": 8,
+                "tile_bytes": 32,
+            },
+            {"reads": {"y": 32, "x": 64}, "spill_bytes": 10},
         ]
 
         def replay(**kw):
-            return predict(M, experiment={"locality": dict(kernels=ks, smem_bytes=64, **kw)}).extensions[
-                "locality"
-            ]
+            return predict(
+                M, experiment={"locality": dict(kernels=ks, smem_bytes=64, **kw)}
+            ).extensions["locality"]
 
         self.assertEqual(replay()["kernels"][1]["hbm_bytes"], 116)
         self.assertEqual(replay(l2_bytes=96)["kernels"][1]["hit_bytes"], 96)
@@ -104,17 +140,19 @@ class ExtensionTests(unittest.TestCase):
             replay(buffers=3)
 
     def test_formats(self):
-        spec = dict(
-            name="K",
-            shape=[17, 2],
-            source="bf16",
-            wire={"weight": "int4", "group_size": 16},
-            target="fp8",
-            resident=True,
-        )
+        spec = {
+            "name": "K",
+            "shape": [17, 2],
+            "source": "bf16",
+            "wire": {"weight": "int4", "group_size": 16},
+            "target": "fp8",
+            "resident": True,
+        }
         result = predict(M, experiment={"formats": {"tensors": [spec]}})
         x = result.extensions["formats"]["tensors"][0]
-        self.assertEqual([x[k]["bytes"] for k in ["source", "wire", "target"]], [68, 26, 38])
+        self.assertEqual(
+            [x[k]["bytes"] for k in ["source", "wire", "target"]], [68, 26, 38]
+        )
         self.assertEqual(x["wire"]["scale"], 8)
         self.assertGreater(min(x["conversion_ms"]), 0)
         self.assertEqual(result.peak.activation - predict(M).peak.activation, 38)
@@ -135,19 +173,24 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(run(1, 1).ttft_ms, 10)
         self.assertEqual(run(4, 1).ttft_ms, 25)
         self.assertEqual(run(1, 3).extensions["pipeline"]["token_ms"], [[10, 20, 30]])
-        x = predict(M, Plan(batch=3, pp=2), output=4, experiment={"pipeline": {"batches": [1, 2]}})
+        x = predict(
+            M,
+            Plan(batch=3, pp=2),
+            output=4,
+            experiment={"pipeline": {"batches": [1, 2]}},
+        )
         self.assertEqual(len(x.extensions["pipeline"]["events"]), 16)
         self.assertAlmostEqual(x.output_tps, 12000 / x.extensions["pipeline"]["ms"])
 
     def test_network(self):
         def run(paths):
-            spec = dict(
-                links={"nic0": 10, "nic1": 10, "leaf": 20},
-                flows=[
-                    dict(id="tp", bytes=10000000, paths=[["nic0", "leaf"]]),
-                    dict(id="kv", bytes=10000000, paths=paths),
+            spec = {
+                "links": {"nic0": 10, "nic1": 10, "leaf": 20},
+                "flows": [
+                    {"id": "tp", "bytes": 10000000, "paths": [["nic0", "leaf"]]},
+                    {"id": "kv", "bytes": 10000000, "paths": paths},
                 ],
-            )
+            }
             return predict(M, experiment={"network": spec}).extensions["network"]
 
         self.assertEqual(run([["nic0", "leaf"]])["ms"], 2)
@@ -165,7 +208,9 @@ class ExtensionTests(unittest.TestCase):
                 Plan(ep=2),
                 prompt=2,
                 output=2,
-                experiment={"experts": dict(routes=[[[0, 1], [0, 2]], [[0, 3], [0, 2]]], **kw)},
+                experiment={
+                    "experts": dict(routes=[[[0, 1], [0, 2]], [[0, 3], [0, 2]]], **kw)
+                },
             ).extensions["experts"]
 
         self.assertEqual(run()["dropped"], 3)
@@ -176,25 +221,44 @@ class ExtensionTests(unittest.TestCase):
 
     def test_output_path(self):
         def run(**options):
-            return predict(M, prompt=32, output=4, token_slo={}, experiment={"output_path": options})
+            return predict(
+                M,
+                prompt=32,
+                output=4,
+                token_slo={},
+                experiment={"output_path": options},
+            )
 
         baseline = predict(M, prompt=32, output=4)
         self.assertAlmostEqual(run(sample=False).ttft_ms, baseline.ttft_ms)
-        x = run(rtt_ms=2, tokenize_tps=32000, detokenize_tps=1000, top_k=16, stream_tokens=2)
+        x = run(
+            rtt_ms=2, tokenize_tps=32000, detokenize_tps=1000, top_k=16, stream_tokens=2
+        )
         self.assertGreater(x.ttft_ms, 5)
         self.assertEqual(x.decode_intervals[0], 0)
-        self.assertAlmostEqual(x.output_tps, 4000 / x.extensions["output_path"]["visible_ms"][-1])
+        self.assertAlmostEqual(
+            x.output_tps, 4000 / x.extensions["output_path"]["visible_ms"][-1]
+        )
 
     def test_speculation(self):
         def run(a, **kw):
-            return predict(M, prompt=32, output=9, experiment={"speculation": dict(k=3, acceptance=a, **kw)})
+            return predict(
+                M,
+                prompt=32,
+                output=9,
+                experiment={"speculation": dict(k=3, acceptance=a, **kw)},
+            )
 
         self.assertEqual(run(0).extensions["speculation"]["rounds"], 8)
         self.assertEqual(run(1).extensions["speculation"]["rounds"], 2)
-        x = run(0.5, heads=2, tree=[2, 3, 4], accepted=[3, 0, 3]).extensions["speculation"]
+        x = run(0.5, heads=2, tree=[2, 3, 4], accepted=[3, 0, 3]).extensions[
+            "speculation"
+        ]
         self.assertEqual(x["committed"], 8)
         self.assertEqual(x["remaining_temporary_rows"], 0)
-        self.assertEqual(sum(v["submitted"] - v["accepted"] for v in x["trace"]), x["discarded"])
+        self.assertEqual(
+            sum(v["submitted"] - v["accepted"] for v in x["trace"]), x["discarded"]
+        )
         r = run([0.8, 0.6, 0.2])
         self.assertAlmostEqual(sum(r.decode_intervals), r.tpot_ms * 8)
 
@@ -203,29 +267,57 @@ class ExtensionTests(unittest.TestCase):
             m = Model.from_hf("examples/" + name)
             r = predict(m, prompt=32, output=2, experiment={"architecture": {}})
             self.assertEqual(len(r.extensions["architecture"]["layers"]), m.layers)
-        spec = [dict(attention="gqa", ffn="dense")] * 2
+        spec = [{"attention": "gqa", "ffn": "dense"}] * 2
         r = predict(M, output=2, experiment={"architecture": {"layers": spec}})
         self.assertEqual(r.stage_parameters, predict(M).stage_parameters)
-        spec[0] = dict(
-            attention="gdn",
-            ffn="moe",
-            geometry=dict(key_heads=2, value_heads=2, key_dim=16, value_dim=16, conv_kernel=4),
-            experts=dict(experts=4, top=2, expert_dim=128),
-        )
+        spec[0] = {
+            "attention": "gdn",
+            "ffn": "moe",
+            "geometry": {
+                "key_heads": 2,
+                "value_heads": 2,
+                "key_dim": 16,
+                "value_dim": 16,
+                "conv_kernel": 4,
+            },
+            "experts": {"experts": 4, "top": 2, "expert_dim": 128},
+        }
         x = predict(M, output=2, experiment={"architecture": {"layers": spec}})
         self.assertIn("router", x.extensions["architecture"]["layers"][0]["weights"])
         self.assertNotEqual(r.peak.weights, x.peak.weights)
         with self.assertRaises(ValueError):
-            predict(M, experiment={"architecture": {"layers": [dict(attention="other", ffn="dense")] * 2}})
+            predict(
+                M,
+                experiment={
+                    "architecture": {
+                        "layers": [{"attention": "other", "ffn": "dense"}] * 2
+                    }
+                },
+            )
 
     def test_multimodal(self):
         def run(**kw):
-            return predict(M, Plan(batch=2), prompt=8, output=3, experiment={"multimodal": kw})
+            return predict(
+                M, Plan(batch=2), prompt=8, output=3, experiment={"multimodal": kw}
+            )
 
-        self.assertEqual(run().ttft_ms, predict(M, Plan(batch=2), prompt=8, output=3).ttft_ms)
-        img = dict(height=32, width=32, patch=8, hidden=32, layers=2, merge=2)
-        t = dict(id="shared", bytes=1024)
-        x = run(vision=img, adapters=[dict(id="a", rank=8)], models=[dict(tensors=[t], cold=True)] * 2)
+        self.assertEqual(
+            run().ttft_ms, predict(M, Plan(batch=2), prompt=8, output=3).ttft_ms
+        )
+        img = {
+            "height": 32,
+            "width": 32,
+            "patch": 8,
+            "hidden": 32,
+            "layers": 2,
+            "merge": 2,
+        }
+        t = {"id": "shared", "bytes": 1024}
+        x = run(
+            vision=img,
+            adapters=[{"id": "a", "rank": 8}],
+            models=[{"tensors": [t], "cold": True}] * 2,
+        )
         info = x.extensions["multimodal"]
         self.assertEqual(info["loaded_bytes"], 1024)
         self.assertEqual(info["inserted_tokens"], 4)
@@ -242,15 +334,28 @@ class ExtensionTests(unittest.TestCase):
                 duration_ms=20,
                 warmup_ms=0,
                 scale_interval_ms=5,
-                tenants=[Tenant("A", prompt=prompt, output=output), Tenant("B", prompt=4, output=2)],
-                role_pool=dict(
-                    initial="H",
-                    mpc=dict(
-                        windows=3, season=1, prior_qps=1000, risk=0, class_aware=True, decode_lag_windows=1
-                    ),
-                ),
+                tenants=[
+                    Tenant("A", prompt=prompt, output=output),
+                    Tenant("B", prompt=4, output=2),
+                ],
+                role_pool={
+                    "initial": "H",
+                    "mpc": {
+                        "windows": 3,
+                        "season": 1,
+                        "prior_qps": 1000,
+                        "risk": 0,
+                        "class_aware": True,
+                        "decode_lag_windows": 1,
+                    },
+                },
             )
-            opts = dict(traffic=cfg, pd=PDConfig(prefill_device="h100"), prompt=16, output=4)
+            opts = {
+                "traffic": cfg,
+                "pd": PDConfig(prefill_device="h100"),
+                "prompt": 16,
+                "output": 4,
+            }
             rows = search(M, 1, batches=[4], holdout_seeds=[2], **opts)
             self.assertEqual(rows[0].metrics["holdout"]["seeds"], [2])
             with self.assertRaises(ValueError):
@@ -264,16 +369,25 @@ class ExtensionTests(unittest.TestCase):
         self.assertGreater(b[1]["incoming_d_ms"], a[1]["incoming_d_ms"])
 
     def test_frontier(self):
-        opts = dict(prompt=32, output=4, batches=[1, 2, 4])
+        opts = {"prompt": 32, "output": 4, "batches": [1, 2, 4]}
         rows = search(
-            M, 1, **opts, frontier=dict(watts=500, hourly=3, only=False, cases={"long": {"prompt": 128}})
+            M,
+            1,
+            **opts,
+            frontier={
+                "watts": 500,
+                "hourly": 3,
+                "only": False,
+                "cases": {"long": {"prompt": 128}},
+            },
         )
         self.assertEqual(len(rows), 3)
         for r in rows:
             info = r.extensions["frontier"]
             self.assertGreater(info["delta"]["long"]["latency_ms"], 0)
             self.assertAlmostEqual(
-                info["samples"]["base"]["joules"], info["samples"]["base"]["card_ms"] * 0.5
+                info["samples"]["base"]["joules"],
+                info["samples"]["base"]["card_ms"] * 0.5,
             )
         r = search(M, 1, **opts, frontier={})[0]
         self.assertNotIn("joules", r.extensions["frontier"]["ranges"])
@@ -284,7 +398,92 @@ class ExtensionTests(unittest.TestCase):
                 1,
                 **opts,
                 max_ttft_ms=0.05,
-                frontier=dict(cases={"slow": {"experiment": {"output_path": {"queue_ms": 10}}}}),
+                frontier={
+                    "cases": {"slow": {"experiment": {"output_path": {"queue_ms": 10}}}}
+                },
             ),
             [],
         )
+
+    def test_composition(self):
+        from ifsim import analyze
+
+        full = analyze(
+            M, output=4, token_slo={}, experiment={"output_path": {"stream_tokens": 8}}
+        )
+        self.assertEqual(full["prediction"]["tpot_ms"], 0)
+        self.assertEqual(full["prediction"]["extensions"]["tokens"]["max_itl_ms"], 0)
+        with self.assertRaisesRegex(ValueError, "replaced twice"):
+            predict(
+                M,
+                experiment={
+                    "graph": {"prefill": [{"id": "qkv", "operator": "qkv"}]},
+                    "network": {"links": {}, "flows": [], "replace_ops": ["qkv"]},
+                },
+            )
+        rows = search(
+            M,
+            2,
+            batches=[1, 4],
+            output=4,
+            pp_sizes=[2],
+            experiment={"pipeline": {"batches": [1, 3]}},
+        )
+        self.assertEqual([r.plan.batch for r in rows], [4])
+        log = []
+        self.assertEqual(
+            search(
+                M,
+                1,
+                batches=[1],
+                candidate_log=log,
+                output=3,
+                token_slo={"max_itl_ms": 1e-8},
+            ),
+            [],
+        )
+        self.assertEqual(log[0]["reason"], "token_slo")
+
+    def test_paired_seeds(self):
+        cfg = TrafficConfig(
+            qps=1000,
+            seeds=(3, 5),
+            arrivals="regular",
+            duration_ms=20,
+            warmup_ms=0,
+            slo_scope="per_seed",
+        )
+        opts = {
+            "prompt": 32,
+            "output": 3,
+            "traffic": cfg,
+            "token_slo": {"max_itl_ms": 1.0},
+            "batches": [4],
+        }
+        r = search(M, 1, frontier={"watts": 400}, holdout_seeds=[7], **opts)[0]
+        self.assertEqual(set(r.metrics["tokens"]["by_seed"]), {"3", "5"})
+        self.assertEqual(r.metrics["holdout"]["seeds"], [7])
+
+    def test_continuous_pipeline(self):
+        p = Plan(batch=3, pp=2, tp=2)
+        requests = [Request(str(i), 8, 3, 0.0001 if i == 2 else 0) for i in range(3)]
+
+        def run(size):
+            return predict(
+                M,
+                p,
+                requests=requests,
+                experiment={"pipeline": {"microbatch_size": size}},
+                token_slo={},
+            )
+
+        result = run(1)
+        first, second = result.timeline[:2]
+        self.assertLess(first["ms"], first["pipeline"]["serial_ms"])
+        self.assertEqual(len(second["pipeline"]["groups"]), 3)
+        self.assertEqual(result.metrics["tokens"]["intervals"], 6)
+        self.assertAlmostEqual(
+            run(3).elapsed_ms, predict(M, p, requests=requests).elapsed_ms
+        )
+        with self.assertRaises(ValueError):
+            run(0)

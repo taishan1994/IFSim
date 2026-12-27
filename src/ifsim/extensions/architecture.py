@@ -3,22 +3,23 @@
 from collections import Counter
 from dataclasses import replace
 from math import ceil
-from ..blocks import layer, moe, kv_heads
-from ..schedule import Incompatible
+
+from ..blocks import kv_heads, layer, moe
 from ..core import dimensions
+from ..schedule import Incompatible
 from .engine import charge, device
 
 
 def apply(r, m, o, layers=None):
     p = r.plan
     original = [
-        dict(
-            attention={"linear_attention": "gdn", "full_attention": "gated"}.get(
+        {
+            "attention": {"linear_attention": "gdn", "full_attention": "gated"}.get(
                 m.layer_types[i] if m.layer_types else "",
                 "dsa" if m.index_top else "mla" if m.latent else "gqa",
             ),
-            ffn="moe" if m.routed(i) else "dense",
-        )
+            "ffn": "moe" if m.routed(i) else "dense",
+        }
         for i in range(m.layers)
     ]
     if layers is None:
@@ -26,12 +27,12 @@ def apply(r, m, o, layers=None):
             r,
             extensions={
                 **r.extensions,
-                "architecture": dict(
-                    layers=original,
-                    stage_parameters=r.stage_parameters,
-                    stage_storage=r.stage_storage,
-                    total_local_parameters=sum(r.stage_parameters),
-                ),
+                "architecture": {
+                    "layers": original,
+                    "stage_parameters": r.stage_parameters,
+                    "stage_storage": r.stage_storage,
+                    "total_local_parameters": sum(r.stage_parameters),
+                },
             },
         )
     if len(layers) != m.layers:
@@ -67,26 +68,60 @@ def apply(r, m, o, layers=None):
         if set(spec) - {"attention", "ffn", "geometry", "experts"}:
             raise ValueError("unknown layer field")
         kind = spec["attention"]
-        if kind not in ("gqa", "gated", "gdn", "mla", "dsa") or spec["ffn"] not in ("dense", "moe"):
+        if kind not in ("gqa", "gated", "gdn", "mla", "dsa") or spec["ffn"] not in (
+            "dense",
+            "moe",
+        ):
             raise ValueError("unsupported layer")
         geom = spec.get("geometry", {})
-        if set(geom) - set(
-            "key_heads value_heads key_dim value_dim conv_kernel rotary_dim window latent q_rank nope rope value index_heads index_dim index_top intermediate".split()
-        ):
+        if set(geom) - {
+            "key_heads",
+            "value_heads",
+            "key_dim",
+            "value_dim",
+            "conv_kernel",
+            "rotary_dim",
+            "window",
+            "latent",
+            "q_rank",
+            "nope",
+            "rope",
+            "value",
+            "index_heads",
+            "index_dim",
+            "index_top",
+            "intermediate",
+        }:
             raise ValueError("unknown geometry")
-        cfg = dict(layer_types=(), experts=0, window=0 if m.layer_types else m.window)
+        cfg = {
+            "layer_types": (),
+            "experts": 0,
+            "window": 0 if m.layer_types else m.window,
+        }
         if kind not in ("mla", "dsa"):
             cfg.update(latent=0, index_top=0)
         if kind == "mla":
             cfg.update(index_top=0)
         cfg.update(geom)
+        if (kind in ("gqa", "gated", "gdn") and cfg.get("latent")) or (
+            kind != "dsa" and cfg.get("index_top")
+        ):
+            raise ValueError("attention kind conflicts with geometry")
         z = replace(m, **cfg)
         if kind in ("mla", "dsa") and not z.latent or kind == "dsa" and not z.index_top:
             raise ValueError("missing latent geometry")
         if kind == "gdn":
-            dimensions(k=z.key_heads, v=z.value_heads, conv=z.conv_kernel, kdim=z.key_dim, vdim=z.value_dim)
+            dimensions(
+                k=z.key_heads,
+                v=z.value_heads,
+                conv=z.conv_kernel,
+                kdim=z.key_dim,
+                vdim=z.value_dim,
+            )
             if z.value_heads % z.key_heads:
                 raise ValueError("invalid recurrent groups")
+        if z.intermediate % p.tp:
+            raise Incompatible("TP cannot divide FFN")
         tag = {"gdn": "linear_attention", "gated": "full_attention"}.get(kind, False)
         detailed = bool(m.layer_types) or o.get("detailed", False)
         ops = list(
@@ -108,7 +143,10 @@ def apply(r, m, o, layers=None):
             ex = spec.get("experts", {})
             if set(ex) - {"experts", "top", "expert_dim", "shared_dim"}:
                 raise ValueError("unknown expert geometry")
-            routed = replace(z, **dict(dict(experts=m.experts, dense_first=0, frequency=1), **ex))
+            routed = replace(
+                z,
+                **dict({"experts": m.experts, "dense_first": 0, "frequency": 1}, **ex),
+            )
             dimensions(experts=routed.experts)
             if routed.expert_dim % p.tp or routed.shared_dim % p.tp:
                 raise Incompatible("TP cannot divide expert")
@@ -129,9 +167,19 @@ def apply(r, m, o, layers=None):
             names[op.name] += op.work.on(hw).seconds * 1e3
             weights[op.name] += op.weights
         span = o.get("block", 1)
-        rows = ceil(min(prompt + output - 1, z.window or m.context) / span) * span * p.batch
-        width = z.latent + z.rope + z.index_dim if z.latent else 2 * kv_heads(z, p) * z.dim
-        kv = sum(op.work.state_bytes for op in ops) if kind == "gdn" else 2 * rows * width
+        rows = (
+            ceil(min(prompt + output - 1, z.window or m.context) / span)
+            * span
+            * p.batch
+        )
+        width = (
+            z.latent + z.rope + z.index_dim if z.latent else 2 * kv_heads(z, p) * z.dim
+        )
+        kv = (
+            sum(op.work.state_bytes for op in ops)
+            if kind == "gdn"
+            else 2 * rows * width
+        )
         return names, weights, kv
 
     audit = []
@@ -148,7 +196,8 @@ def apply(r, m, o, layers=None):
 
     def difference(step):
         return sum(
-            sum(build(y, prompt + step, True)[0].values()) - sum(build(x, prompt + step, True)[0].values())
+            sum(build(y, prompt + step, True)[0].values())
+            - sum(build(x, prompt + step, True)[0].values())
             for x, y in zip(original, layers)
             if x != y
         )
@@ -161,7 +210,7 @@ def apply(r, m, o, layers=None):
         r,
         o,
         "architecture",
-        dict(layers=audit, total_local_parameters=total),
+        {"layers": audit, "total_local_parameters": total},
         sum(pre.values()),
         sum(gaps) / max(1, len(gaps)),
     )

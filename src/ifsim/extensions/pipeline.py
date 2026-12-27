@@ -1,9 +1,11 @@
 """Forward-only stage queues with autoregressive feedback."""
 
+import itertools
 from dataclasses import replace
-from heapq import heappush, heappop
-from ..cuda import CudaConfig
+from heapq import heappop, heappush
+
 from ..core import dimensions, positive
+from ..cuda import CudaConfig
 from .engine import charge
 
 
@@ -38,23 +40,41 @@ def simulate(profiles, steps):
         end = start + ms
         free[k] = end
         busy += ms
-        events.append(dict(micro=i, token=j, stage=k, start_ms=start, end_ms=end, wait_ms=start - ready))
+        events.append(
+            {
+                "micro": i,
+                "token": j,
+                "stage": k,
+                "start_ms": start,
+                "end_ms": end,
+                "wait_ms": start - ready,
+            }
+        )
         if k + 1 < len(free):
             heappush(q, (end, i, j, k + 1))
         else:
             tokens[i].append(end)
             if j + 1 < steps:
                 heappush(q, (end, i, j + 1, 0))
-    return dict(ms=max(free), token_ms=tokens, events=events, bubble=1 - busy / (len(free) * max(free)))
+    return {
+        "ms": max(free),
+        "token_ms": tokens,
+        "events": events,
+        "bubble": 1 - busy / (len(free) * max(free)),
+    }
 
 
 def apply(r, m, o, batches, prefill=None, decode=None):
     from ..planner import predict
 
     p = r.plan
+    if prefill is None and decode is not None:
+        raise ValueError("provide both explicit stage arrays")
     steps = o.get("output", 128)
     if sum(batches) != p.batch or not batches or o.get("decode_batch"):
-        raise ValueError("partition the foreground batch only")
+        from ..schedule import Incompatible
+
+        raise Incompatible("partition the foreground batch only")
     for b in batches:
         dimensions(batch=b)
     if len(r.extensions):
@@ -86,7 +106,11 @@ def apply(r, m, o, batches, prefill=None, decode=None):
             row[0] += sub["overhead_ms"]
             for op in sub["program"]:
                 row[op["stage"]] += op["isolated_ms"]
-                if not is_dec and 0 <= op["layer"] < m.layers and op["op"] != "pipeline":
+                if (
+                    not is_dec
+                    and 0 <= op["layer"] < m.layers
+                    and op["op"] != "pipeline"
+                ):
                     layers[op["layer"]] += op["isolated_ms"]
             if is_dec:
                 dec.append(row)
@@ -95,7 +119,7 @@ def apply(r, m, o, batches, prefill=None, decode=None):
             raise ValueError("unsupported overlapping stage accounting")
         if b == max(batches):
             load, bounds = balance(layers, p.pp)
-            recommendation = dict(layer_ends=bounds, peak_prefill_layer_ms=load)
+            recommendation = {"layer_ends": bounds, "peak_prefill_layer_ms": load}
         if len(dec) != steps - 1 and steps > 1:
             from statistics import mean
 
@@ -104,8 +128,44 @@ def apply(r, m, o, batches, prefill=None, decode=None):
     report = simulate([profiles[b] for b in batches], steps)
     report.update(batches=batches, proposed_split=recommendation)
     times = [max(t) for t in zip(*report["token_ms"])]
-    gaps = [b - a for a, b in zip(times, times[1:])]
+    gaps = [b - a for a, b in itertools.pairwise(times)]
     out = charge(
-        r, o, "pipeline", report, times[0] - r.ttft_ms, sum(gaps) / max(1, len(gaps)) - (r.tpot_ms or 0)
+        r,
+        o,
+        "pipeline",
+        report,
+        times[0] - r.ttft_ms,
+        sum(gaps) / max(1, len(gaps)) - (r.tpot_ms or 0),
     )
     return replace(out, decode_intervals=tuple(gaps))
+
+
+def round_pipeline(full, part, size, stages, price):
+    """Keep the scheduler's full-round reservation and commit barrier."""
+    from collections import Counter
+    from math import isclose
+
+    lanes = part[0]
+    profiles, groups = [], []
+    times, work = Counter(), Counter()
+    for offset in range(0, len(lanes), size):
+        group = lanes[offset : offset + size]
+        item = full if len(group) == len(lanes) else price(group)
+        if item is None:
+            return None
+        row = [0.0] * stages
+        for stage, _, op in item["_program"]:
+            row[stage] += op.ms
+        if not isclose(sum(row), item["ms"], abs_tol=1e-9):
+            raise ValueError("stage trace differs from microbatch cost")
+        profiles.append([row])
+        groups.append([x.id for x in group])
+        times.update(item["ops_ms"])
+        work.update(item["work"])
+        if item["peak_bytes"] > full["peak_bytes"]:
+            full.update(peak_bytes=item["peak_bytes"], peak_stage=item["peak_stage"])
+    full.pop("_program")
+    report = simulate(profiles, 1)
+    report.update(groups=groups, serial_ms=sum(times.values()))
+    full.update(ms=report["ms"], pipeline=report, ops_ms=dict(times), work=dict(work))
+    return full

@@ -2,17 +2,25 @@
 
 from dataclasses import replace
 from functools import lru_cache
+
 from ..config import Model
 from ..core import dimensions
 from ..schedule import Incompatible
 from .engine import charge, device
 
 
-def apply(r, m, o, k, acceptance, draft=None, tree=None, heads=0, rollback_us=0, accepted=None):
+def apply(
+    r, m, o, k, acceptance, draft=None, tree=None, heads=0, rollback_us=0, accepted=None
+):
     from ..planner import predict
 
     dimensions(k=k)
-    if r.extensions or o.get("prefix") or o.get("cached_tokens") or o.get("decode_batch"):
+    if (
+        r.extensions
+        or o.get("prefix")
+        or o.get("cached_tokens")
+        or o.get("decode_batch")
+    ):
         raise ValueError("use speculation on a private synchronous baseline")
     if heads and draft is not None:
         raise ValueError("choose MTP heads or an independent draft")
@@ -23,14 +31,18 @@ def apply(r, m, o, k, acceptance, draft=None, tree=None, heads=0, rollback_us=0,
         raise ValueError("one width per depth")
     for w in widths:
         dimensions(width=w)
-    probs = list(acceptance) if isinstance(acceptance, (list, tuple)) else [acceptance] * k
+    probs = (
+        list(acceptance) if isinstance(acceptance, (list, tuple)) else [acceptance] * k
+    )
     if len(probs) != k or any(not 0 <= x <= 1 for x in probs) or rollback_us < 0:
         raise ValueError("invalid acceptance")
     n = o.get("output", 128) - 1
     start = o.get("prompt", 512)
     if not n:
-        return charge(r, o, "speculation", dict(rounds=0, committed=0))
-    if accepted is not None and any(type(x) is not int or not 0 <= x <= k for x in accepted):
+        return charge(r, o, "speculation", {"rounds": 0, "committed": 0})
+    if accepted is not None and any(
+        type(x) is not int or not 0 <= x <= k for x in accepted
+    ):
         raise ValueError("invalid trace")
     d = Model(**draft) if isinstance(draft, dict) else draft or m
     p = r.plan
@@ -38,7 +50,14 @@ def apply(r, m, o, k, acceptance, draft=None, tree=None, heads=0, rollback_us=0,
     pricing = {
         x: y
         for x, y in o.items()
-        if x not in ("prompt", "output", "exact_decode", "logits_to_keep", "prefill_chunk_size")
+        if x
+        not in (
+            "prompt",
+            "output",
+            "exact_decode",
+            "logits_to_keep",
+            "prefill_chunk_size",
+        )
     }
     initial = 0
     extra = 0
@@ -52,7 +71,9 @@ def apply(r, m, o, k, acceptance, draft=None, tree=None, heads=0, rollback_us=0,
     else:
         params = m.hidden * m.vocab / p.tp
         extra = heads * params * 2
-        draft_ms = max(2 * params * p.batch / (gpu.bf16 * 1e9), 2 * params / (gpu.bandwidth * 1e6))
+        draft_ms = max(
+            2 * params * p.batch / (gpu.bf16 * 1e9), 2 * params / (gpu.bandwidth * 1e6)
+        )
 
     @lru_cache(None)
     def cost(depth):
@@ -62,14 +83,27 @@ def apply(r, m, o, k, acceptance, draft=None, tree=None, heads=0, rollback_us=0,
         if history < start:
             raise Incompatible("tree exceeds model context")
         verify = predict(
-            m, p, prompt=history + queries, cached_tokens=history, output=1, logits_to_keep=queries, **pricing
+            m,
+            p,
+            prompt=history + queries,
+            cached_tokens=history,
+            output=1,
+            logits_to_keep=queries,
+            **pricing,
         )
         if not verify.fits:
             raise Incompatible("verify workspace")
         draft_time = draft_ms * (
-            nodes if not heads else sum(max(widths[i : i + heads]) for i in range(0, depth, heads))
+            nodes
+            if not heads
+            else sum(max(widths[i : i + heads]) for i in range(0, depth, heads))
         )
-        return nodes, draft_time, verify.ttft_ms, max(s.activation for s in verify.stages)
+        return (
+            nodes,
+            draft_time,
+            verify.ttft_ms,
+            max(s.activation for s in verify.stages),
+        )
 
     reach = [0.0] * (n + 1)
     elapsed = [0.0] * (n + 1)
@@ -112,23 +146,40 @@ def apply(r, m, o, k, acceptance, draft=None, tree=None, heads=0, rollback_us=0,
             for z in range(i, end):
                 releases[z] += value
             if accepted is not None:
-                trace.append(dict(start=i, submitted=nodes, accepted=j, committed=j + 1, released=released))
+                trace.append(
+                    {
+                        "start": i,
+                        "submitted": nodes,
+                        "accepted": j,
+                        "committed": j + 1,
+                        "released": released,
+                    }
+                )
     if abs(reach[n] - 1) > 1e-7 or abs(committed - n) > 1e-6:
         raise ArithmeticError("speculative probability mass lost")
     kv_per_row = max(s.cache for s in r.stages) / (start + n)
     extra += peak * kv_per_row + max(0, workspace - max(s.activation for s in r.stages))
-    report = dict(
-        rounds=rounds,
-        committed=committed,
-        discarded=discard,
-        trace=trace,
-        temporary_rows=peak,
-        remaining_temporary_rows=0,
-        expected_release_ms=releases,
-        verify=[
-            dict(depth=h, nodes=cost(h)[0], draft_ms=cost(h)[1], verify_ms=cost(h)[2])
-            for h in sorted(set([min(k, n - i - 1) for i in range(n) if reach[i]]))
+    report = {
+        "rounds": rounds,
+        "committed": committed,
+        "discarded": discard,
+        "trace": trace,
+        "temporary_rows": peak,
+        "remaining_temporary_rows": 0,
+        "expected_release_ms": releases,
+        "verify": [
+            {
+                "depth": h,
+                "nodes": cost(h)[0],
+                "draft_ms": cost(h)[1],
+                "verify_ms": cost(h)[2],
+            }
+            for h in sorted({min(k, n - i - 1) for i in range(n) if reach[i]})
         ],
+    }
+    out = charge(
+        r, o, "speculation", report, initial, elapsed[n] / n - r.tpot_ms, extra
     )
-    out = charge(r, o, "speculation", report, initial, elapsed[n] / n - r.tpot_ms, extra)
-    return replace(out, decode_intervals=tuple(b - a for a, b in zip([0.0, *releases], releases)))
+    return replace(
+        out, decode_intervals=tuple(b - a for a, b in zip([0.0, *releases], releases))
+    )

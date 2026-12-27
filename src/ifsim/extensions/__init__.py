@@ -1,7 +1,9 @@
 """Opt-in Planner extensions. Keep all legacy calls on their original paths."""
 
-from functools import wraps
+import itertools
 from dataclasses import replace
+from functools import wraps
+
 from ..continuous import distribution
 from ..core import positive
 
@@ -21,7 +23,7 @@ def token_metrics(rows, slo):
         times = row["token_ms"]
         ttft.append(row["ttft_ms"])
         if len(times) > 1:
-            g = [b - a for a, b in zip(times, times[1:])]
+            g = [b - a for a, b in itertools.pairwise(times)]
             gaps.extend(g)
             first.append(g[0])
             means.append(sum(g) / len(g))
@@ -30,12 +32,12 @@ def token_metrics(rows, slo):
         return sum(xs) / len(xs) if xs else None
 
     itl = distribution(gaps)
-    values = dict(
-        mean_tpot_ms=avg(means),
-        max_itl_ms=max(gaps, default=None),
-        p99_itl_ms=itl["p99"] if itl else None,
-        mean_ttft_ms=avg(ttft),
-    )
+    values = {
+        "mean_tpot_ms": avg(means),
+        "max_itl_ms": max(gaps, default=None),
+        "p99_itl_ms": itl["p99"] if itl else None,
+        "mean_ttft_ms": avg(ttft),
+    }
     return dict(
         **values,
         itl_ms=itl,
@@ -52,12 +54,37 @@ def extended_predict(fn):
     def wrapped(model, plan=None, **options):
         from ..config import Plan
 
-        plan = plan or Plan()
+        plan = Plan() if plan is None else plan
         experiment = options.pop("experiment", None)
         review = options.pop("review_decode", False)
         audit = options.pop("_candidate_log", None)
         slo = options.pop("token_slo", None)
-        static = all(options.get(k) is None for k in ("traffic", "requests", "pd", "prefix_cache", "agent"))
+        static = all(
+            options.get(k) is None
+            for k in ("traffic", "requests", "pd", "prefix_cache", "agent")
+        )
+        if (
+            options.get("requests") is not None
+            and isinstance(experiment, dict)
+            and set(experiment) == {"pipeline"}
+            and set(experiment["pipeline"]) == {"microbatch_size"}
+            and all(
+                options.get(k) is None
+                for k in ("traffic", "pd", "prefix_cache", "agent")
+            )
+        ):
+            from ..core import dimensions
+
+            size = experiment["pipeline"]["microbatch_size"]
+            dimensions(microbatch_size=size)
+            if plan.ep != 1 or options.get("cuda") or options.get("moe"):
+                raise ValueError(
+                    "continuous pipeline requires EP=1 without CUDA or expert arbitration"
+                )
+            options["_microbatch"] = size
+            experiment = None
+        if experiment is not None and not static:
+            raise ValueError("experiment requires static Planner inputs")
         if static and slo is not None:
             options["exact_decode"] = True
         if review:
@@ -69,17 +96,17 @@ def extended_predict(fn):
             if experiment is not None:
                 from .engine import run
 
-                if not static:
-                    raise ValueError("experiment requires static Planner inputs")
                 result = run(result, model, options, experiment)
         except ValueError as exc:
             if audit is not None:
-                audit[0].append(dict(plan=vars(plan), reason=str(exc)))
+                audit[0].append({"plan": vars(plan), "reason": str(exc)})
             raise
         if review:
             approximate = fn(model, plan, **dict(options, exact_decode=False))
             if experiment is not None:
-                approximate = run(approximate, model, dict(options, exact_decode=False), experiment)
+                approximate = run(
+                    approximate, model, dict(options, exact_decode=False), experiment
+                )
             window = options.get("sliding_window", model.window)
             if window is None:
                 window = model.window
@@ -93,16 +120,20 @@ def extended_predict(fn):
                     page if options.get("attention_backend") == "paged" else None,
                 )
                 if not segments or key != segments[-1]["key"]:
-                    segments.append(dict(key=key, start=i, steps=0, ms=0.0))
+                    segments.append({"key": key, "start": i, "steps": 0, "ms": 0.0})
                 segments[-1]["steps"] += 1
                 segments[-1]["ms"] += gap
-            info = dict(
-                midpoint_ms=approximate.tpot_ms,
-                exact_ms=result.tpot_ms,
-                segments=segments,
-                relative_error=approximate.tpot_ms / result.tpot_ms - 1 if result.tpot_ms else None,
+            info = {
+                "midpoint_ms": approximate.tpot_ms,
+                "exact_ms": result.tpot_ms,
+                "segments": segments,
+                "relative_error": approximate.tpot_ms / result.tpot_ms - 1
+                if result.tpot_ms
+                else None,
+            }
+            result = replace(
+                result, extensions={**result.extensions, "decode_review": info}
             )
-            result = replace(result, extensions={**result.extensions, "decode_review": info})
             if audit is not None:
                 log, limits = audit
                 reason = "oom" if not result.fits else "accepted"
@@ -111,7 +142,11 @@ def extended_predict(fn):
                     ("max_tpot_ms", result.tpot_ms),
                     ("max_mixed_ms", result.mixed_max_ms),
                 ]:
-                    if limits.get(k) is not None and (v or 0) > limits[k] and result.fits:
+                    if (
+                        limits.get(k) is not None
+                        and (v or 0) > limits[k]
+                        and result.fits
+                    ):
                         reason = k
                         break
                 log.append(dict(plan=vars(plan), reason=reason, **info))
@@ -126,21 +161,34 @@ def extended_predict(fn):
                 pp = result.extensions["pipeline"]
                 report = token_metrics(
                     [
-                        dict(token_ms=row, ttft_ms=row[0])
+                        {"token_ms": row, "ttft_ms": row[0]}
                         for row, b in zip(pp["token_ms"], pp["batches"])
                         for _ in range(b)
                     ],
                     slo,
                 )
             else:
-                report = token_metrics([dict(token_ms=times, ttft_ms=t)], slo)
+                report = token_metrics([{"token_ms": times, "ttft_ms": t}], slo)
+            if (
+                audit is not None
+                and not report["met"]
+                and audit[0][-1]["reason"] == "accepted"
+            ):
+                audit[0][-1]["reason"] = "token_slo"
             report["synchronous_requests"] = plan.requests
             return replace(result, extensions={**result.extensions, "tokens": report})
         rows = result.requests
         if getattr(result, "traffic", None):
             cfg = result.traffic
             rows = [r for r in rows if cfg.warmup_ms <= r["arrival_ms"] < cfg.horizon]
-        result.metrics["tokens"] = token_metrics(rows, slo)
+        report = token_metrics(rows, slo)
+        if getattr(result, "traffic", None) and result.traffic.slo_scope == "per_seed":
+            report["by_seed"] = {
+                str(seed): token_metrics([x for x in rows if x["seed"] == seed], slo)
+                for seed in result.traffic.seeds
+            }
+            report["met"] = all(x["met"] for x in report["by_seed"].values())
+        result.metrics["tokens"] = report
         return result
 
     return wrapped
@@ -162,7 +210,9 @@ def extended_search(fn):
             if isinstance(train, dict):
                 train = TrafficConfig(**train)
             if not isinstance(train, TrafficConfig) or set(holdout) & set(train.seeds):
-                raise ValueError("independent holdout seeds require traffic and disjoint seeds")
+                raise ValueError(
+                    "independent holdout seeds require traffic and disjoint seeds"
+                )
             test = replace(train, seeds=tuple(holdout))
         log = kwargs.pop("candidate_log", None)
         if log is not None:
@@ -171,7 +221,11 @@ def extended_search(fn):
             kwargs.update(review_decode=True, _candidate_log=(log, dict(kwargs)))
         rows = fn(*args, **kwargs)
         if kwargs.get("token_slo") is not None:
-            rows = [r for r in rows if getattr(r, "extensions", getattr(r, "metrics", {}))["tokens"]["met"]]
+            rows = [
+                r
+                for r in rows
+                if getattr(r, "extensions", getattr(r, "metrics", {}))["tokens"]["met"]
+            ]
         if holdout is not None:
             checks = wrapped(*args, **dict(kwargs, traffic=test))
 
@@ -187,7 +241,9 @@ def extended_search(fn):
             by_key = {key(row): row.metrics["search_metrics"] for row in checks}
             rows = [row for row in rows if key(row) in by_key]
             for row in rows:
-                row.metrics["holdout"] = dict(seeds=list(test.seeds), **by_key[key(row)])
+                row.metrics["holdout"] = dict(
+                    seeds=list(test.seeds), **by_key[key(row)]
+                )
         return rows
 
     return wrapped

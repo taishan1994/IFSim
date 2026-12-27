@@ -108,7 +108,10 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
             local = work["local_ms"]
             hidden = work.get("moe_hidden_ms", 0)+work.get("ring_hidden_ms", 0)
             submit = times.get("cuda_submit", 0)
-            comm = max(0, sum(times.values())-local-submit)+hidden
+            adjusted=sum(times.get(k,0) for k in result.extensions)
+            comm = max(0, sum(times.values())-adjusted-local-submit)+hidden
+            if adjusted:
+                report[phase+"_experiment_delta_ms"]=adjusted
             if options.get("moe") is not None:
                 report[phase+"_moe"] = {k: v for k, v in work.items() if k.startswith("moe_")}
             report[phase+"_scenario_ms"] = dict(

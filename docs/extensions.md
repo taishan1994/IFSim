@@ -10,6 +10,26 @@ r = predict(m, p, prompt=128, output=16, token_slo={"max_itl_ms": 30})
 print(r.extensions["tokens"])
 ```
 
+## 如何选择入口
+
+| 任务 | 参数 | 查看结果 |
+| --- | --- | --- |
+| 静态预测、分析与搜索 | `experiment`，可加 `review_decode` | Prediction 的 `extensions` 和各阶段增量 |
+| 连续批处理 | `requests` 与 `experiment.pipeline.microbatch_size` | 每轮 `timeline[i]["pipeline"]` |
+| 静态、连续批处理、PD、开放流量 | `token_slo` | 静态看 extensions，动态看 metrics，逐种子模式另看 by_seed |
+| 静态与开放流量搜索 | `frontier` | 同一部署在各情景下的结果和支配关系 |
+
+静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 各有独立时钟，需各自单独运行。开放流量和 PD 使用各自的事件模型，不接受任意静态实验图。
+
+在已安装当前版本的环境里，从仓库根目录运行以下命令。
+
+```shell
+ifsim analyze examples/qwen3-8b --device b200 --batch 4 --prompt 128 --output 16 --experiment examples/graph-lifetime.json --review-decode
+ifsim search examples/qwen3-8b --device b200 --cards 1 --batches 1 2 4 --prompt 128 --output 16 --frontier examples/frontier.json
+```
+
+第一例的关键路径经过 projection 和 attend，额外峰值为 1 MiB。第二例在基准、长输入和替换设备三个情景下比较批量 1、2、4。文件中的 500 W 和每卡每小时 5 个货币单位均为示例假设。替换设备会改变多项规格，不能把全部差异归因于带宽。
+
 ## v1.15.10 统一 Token 指标
 
 向 predict 或 search 传入 `token_slo={}`。静态同步批次按一条代表序列逐步计算，结果在 `extensions.tokens`。连续批次、PD 和开放流量按完成的模型请求统计，结果在 `metrics.tokens`，开放流量按到达窗合并种子。原有任务级 good_qps 仍按完成窗计数。
@@ -49,6 +69,16 @@ print(r.extensions["tokens"])
 ## v1.17.0 PP 微批流水与回依赖
 
 Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"prefill":[2,3,5]}}` 首轮历时 25 ms。省略时间数组则按每种微批重新调用 Planner，从内核轨迹按阶段累计含传输的服务时间。阶段 FIFO，前一 token 离开末段后下一步才进入首段。输出气泡、排队、各微批 token 时间及按层负载最小化的建议分界。建议不自动改动权重放置，显存沿用原整批预算。TTFT 为末微批首轮完成，token_slo 按实际微批展开。
+
+连续批处理按轮重算各微批的真实形状。每个微批在某阶段的开始时间取上一阶段完成时间与该阶段可用时间中的较大值。调度器使用末微批完成时间决定下一轮补位和超时，轮内统一提交 token。ops_ms 为串行工作量，ms 为流水耗时。保留整轮显存预算。支持 TP 与 PP，要求 EP=1 且关闭额外 CUDA 和专家仲裁。
+
+```python
+from ifsim import Request
+r = predict(m, Plan(batch=3, pp=2, tp=2),
+            requests=[Request(str(i), 128, 4) for i in range(3)],
+            experiment={"pipeline": {"microbatch_size": 1}})
+print(r.timeline[0]["pipeline"])
+```
 
 ## v1.17.1 物理链路与联合路由
 

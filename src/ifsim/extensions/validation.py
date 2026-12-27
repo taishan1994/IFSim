@@ -1,14 +1,17 @@
 """Paired deterministic theory replays with the same input geometry."""
 
 from dataclasses import asdict
+
 from ..config import DEVICES
 from ..continuous import Request
-from ..pd import PDConfig
-from ..traffic import TrafficConfig, RolePool
 from ..core import dimensions
+from ..pd import PDConfig
+from ..traffic import RolePool, TrafficConfig
 
 
-def crosscheck(model, *, device=DEVICES["h100"], prompt=32, output=4, tolerance_ms=1e-7, **options):
+def crosscheck(
+    model, *, device=DEVICES["h100"], prompt=32, output=4, tolerance_ms=1e-7, **options
+):
     from ..planner import predict
 
     dimensions(prompt=prompt, output=output)
@@ -28,25 +31,37 @@ def crosscheck(model, *, device=DEVICES["h100"], prompt=32, output=4, tolerance_
         **common,
     )
     rows = {}
-    for label, metrics in [("static", a.extensions), ("continuous", b.metrics), ("hybrid", c.metrics)]:
+    for label, metrics in [
+        ("static", a.extensions),
+        ("continuous", b.metrics),
+        ("hybrid", c.metrics),
+    ]:
         t = metrics["tokens"]
-        rows[label] = dict(ttft_ms=t["mean_ttft_ms"], tpot_ms=t["mean_tpot_ms"], intervals=t["intervals"])
+        rows[label] = {
+            "ttft_ms": t["mean_ttft_ms"],
+            "tpot_ms": t["mean_tpot_ms"],
+            "intervals": t["intervals"],
+        }
     errors = {
-        name: {k: (row[k] or 0) - (rows["static"][k] or 0) for k in ("ttft_ms", "tpot_ms")}
+        name: {
+            k: (row[k] or 0) - (rows["static"][k] or 0) for k in ("ttft_ms", "tpot_ms")
+        }
         for name, row in rows.items()
     }
-    return dict(
-        rows=rows,
-        deltas_ms=errors,
-        aligned=all(abs(x) <= tolerance_ms for e in errors.values() for x in e.values())
+    return {
+        "rows": rows,
+        "deltas_ms": errors,
+        "aligned": all(
+            abs(x) <= tolerance_ms for e in errors.values() for x in e.values()
+        )
         and all(x["intervals"] == output - 1 for x in rows.values()),
-        snapshot=dict(
-            model=asdict(model),
-            device=asdict(device),
-            prompt=prompt,
-            output=output,
-            options=options,
-            seed=0,
-            tolerance_ms=tolerance_ms,
-        ),
-    )
+        "snapshot": {
+            "model": asdict(model),
+            "device": asdict(device),
+            "prompt": prompt,
+            "output": output,
+            "options": options,
+            "seed": 0,
+            "tolerance_ms": tolerance_ms,
+        },
+    }

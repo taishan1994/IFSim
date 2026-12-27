@@ -2,6 +2,7 @@
 
 from itertools import product
 from math import isfinite
+
 from ..core import dimensions, positive
 from .engine import charge
 from .graph import schedule
@@ -14,7 +15,9 @@ def route(links, flows):
     for f in flows:
         dimensions(payload=f["bytes"])
         paths = f["paths"]
-        if not paths or any(not p or len(set(p)) != len(p) or set(p) - links.keys() for p in paths):
+        if not paths or any(
+            not p or len(set(p)) != len(p) or set(p) - links.keys() for p in paths
+        ):
             raise ValueError("expected known simple paths")
         choices.append(paths)
     best = None
@@ -30,22 +33,26 @@ def route(links, flows):
             deps = f.get("deps", [])
             if lag:
                 key = f["id"] + "#setup"
-                nodes.append(dict(id=key, ms=lag, deps=deps))
+                nodes.append({"id": key, "ms": lag, "deps": deps})
                 deps = [key]
             nodes.append(
-                dict(
-                    id=f["id"],
-                    ms=duration,
-                    load={k: rate / links[k] for k in path},
-                    deps=deps,
-                    stream=f.get("stream"),
-                )
+                {
+                    "id": f["id"],
+                    "ms": duration,
+                    "load": {k: rate / links[k] for k in path},
+                    "deps": deps,
+                    "stream": f.get("stream"),
+                }
             )
             for k in path:
                 volume[k] = volume.get(k, 0) + f["bytes"]
         result = schedule(nodes)
         if best is None or result["ms"] < best["ms"]:
-            best = dict(**result, paths=dict(zip([f["id"] for f in flows], assignment)), link_bytes=volume)
+            best = dict(
+                **result,
+                paths=dict(zip([f["id"] for f in flows], assignment)),
+                link_bytes=volume,
+            )
     return best
 
 
@@ -57,4 +64,6 @@ def apply(r, m, o, links, flows, phase="prefill", replace_ops=()):
         raise ValueError("unknown communication entry")
     result = route(links, flows)
     delta = result["ms"] - sum(ledger[k] for k in set(replace_ops))
-    return charge(r, o, "network", result, **{"pre" if phase == "prefill" else "dec": delta})
+    return charge(
+        r, o, "network", result, **{"pre" if phase == "prefill" else "dec": delta}
+    )

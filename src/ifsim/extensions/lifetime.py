@@ -3,11 +3,14 @@
 from collections import defaultdict
 from dataclasses import replace
 from math import ceil, isfinite
+
 from ..core import dimensions
 from .engine import device
 
 
-def apply(r, m, o, allocations, alignment=256, replace_workspace=False, phase="prefill"):
+def apply(
+    r, m, o, allocations, alignment=256, replace_workspace=False, phase="prefill"
+):
     dimensions(alignment=alignment)
     events = r.extensions.get("graph", {}).get(phase, {}).get("events", {})
 
@@ -53,12 +56,26 @@ def apply(r, m, o, allocations, alignment=256, replace_workspace=False, phase="p
             if used > peak:
                 peak, at = used, t
             if used + base.total > cap and oom is None:
-                oom = dict(at_ms=t, allocation=a.get("name", i))
+                oom = {"at_ms": t, "allocation": a.get("name", i)}
             timeline.append(
-                dict(at_ms=t, used_bytes=used, fragment_bytes=used - raw, allocation=i, delta_ref=sign)
+                {
+                    "at_ms": t,
+                    "used_bytes": used,
+                    "fragment_bytes": used - raw,
+                    "allocation": i,
+                    "delta_ref": sign,
+                }
             )
         stages.append(replace(base, activation=base.activation + peak))
-        reports.append(dict(stage=idx, peak_extra=peak, at_ms=at, oom=oom, timeline=timeline))
+        reports.append(
+            {
+                "stage": idx,
+                "peak_extra": peak,
+                "at_ms": at,
+                "oom": oom,
+                "timeline": timeline,
+            }
+        )
     return replace(
         r,
         stages=tuple(stages),
