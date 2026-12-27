@@ -94,10 +94,12 @@ class Program:
         self.blocks = defaultdict(list)
         self.key = "input"
         self.demands = {}
+        self.rings = {}
+        self.capture_hidden = False
         self.settled = self.breakdown = None
 
     def add(self, name, ms, hbm=0, local=0, remote=0, shape=(), cta=None):
-        if ms > 0:
+        if ms > 0 or self.capture_hidden and name == 'cp_ring_kv' and (local or remote):
             self.blocks[self.key].append(Kernel(name, ms, hbm, local, remote, shape, cta))
 
     def expand(self, keys, pp, depths=None):

@@ -76,7 +76,19 @@ class Step:
         )
 
 
-def lower(program, graph, plan, resources, policy, times, work, *, topology, phase):
+def lower(
+    program,
+    graph,
+    plan,
+    resources,
+    policy,
+    times,
+    work,
+    *,
+    topology,
+    phase,
+    grouped=False,
+):
     """Replace, never append to, the corresponding unadjusted kernel prices."""
     path = program.expand(graph.keys, plan.pp, graph.depths)
     before = sum(times.values())
@@ -112,6 +124,20 @@ def lower(program, graph, plan, resources, policy, times, work, *, topology, pha
         from .branches import arbitrate
 
         arbitrate(steps, policy.events, stats, policy)
+    if policy.network:
+        from ifsim.distributed.physical import route
+
+        route(
+            steps,
+            program,
+            plan,
+            topology,
+            resources.compute().link / 1e9,
+            policy.network,
+            stats,
+            work,
+            grouped,
+        )
     # Preserve split intra/inter names and CUDA submission ownership.
     settled = Counter()
     local = 0.0
@@ -144,7 +170,7 @@ def lower(program, graph, plan, resources, policy, times, work, *, topology, pha
     work["local_ms"] = local
     for name, value in stats.items():
         work["integrated_" + name] = value
-    program.settled = [(x.stage, x.layer, x.op) for x in steps]
+    program.settled = [(x.stage, x.layer, x.op) for x in steps if x.op.ms > 0]
     if policy.trace:
         program.breakdown = dict(
             phase=phase, summary=dict(stats), kernels=[s.trace() for s in steps]

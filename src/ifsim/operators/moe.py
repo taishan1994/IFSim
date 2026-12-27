@@ -117,7 +117,7 @@ def pipeline(dispatch, compute, combine, fraction):
 
 
 def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, topology,
-                 detailed=False, fused=True, step=0, cuda=None):
+                 detailed=False, fused=True, step=0, cuda=None, *, network=None):
     """One layer. Model critical compute rank and critical fabric endpoints independently."""
     h, inner, local = m.hidden, m.expert_dim//p.tp, m.experts//p.ep
     base = device.hardware()
@@ -214,6 +214,13 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
                       expert_imbalance=max(map(max, loads))*m.experts/assignments,
                       intra_rows=intra, inter_rows=inter,
                       dispatch_us=transfer(2*h+8), combine_us=transfer(2*h), compute_us=compute)
+        if network and p.ep>1:
+            from ifsim.distributed.physical import expert_quote
+            for label,size in (("dispatch",2*h+8),("combine",2*h)):
+                q=expert_quote(p,topology,base.link/1e9,network,flow,size,label=="combine")
+                detail[label+"_us"]=q.ms*1000+(cfg.startup_us if q.flows else 0)
+                detail[label+"_wire_bytes"]=q.wire
+                detail[label+"_flows"]=q.flows
         stages.append((detail, ops))
     visible_d, visible_r = pipeline([d["dispatch_us"] for d, _ in stages],
                                     [d["compute_us"] for d, _ in stages],

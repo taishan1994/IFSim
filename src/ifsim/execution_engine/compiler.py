@@ -157,6 +157,7 @@ def compile_phase(
             fused_swiglu,
             step,
             policy_sm,
+            network=integration.network if integration else None,
         )
 
     cost_latent = lru_cache(maxsize=512)(latent_cost)
@@ -179,6 +180,8 @@ def compile_phase(
         if integration and program is None:
             from .cuda import Program
             program=Program()
+        if integration and integration.network:
+            program.capture_hidden=True
         handoff = algorithm == "handoff"
         layer_usage.clear()
         m = model
@@ -509,6 +512,9 @@ def compile_phase(
                         info=stats,
                         exposed=exposed,
                     )
+                    if integration and integration.network and name == 'cp_ring_kv' and count:
+                        program.rings[id(program.blocks[program.key][-1])] = (
+                            detail['layout']['step_pairs'], cost['us']/1000, ring_overlap)
                 return
             if op.tree and not m.latent:
                 add(op, count)
@@ -721,6 +727,10 @@ def compile_phase(
                 ):
                     raw = count * stage[name + "_us"] / 1000
                     exposed = count * stage["exposed_" + name + "_us"] / 1000
+                    if integration and integration.network and p.ep>1:
+                        work["moe_wire_bytes"] += count * stage[name+"_wire_bytes"]
+                        work["moe_flows"] += count * stage[name+"_flows"]
+                        work["moe_rounds"] += count * bool(stage[name+"_flows"])
                     work["moe_" + name + "_ms"] += raw
                     work["moe_hidden_ms"] += raw - exposed
                     work["moe_exposed_ms"] += exposed
@@ -1120,7 +1130,7 @@ def compile_phase(
             )
         if integration:
             from .integrated import lower
-            lower(program,graph,p,resources,integration,times,work,topology=topology,
+            lower(program,graph,p,resources,integration,times,work,topology=topology,grouped=bool(moe),
                   phase="decode" if decoding else "mixed" if background or (lanes and any(x.decode for x in lanes)) else "prefill")
         work["linear_ms"] = sum(times[name] for name in matrix_names)
         return times, work, selected

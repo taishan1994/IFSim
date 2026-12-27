@@ -283,3 +283,81 @@ class Branches(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             price(integrated=dict(events=dict(hbm_reserved=1)))
+
+
+class Network(unittest.TestCase):
+    def test_ring(self):
+        self.assertEqual(
+            price(integrated=True).prefill_work["integrated_network_ms"], 0
+        )
+        p = s.Plan(tp=2)
+        a = price(
+            plan=p,
+            integrated=dict(
+                auto=False, network=dict(algorithm="ring", startup_us=1), trace=True
+            ),
+        )
+        k = next(
+            x
+            for x in a.execution["integrated_trace"][0]["kernels"]
+            if x["name"] == "embedding_reduce"
+        )
+        self.assertAlmostEqual(
+            k["ms"], 2 / 1000 + 4096 / (s.DEVICES["h100"].link * 1e6)
+        )
+        self.assertEqual(k["wire_bytes"], 8192)
+        self.assertGreater(a.tpot_ms, price(plan=p).tpot_ms)
+
+    def test_ports(self):
+        opts = dict(plan=s.Plan(tp=2, pp=2), topology=s.Topology(2, 10, 100))
+
+        def pp(res):
+            r = price(
+                **opts, integrated=dict(network=dict(nic_reserved=res), trace=True)
+            )
+            return next(
+                x
+                for x in r.execution["integrated_trace"][0]["kernels"]
+                if x["name"] == "pipeline"
+            )
+
+        k = pp(0)
+        self.assertEqual(k["flows"], 2)
+        self.assertAlmostEqual(k["ms"], k["wire_bytes"] / 1e7)
+        self.assertAlmostEqual(pp(0.5)["ms"], 2 * k["ms"])
+        with self.assertRaises(ValueError):
+            pp(1)
+
+    def test_ring_and_ep(self):
+        r = price(
+            plan=s.Plan(cp=2),
+            ring_overlap=1,
+            integrated=dict(network=dict(startup_us=12)),
+        )
+        w = r.prefill_work
+        self.assertAlmostEqual(
+            w["ring_raw_ms"], w["ring_hidden_ms"] + w["ring_exposed_ms"]
+        )
+        self.assertGreater(w["ring_exposed_ms"], 0.02)
+        from dataclasses import replace
+
+        m = replace(M, experts=4, top=2, expert_dim=128)
+        opt = dict(plan=s.Plan(ep=2), prompt=16, output=4, moe={"chunks": 2})
+        a = s.predict(m, **opt, integrated=True)
+        b = s.predict(m, **opt, integrated=dict(network=dict(startup_us=2)))
+        self.assertAlmostEqual(b.ttft_ms - a.ttft_ms, 0.016)
+        self.assertEqual(
+            a.prefill_work["integrated_wire_bytes"], a.prefill_work["moe_wire_bytes"]
+        )
+
+    def test_auto_choice(self):
+        def total(alg):
+            return price(
+                plan=s.Plan(tp=4),
+                topology=s.Topology(2, 40, 80),
+                integrated=dict(network=dict(algorithm=alg, startup_us=10)),
+            ).ttft_ms
+
+        self.assertAlmostEqual(
+            total("auto"), min(total(a) for a in ("ring", "tree", "hierarchical"))
+        )

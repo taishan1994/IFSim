@@ -114,10 +114,34 @@ class EventSchedule:
 
 
 @dataclass(frozen=True)
+class Network:
+    algorithm: str = "auto"
+    startup_us: float = 0
+    link_reserved: float = 0
+    nic_reserved: float = 0
+    store_forward: bool = False
+
+    def __post_init__(self):
+        if self.algorithm not in ("auto", "ring", "tree", "hierarchical"):
+            raise ValueError("unknown all-reduce algorithm")
+        nonnegative(
+            startup_us=self.startup_us,
+            link_reserved=self.link_reserved,
+            nic_reserved=self.nic_reserved,
+        )
+        if (
+            max(self.link_reserved, self.nic_reserved) >= 1
+            or type(self.store_forward) is not bool
+        ):
+            raise ValueError("invalid network assumptions")
+
+
+@dataclass(frozen=True)
 class Integration:
     auto: bool = True
     kernel_us: float = 0
     trace: bool = False
+    network: object = None
     events: object = None
     buffering: object = None
     transactions: object = None
@@ -127,6 +151,7 @@ class Integration:
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
         nonnegative(kernel_us=self.kernel_us)
+        section(self, "network", Network, self.auto)
         section(self, "events", EventSchedule, self.auto)
         section(self, "buffering", Buffering, self.auto)
         section(self, "transactions", Transactions, self.auto)

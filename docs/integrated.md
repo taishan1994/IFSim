@@ -39,3 +39,11 @@ print(x.ttft_ms, x.tpot_ms, x.output_tps)
 从已有算子序列识别 GDN 的 QKV、Z、A、B 投影，以及 MLA 的低秩投影与 DSA 索引投影。q_up 与 index_query 都等待 q_down。其他边界保持原有依赖。按流内顺序、依赖和剩余服务量推进到下一次完成，不手填并行收益。每个事件按独占服务量除以时长形成资源负载，满带宽的并发访存不会凭流数加速。
 
 `integrated={'events':{'streams':4,'hbm_reserved':0.2,'compute_reserved':0},'trace':True}`。预约比例只描述外部任务，默认零。每个汇合区间耗时按 HBM 服务下界和剩余时间分摊回各算子，供逐层和 PP 汇总；这是一条等价串行账单。实际分支区间查看 fork_start_ms、fork_end_ms 和 fork_ms，均相对于本次分叉。切成 streams=1 可做串行对照。
+
+## v2.8.6 集合通信与物理链路竞争
+
+自动项 network 在编译时把每条同步通信还原成通信组，按 Topology 的 per_node 和 rank_order 分配物理端点。每轮在同一 Stage 同时启动所有组，节点内发送和接收各有独立设备链路，节点外路径依次占用 GPU 注入、节点上行、对端下行和对端 GPU 接收端口。以 GB/s 为单位，单流时间为字节数除以带宽再除以 $10^6$ 毫秒。共享端口使用事件式公平分配，轮间有屏障。每轮再加 startup_us / 1000。无拓扑时所有卡在同一个逻辑节点。
+
+例如 `integrated={'network':{'algorithm':'auto','nic_reserved':0.25,'startup_us':1},'trace':True}` 给其他业务预留 25% 的机间速率。link_reserved 控制机内端口。默认零预留、零启动，store_forward 默认关闭，开启后逐跳传输。AllReduce 从旧的每卡线量 $V$ 反推输入大小 $Vn/[2(n-1)]$，可选 ring、tree、hierarchical，auto 按实际时间择优。AllGather、AllToAll 采用分轮 Ring，PP 对应相邻 Stage 点对点传输。CP Ring 重新计算每个块能隐藏的时间。Grouped MoE 按整数路由矩阵估计正反向交换，再按 chunks 和 overlap 计算可见部分，MoE 自带的 startup_us 与网络启动为两种可独立设零的开销。
+
+`integrated_network_ms` 是当前相可见通信总和，`integrated_wire_bytes` 汇总单副本组中实际有向流的有效载荷。逐核结果包含所选算法、轮数及服务量最大的端口。该层假设 PP 各 Stage、不同 DP 副本之间没有额外同步的集合通信竞争，可用预留比例做敏感性分析。
