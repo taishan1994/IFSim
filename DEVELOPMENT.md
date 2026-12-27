@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-27 · v2.6.2（开发中）
+
+- **CPU 排队与客户端延迟**。`theory={'host':{'workers':2,'tokenize_us':1,'schedule_us':5,'sample_us':2,'detokenize_us':1,'bytes_per_token':4,'mbps':100}}` 按网络到达顺序排 CPU，连续请求用 CPU 完成时刻重新执行 Planner，静态同步批等待最后一条输入。
+- 更新 docs/theory-v2.md 和专项用例，专项与全量 unittest 回归通过。
+
 ## 2026-12-27 · v2.6.1（开发中）
 
 - **开放到达与投机流水回放**。`theory={'stream':{'traffic':cfg,'speculation':{'k':2,'acceptance':0.6},'cached_tokens':8,'timeout_ms':10}}` 使用 TrafficConfig 的到达和租户优先级，固定 GPU 池，按种子联动树路径、动态 PP、预热 KV 和按需重计算。

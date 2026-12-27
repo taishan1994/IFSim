@@ -14,6 +14,7 @@ STUDIES = {
     "collective": "distributed.rounds",
     "mesh": "distributed.mesh",
     "stream": "serving.open_stream",
+    "host": "serving.host",
     "capabilities": "planner.studies",
 }
 

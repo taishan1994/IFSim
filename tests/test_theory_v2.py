@@ -352,3 +352,34 @@ class Theory(unittest.TestCase):
         a = run(10)
         self.assertEqual(a, run(10))
         self.assertEqual(a["runs"][0]["completed"], 3)
+
+    def test_v2_6_2(self):
+        for opts in [dict(prompt=8, output=2), dict(requests=[s.Request("a", 8, 2)])]:
+            a = s.predict(M, theory={"host": {}}, **opts)
+            b = s.predict(
+                M,
+                theory={
+                    "host": dict(
+                        tokenize_us=10, inbound_ms=1, outbound_ms=2, sample_us=5
+                    )
+                },
+                **opts,
+            )
+
+            def host(r):
+                return (r.extensions if hasattr(r, "extensions") else r.metrics)[
+                    "theory"
+                ]["host"]
+
+            self.assertAlmostEqual(host(a)["ttft_ms"]["mean"], a.ttft_ms)
+            self.assertAlmostEqual(host(b)["ttft_ms"]["mean"], a.ttft_ms + 3.085)
+        r = s.predict(
+            M,
+            s.Plan(batch=2),
+            prompt=8,
+            output=1,
+            theory={"host": dict(schedule_us=100)},
+        )
+        self.assertAlmostEqual(
+            r.extensions["theory"]["host"]["requests"][1]["queue_ms"], 0.1
+        )

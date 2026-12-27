@@ -61,3 +61,7 @@
 ## v2.6.1 开放到达与投机流水回放
 
 `theory={'stream':{'traffic':cfg,'speculation':{'k':2,'acceptance':0.6},'cached_tokens':8,'timeout_ms':10}}` 使用 TrafficConfig 的到达和租户优先级，固定 GPU 池，按种子联动树路径、动态 PP、预热 KV 和按需重计算。replay_options 可设 max_cache_pages。超时在下一次输出或验证提交边界取消，已启动工作照计，释放活动请求及 Draft 页。good_qps 仅统计观测窗内未超时的完成请求。此回放不启用弹性扩缩或动态前缀淘汰。
+
+## v2.6.2 CPU 排队与客户端延迟
+
+`theory={'host':{'workers':2,'tokenize_us':1,'schedule_us':5,'sample_us':2,'detokenize_us':1,'bytes_per_token':4,'mbps':100}}` 按网络到达顺序排 CPU，连续请求用 CPU 完成时刻重新执行 Planner，静态同步批等待最后一条输入。采样和解码作为异步输出服务，不阻塞设备下一步。出口按 token 串行发包，叠加 outbound_ms，返回客户端 TTFT、ITL 和端到端分位数。静态使用平均间隔；仅适用同步批与显式连续请求。
