@@ -16,6 +16,7 @@ def arena(
     capacity=None,
     page=256,
     include_base=True,
+    align_offsets=False,
 ):
     dimensions(page=page)
     if capacity is None:
@@ -61,7 +62,7 @@ def arena(
                     "dynamic traces require explicit allocations and include_base=False"
                 )
             base = ceil(result.stages[stage].total)
-        peak = base
+        extent = peak = base
         oom = (
             dict(time=0, storage="base", shortfall=base - capacity)
             if peak > capacity
@@ -82,7 +83,12 @@ def arena(
                 gaps = []
                 for start, end, _ in sorted(live.values()) + [(capacity, capacity, 0)]:
                     if start > pos:
-                        gaps.append((pos, start - pos))
+                        left = pos
+                        if align_offsets:
+                            unit = allocations[i].get("page", page)
+                            left = ((pos + unit - 1) // unit) * unit
+                        if left < start:
+                            gaps.append((left, start - left))
                     pos = end
                 raw, size = sizes[gpu, k]
                 hole = next((x for x, v in gaps if v >= size), None)
@@ -100,6 +106,7 @@ def arena(
                     )
                     break
                 live[k] = (hole, hole + size, raw)
+                extent = max(extent, hole + size)
             used = base + sum(b - a for a, b, _ in live.values())
             peak = max(peak, used)
             trace.append(
@@ -110,5 +117,7 @@ def arena(
                     waste=sum(b - a - n for a, b, n in live.values()),
                 )
             )
-        output.append(dict(gpu=gpu, peak=peak, base=base, oom=oom, trace=trace))
+        output.append(
+            dict(gpu=gpu, peak=peak, base=base, extent=extent, oom=oom, trace=trace)
+        )
     return dict(gpus=output, fits=not any(x["oom"] for x in output))

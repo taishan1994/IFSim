@@ -328,6 +328,14 @@ def predict(
             )
     from .integration import current
     integration=current()
+    from ..execution_engine.reservation import charge, aligned_size
+    arena = integration.arena if integration else None
+    capacity = resources.capacity
+    if arena:
+        if arena.capacity_bytes:
+            capacity = min(capacity, arena.capacity_bytes)
+        if any(a.stage is not None and a.stage >= plan.pp for a in arena.allocations):
+            raise Incompatible("arena stage outside PP layout")
     if kernel_details and not (profile or tiled or moe or cp):
         raise ValueError(
             "kernel_details requires hardware_aware, scenario, grouped MoE or tiled attention"
@@ -905,7 +913,7 @@ def predict(
 
     if requests is not None:
         pools = (
-            [GraphPool(cuda, p.pp, p.ep, resources.capacity) for _ in range(p.dp)]
+            [GraphPool(cuda, p.pp, p.ep, capacity, arena) for _ in range(p.dp)]
             if pooled
             else None
         )
@@ -1033,8 +1041,11 @@ def predict(
                     replace(x, checkpoint=checkpoint_at(i, work["checkpoint_bytes"]))
                     for i, x in enumerate(local)
                 ]
+            allocation = []
+            if arena and not pooled:
+                local, allocation = charge(local, arena, p.pp)
             peak = max(local, key=lambda x: x.total)
-            if peak.total > resources.capacity:
+            if peak.total > capacity:
                 return None
             return dict(
                 ms=sum(times.values()),
@@ -1042,6 +1053,7 @@ def predict(
                 logits_rows=segment.logits_rows,
                 peak_bytes=peak.total,
                 peak_stage=vars(peak),
+                **({'integrated_memory':allocation} if allocation else {}),
                 ops_ms=dict(times),
                 **({'integrated':{k[11:]:v for k,v in work.items() if k.startswith('integrated_')}} if integration else {}),
                 **({"_program": program.expand(keys, p.pp, graph.depths)} if program and (cuda or _microbatch or requests is KERNEL_ENGINE) else {}),
@@ -1234,8 +1246,9 @@ def predict(
                 cache = required * (block * stride + table) + len(resident) * state
                 pool = pools[replica].reserved[dst * p.pp + len(peaks)] if pooled else 0
                 peaks.append(Memory(weights, cache, 0, reserve * GIB, graph_pool=pool))
+            peaks, allocation = charge(peaks, arena, p.pp)
             peak = max(peaks, key=lambda x: x.total)
-            if peak.total > resources.capacity:
+            if peak.total > capacity:
                 return None
             # The destination preserves TP/CP/PCP ownership. DCP reuses TP.
             src_gpu = (job.replica * p.pp * p.ep + job.source) * lanes
@@ -1264,6 +1277,7 @@ def predict(
                 kv_bytes=sum(stage_totals) - recurrent * lanes,
                 destination_pages=required,
                 destination_peak_bytes=peak.total,
+                **({'integrated_memory':allocation} if allocation else {}),
                 pinned_pages=ceil(rows(job.planned_context) / span)
                 if preemption == "none"
                 else pages,
@@ -1502,7 +1516,17 @@ def predict(
             if custom:
                 info["pool_by_stage"] = list(pool.reserved)
                 info["workspace_by_stage"] = [x.activation for x in local]
-            peaks = [max(a, b, key=lambda x: x.total) for a, b in zip(peaks, priced)]
+            if arena:
+                # Compare aligned peaks, keep only the logical winner for final charging.
+                if not arena.allocations:
+                    peaks = [max((a, b), key=lambda x: aligned_size(x, arena)) for a,b in zip(peaks,priced)]
+                else:
+                    a,_=charge(peaks, arena, p.pp)
+                    b,_=charge(priced, arena, p.pp)
+                    peaks=[prev if left.total>=right.total else update
+                           for prev,update,left,right in zip(peaks,priced,a,b)]
+            else:
+                peaks = [max(a, b, key=lambda x: x.total) for a, b in zip(peaks, priced)]
         stages = peaks
         execution["cuda_totals"]["pool_bytes_by_stage"] = pool.reserved
     elif sm:
@@ -1511,6 +1535,10 @@ def predict(
             replace(x, checkpoint=checkpoint_at(i, checkpoint))
             for i, x in enumerate(stages)
         ]
+    if arena:
+        stages, allocation = charge(stages, arena, p.pp)
+        execution["integrated_memory"] = allocation
+        execution["integrated_capacity_bytes"] = capacity
     ttft, step = sum(pre.values()), sum(dec.values())
     tps = 1000 * p.requests * output / (ttft + (output - 1) * step)
     mixed = [r["ms"] for r in reports if r["decode_batch"]]
@@ -1521,7 +1549,7 @@ def predict(
     return Prediction(
         p,
         tuple(stages),
-        all(s.total <= resources.capacity for s in stages),
+        all(s.total <= capacity for s in stages),
         ttft,
         step if output > 1 else None,
         tps,

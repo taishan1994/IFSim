@@ -5,7 +5,8 @@ from ifsim.hardware.residency import align
 
 
 class GraphPool:
-    def __init__(self, cfg, stages, ranks=1, capacity=None):
+    def __init__(self, cfg, stages, ranks=1, capacity=None, arena=None):
+        self.arena = arena
         self.cfg = cfg
         self.stages = stages
         self.capacity = capacity
@@ -34,6 +35,9 @@ class GraphPool:
     def price(self, cost):
         memory = cost.pop("_stage_memory")
         priced, pending = self.preview(cost["_graph_key"], memory)
+        if self.arena:
+            from .reservation import charge
+            priced, cost['integrated_memory'] = charge(priced, self.arena, self.stages)
         peak = max(priced, key=lambda x: x.total)
         if peak.total > self.capacity:
             return None

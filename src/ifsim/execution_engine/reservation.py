@@ -1,0 +1,81 @@
+"""Convert logical residency and optional temporary aliases to a contiguous peak."""
+
+from dataclasses import replace
+from functools import lru_cache
+from math import ceil
+from types import SimpleNamespace
+from ifsim.distributed.plan import Plan
+from .arena import arena
+
+
+@lru_cache(maxsize=256)
+def _scratch(cfg, stage, offset):
+    blocks = [a for a in cfg.allocations if a.stage is None or a.stage == stage]
+    if not blocks:
+        return 0, 0
+    entries = []
+    for i, a in enumerate(blocks):
+        entries.append(
+            dict(
+                bytes=a.bytes,
+                storage=a.storage or i,
+                start=a.start,
+                end=a.end,
+                page=a.page or cfg.page,
+                delay_ms=a.delay_ms,
+            )
+        )
+    if offset:
+        entries.insert(
+            0,
+            dict(
+                bytes=offset,
+                start=0,
+                end=max(b["end"] + b["delay_ms"] for b in entries),
+                page=1,
+                storage="",
+            ),
+        )
+    bound = sum((ceil(b["bytes"] / b["page"]) + 1) * b["page"] for b in entries)
+    trace = arena(
+        SimpleNamespace(plan=Plan()),
+        None,
+        {},
+        {},
+        allocations=entries,
+        capacity=bound,
+        include_base=False,
+        align_offsets=True,
+    )["gpus"][0]
+    return trace["peak"] - offset, trace["extent"] - offset
+
+
+def aligned_size(m, cfg):
+    return sum(ceil(n / cfg.page) * cfg.page for n in vars(m).values())
+
+
+def charge(memory, cfg, stages):
+    if not cfg:
+        return memory, []
+    rows = []
+    priced = []
+    for i, m in enumerate(memory):
+        stage = i % stages
+        base = aligned_size(m, cfg)
+        live, extra = _scratch(cfg, stage, base) if cfg.allocations else (0, 0)
+        padding = base - m.total
+        charged = replace(m, reserve=m.reserve + padding + extra)
+        priced.append(charged)
+        rows.append(
+            dict(
+                stage=stage,
+                rank=i // stages,
+                logical_bytes=m.total,
+                padding_bytes=padding,
+                extra_live_bytes=live,
+                extra_extent_bytes=extra,
+                holes_bytes=extra - live,
+                peak_bytes=charged.total,
+            )
+        )
+    return priced, rows

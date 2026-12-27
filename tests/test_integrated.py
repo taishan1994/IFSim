@@ -361,3 +361,58 @@ class Network(unittest.TestCase):
         self.assertAlmostEqual(
             total("auto"), min(total(a) for a in ("ring", "tree", "hierarchical"))
         )
+
+
+class Arena(unittest.TestCase):
+    def test_holes(self):
+        blocks = [
+            dict(bytes=100, start=0, end=1),
+            dict(bytes=200, start=0, end=4),
+            dict(bytes=150, start=2, end=3),
+        ]
+        base = int(price().peak.total)
+        config = dict(
+            auto=False,
+            arena=dict(page=1, allocations=blocks, capacity_bytes=base + 400),
+        )
+        r = price(integrated=config)
+        self.assertFalse(r.fits)
+        self.assertEqual(r.peak.total, base + 450)
+        self.assertEqual(r.execution["integrated_memory"][0]["holes_bytes"], 100)
+        self.assertFalse(
+            s.search(M, 1, batches=[1], prompt=16, output=4, integrated=config)
+        )
+        config["arena"]["capacity_bytes"] += 50
+        self.assertTrue(price(integrated=config).fits)
+
+    def test_pool_and_dynamic(self):
+        cfg = dict(cuda_graph=True, graph_pool="private")
+        req = [s.Request("a", 16, 4)]
+        a = price(cuda=cfg, requests=req)
+        b = price(
+            cuda=cfg, requests=req, integrated=dict(auto=False, arena=dict(page=1))
+        )
+        self.assertEqual(a.peak_bytes, b.peak_bytes)
+        self.assertEqual(
+            b.timeline[0]["integrated_memory"][0]["logical_bytes"],
+            a.timeline[0]["peak_bytes"],
+        )
+        self.assertEqual(
+            price(cuda=cfg).peak.total,
+            price(cuda=cfg, integrated=dict(auto=False, arena=dict(page=1))).peak.total,
+        )
+        with self.assertRaisesRegex(ValueError, "insufficient"):
+            price(requests=req, integrated=dict(arena=dict(capacity_bytes=2048)))
+
+    def test_alias_and_delay(self):
+        opts = dict(storage="s", bytes=1024, start=0, end=1)
+        alloc = [opts, dict(opts, delay_ms=2), dict(bytes=512, start=2, end=3, stage=1)]
+        r = price(plan=s.Plan(pp=2), integrated=dict(arena=dict(allocations=alloc)))
+        self.assertEqual(
+            [x["extra_extent_bytes"] for x in r.execution["integrated_memory"]],
+            [1024, 1536],
+        )
+        with self.assertRaises(ValueError):
+            price(
+                integrated=dict(arena=dict(allocations=[opts, dict(opts, bytes=512)]))
+            )

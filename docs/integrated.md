@@ -47,3 +47,17 @@ print(x.ttft_ms, x.tpot_ms, x.output_tps)
 例如 `integrated={'network':{'algorithm':'auto','nic_reserved':0.25,'startup_us':1},'trace':True}` 给其他业务预留 25% 的机间速率。link_reserved 控制机内端口。默认零预留、零启动，store_forward 默认关闭，开启后逐跳传输。AllReduce 从旧的每卡线量 $V$ 反推输入大小 $Vn/[2(n-1)]$，可选 ring、tree、hierarchical，auto 按实际时间择优。AllGather、AllToAll 采用分轮 Ring，PP 对应相邻 Stage 点对点传输。CP Ring 重新计算每个块能隐藏的时间。Grouped MoE 按整数路由矩阵估计正反向交换，再按 chunks 和 overlap 计算可见部分，MoE 自带的 startup_us 与网络启动为两种可独立设零的开销。
 
 `integrated_network_ms` 是当前相可见通信总和，`integrated_wire_bytes` 汇总单副本组中实际有向流的有效载荷。逐核结果包含所选算法、轮数及服务量最大的端口。该层假设 PP 各 Stage、不同 DP 副本之间没有额外同步的集合通信竞争，可用预留比例做敏感性分析。
+
+## v2.8.7 物理显存与逐轮准入
+
+自动项 arena 以每卡、每 PP Stage 为单位，六类逻辑驻留量 $x_i$ 各自向上对齐到 page 字节，默认 256。设基址 $B=\sum_i\lceil x_i/P\rceil P$。Graph 私有池已包含的激活不再叠加。可设置 capacity_bytes 作为单卡配额，上限为设备容量。未指定额外分配时只对齐六类总量，KV Token 分页仍按原 block 计算。
+
+```python
+blocks = [dict(bytes=100,start=0,end=1), dict(bytes=200,start=0,end=4),
+          dict(bytes=150,start=2,end=3)]
+r = s.predict(m, prompt=16, output=4,
+              integrated={'arena':{'page':1,'allocations':blocks}})
+print(r.execution['integrated_memory'])
+```
+
+每个块的 start、end、delay_ms（默认 0）单位为毫秒，表示相对于一次局部工作区生命周期的时间。stage 可指定零基阶段，默认每阶段都应用。共享 storage 名称时引用计数，释放发生在最后一个引用结束并经过延迟后。先释放后分配，首个适配空洞满足块的 page 对齐，地址不会搬迁。上述例子中同时存活最多 350 字节，150 字节放不下第一个空洞，因此需要额外 450 字节连续地址空间。峰值按 $B+$ extra_extent_bytes 检查，差额计入 Memory.reserve。静态超限令 fits 为 False，动态候选不准入或重排，无可行轮时沿用 Incompatible。动态 trace 查看每轮 integrated_memory。这是单次工作区约束，跨轮长驻分配应计入 reserve 或图池。

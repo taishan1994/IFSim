@@ -137,10 +137,53 @@ class Network:
 
 
 @dataclass(frozen=True)
+class Allocation:
+    bytes: int
+    start: float
+    end: float
+    storage: str | None = None
+    stage: int | None = None
+    page: int | None = None
+    delay_ms: float = 0
+
+    def __post_init__(self):
+        dimensions(size=self.bytes)
+        if self.page is not None:
+            dimensions(page=self.page)
+        nonnegative(start=self.start, end=self.end, delay_ms=self.delay_ms)
+        if (
+            self.end <= self.start
+            or self.storage is not None
+            and (not isinstance(self.storage, str) or not self.storage)
+        ):
+            raise ValueError("invalid arena lifetime or storage")
+        if self.stage is not None and (type(self.stage) is not int or self.stage < 0):
+            raise ValueError("invalid stage index")
+
+
+@dataclass(frozen=True)
+class Arena:
+    page: int = 256
+    capacity_bytes: int | None = None
+    allocations: tuple = ()
+
+    def __post_init__(self):
+        dimensions(page=self.page)
+        if self.capacity_bytes is not None:
+            dimensions(capacity_bytes=self.capacity_bytes)
+        blocks = tuple(
+            a if isinstance(a, Allocation) else Allocation(**a)
+            for a in self.allocations
+        )
+        object.__setattr__(self, "allocations", blocks)
+
+
+@dataclass(frozen=True)
 class Integration:
     auto: bool = True
     kernel_us: float = 0
     trace: bool = False
+    arena: object = None
     network: object = None
     events: object = None
     buffering: object = None
@@ -151,6 +194,7 @@ class Integration:
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
         nonnegative(kernel_us=self.kernel_us)
+        section(self, "arena", Arena, self.auto)
         section(self, "network", Network, self.auto)
         section(self, "events", EventSchedule, self.auto)
         section(self, "buffering", Buffering, self.auto)
