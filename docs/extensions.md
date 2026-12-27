@@ -45,3 +45,7 @@ print(r.extensions["tokens"])
 ## v1.16.3 逐张量格式与跨精度传输
 
 `experiment={"formats":{"tensors":[{"name":"K","shape":[17,2],"source":"bf16","wire":"int4","target":"fp8"}]}}`。可为 K、V、权重分别给出本地矩阵，复用 Quantization 的分组、打包和 scale 规则；alignment 按矩阵对齐。两端各取访存和转换最大值，中间加线路时间。按每元素一次缩放、可选零点与解包估算。resident 只用于新增驻留，per_token 指每个 Decode 步重复。原矩阵乘法精度仍由 quant_overrides 控制。
+
+## v1.17.0 PP 微批流水与回依赖
+
+Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"prefill":[2,3,5]}}` 首轮历时 25 ms。省略时间数组则按每种微批重新调用 Planner，从内核轨迹按阶段累计含传输的服务时间。阶段 FIFO，前一 token 离开末段后下一步才进入首段。输出气泡、排队、各微批 token 时间及按层负载最小化的建议分界。建议不自动改动权重放置，显存沿用原整批预算。TTFT 为末微批首轮完成，token_slo 按实际微批展开。

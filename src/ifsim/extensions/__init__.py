@@ -122,7 +122,18 @@ def extended_predict(fn):
             times = [t]
             for gap in result.decode_intervals:
                 times.append(times[-1] + gap)
-            report = token_metrics([dict(token_ms=times, ttft_ms=t)], slo)
+            if "pipeline" in result.extensions:
+                pp = result.extensions["pipeline"]
+                report = token_metrics(
+                    [
+                        dict(token_ms=row, ttft_ms=row[0])
+                        for row, b in zip(pp["token_ms"], pp["batches"])
+                        for _ in range(b)
+                    ],
+                    slo,
+                )
+            else:
+                report = token_metrics([dict(token_ms=times, ttft_ms=t)], slo)
             report["synchronous_requests"] = plan.requests
             return replace(result, extensions={**result.extensions, "tokens": report})
         rows = result.requests

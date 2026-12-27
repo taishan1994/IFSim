@@ -118,3 +118,23 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(x["wire"]["scale"], 8)
         self.assertGreater(min(x["conversion_ms"]), 0)
         self.assertEqual(result.peak.activation - predict(M).peak.activation, 38)
+
+    def test_pipeline(self):
+        from ifsim.extensions.pipeline import balance
+
+        self.assertEqual(balance([1, 2, 3, 4], 2)[0], 6)
+
+        def run(n, output):
+            return predict(
+                replace(M, layers=3),
+                Plan(batch=n, pp=3),
+                output=output,
+                experiment={"pipeline": {"batches": [1] * n, "prefill": [2, 3, 5]}},
+            )
+
+        self.assertEqual(run(1, 1).ttft_ms, 10)
+        self.assertEqual(run(4, 1).ttft_ms, 25)
+        self.assertEqual(run(1, 3).extensions["pipeline"]["token_ms"], [[10, 20, 30]])
+        x = predict(M, Plan(batch=3, pp=2), output=4, experiment={"pipeline": {"batches": [1, 2]}})
+        self.assertEqual(len(x.extensions["pipeline"]["events"]), 16)
+        self.assertAlmostEqual(x.output_tps, 12000 / x.extensions["pipeline"]["ms"])
