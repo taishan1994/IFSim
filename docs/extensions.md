@@ -181,3 +181,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.13 不排空流水的安全抢占与重计算
 
 `preemption="recompute"` 时，在每个完成或到达事件后重算预测页数 ceil(min(窗口,输入+预测输出−1)/每页逻辑行数)。同一 rank 超额时从尚未提交下一步的请求中选择牺牲者，保留输出时间和历史最高位置，清空私有上下文，重入队后以常规分块算子恢复历史。`scheduling_policy="priority"` 允许高优先级请求在安全点替换较低优先级请求。在途微批直到末段完成都持有页面。timeline.preempted 区分 capacity 和 priority，recomputed_tokens 只统计已做过的行。单请求预测预留超过物理上限时保守判为不可行。
+
+## v1.20.14 不排空流水中的跨 EP 与 DP 迁移
+
+`serving={"estimator":"online","dp_migration":"cost_aware","migration":"balance","copy_overlap":0.5}` 分别要求 DP、EP 至少为 2，可与自动 CP、抢占和分块同时启用。以剩余预测行数 W 估算负载，移动 w 行的降幅为 min(w,W源−W目标−w)。balance 选择最大正降幅，cost_aware 再乘上源端最近一次每行服务时间并减去复制成本，要求收益超过 min_gain_ms。传输按各阶段有效 KV、状态、页表、链路及 HBM 计价。只迁移无在途计算的请求，源端保持所有权，目标预留页和槽位，复制完成才换卡。metrics.pipeline.copies 列出逐笔事件。使用单个串行复制引擎，copy_overlap 是允许首段继续发射的理论比例，已有后级计算继续运行，不模拟多 DMA 并发争用。

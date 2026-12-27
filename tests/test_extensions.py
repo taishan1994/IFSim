@@ -1019,3 +1019,39 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(y.requests[0]["preemptions"], 1)
         self.assertLess(y.requests[1]["completion_ms"], y.requests[0]["completion_ms"])
         self.assertGreaterEqual(y.timeline[1]["start_ms"], y.timeline[0]["end_ms"])
+
+    def test_streaming_migration(self):
+        opts = {
+            "requests": [Request("a", 8, 5), Request("b", 8, 1), Request("c", 8, 6)],
+            "cp_algorithm": "auto",
+            "cp_chunk_sizes": [4, 8],
+            "experiment": {"pipeline": {"microbatch_size": 1, "streaming": True}},
+            "ep_policy": "round_robin",
+        }
+        for axis in ("dp", "ep"):
+            m = replace(M, experts=4, top=1, expert_dim=64) if axis == "ep" else M
+            p = Plan(pp=2, batch=2, cp=2, **{axis: 2})
+            key = "dp_migration" if axis == "dp" else "migration"
+            cfg = {
+                "estimator": "fixed",
+                "initial_output": 5,
+                key: "balance",
+                "startup_us": 1,
+            }
+            r = predict(m, p, **opts, serving=cfg)
+            copies = r.metrics["pipeline"]["copies"]
+            self.assertTrue(copies)
+            self.assertEqual(len(copies), sum(j["migrations"] for j in r.requests))
+            for e in copies:
+                self.assertGreater(e["bytes"], 0)
+                self.assertEqual(sum(e["stage_total_bytes"]), e["bytes"])
+                for step in r.timeline:
+                    if e["id"] in [x["id"] for x in step["lanes"]]:
+                        self.assertTrue(
+                            step["end_ms"] <= e["start_ms"]
+                            or step["start_ms"] >= e["end_ms"]
+                        )
+            y = predict(
+                m, p, **opts, serving={**cfg, key: "cost_aware", "min_gain_ms": 100}
+            )
+            self.assertFalse(y.metrics["pipeline"]["copies"])

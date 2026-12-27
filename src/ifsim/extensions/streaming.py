@@ -29,6 +29,7 @@ def replay(
     cp_chunks,
     preemption,
     policy,
+    transfer,
 ):
     def pages(j):
         n = j.planned_context
@@ -56,6 +57,9 @@ def replay(
             pending[d][j.request.id] = reason
         waiting.append(j)
 
+    copies = []
+    copying = None
+    prices = {}
     now = 0.0
     while waiting or active:
         while inflight and inflight[0][0] <= now:
@@ -71,6 +75,14 @@ def replay(
                         record["finished"].append(lane.id)
                         insort(history[job.replica], len(job.times))
                         del active[lane.id]
+        if copying and copying[1]["end_ms"] <= now:
+            j, event = copying
+            j.source = event["dst_rank"]
+            j.replica = event["dst_replica"]
+            j.migrations += 1
+            j.last_move = sum(steps)
+            busy.remove(j.request.id)
+            copying = None
         counts = [[0] * plan.ep for _ in free]
         reserved = [[0] * plan.ep for _ in free]
         for j in active.values():
@@ -79,6 +91,10 @@ def replay(
                 j.prediction = serving.forecast(j, history[d], model.context)
             counts[d][i] += 1
             reserved[d][i] += pages(j)
+        if copying:
+            j, e = copying
+            reserved[e["dst_replica"]][e["dst_rank"]] += pages(j)
+            counts[e["dst_replica"]][e["dst_rank"]] += 1
         if limit is not None and preemption == "recompute":
             for d in range(plan.dp):
                 for i in range(plan.ep):
@@ -101,6 +117,11 @@ def replay(
         for j in waiting[:]:
             if j.request.arrival_ms > now:
                 break
+            if serving.dp_policy == "least_loaded" and not j.initial_prediction:
+                j.replica = min(
+                    range(plan.dp),
+                    key=lambda x: (min(counts[x]), sum(reserved[x]), free[x][0]),
+                )
             d = j.replica
             j.prediction = serving.forecast(j, history[d], model.context)
             ranks = range(plan.ep) if ep_policy == "least_loaded" else [j.source]
@@ -148,6 +169,36 @@ def replay(
         )
         if inflight:
             wake = min(wake, inflight[0][0])
+        if copying is None and (
+            serving.dp_migration != "off" or serving.migration != "off"
+        ):
+            copying = choose_copy(
+                active,
+                busy,
+                counts,
+                reserved,
+                slots,
+                limit,
+                pages,
+                steps,
+                prices,
+                serving,
+                transfer,
+                now,
+            )
+            if copying:
+                j, e = copying
+                d, i = e["dst_replica"], e["dst_rank"]
+                copies.append(e)
+                busy.add(j.request.id)
+                reserved[d][i] += pages(j)
+                counts[d][i] += 1
+                for unit in {j.replica, d}:
+                    free[unit][0] = max(
+                        free[unit][0], now + e["ms"] * (1 - serving.copy_overlap)
+                    )
+        if copying:
+            wake = min(wake, copying[1]["end_ms"])
         for d, clock in enumerate(free):
             if clock[0] > now:
                 wake = min(wake, clock[0])
@@ -220,6 +271,8 @@ def replay(
                     pools[d].commit(cost.pop("_pool_pending"))
             clock[:] = [e["end_ms"] for e in events]
             steps[d] += 1
+            for j, _ in chosen:
+                prices[d, j.source] = service / sum(l.query for _, l in chosen)
             for j, lane in chosen:
                 busy.add(lane.id)
                 if j.waiting_since is not None:
@@ -263,3 +316,67 @@ def replay(
         if wake == inf:
             raise Incompatible("streaming request exceeds KV reservation")
         now = wake
+    return copies
+
+
+def choose_copy(
+    active,
+    busy,
+    counts,
+    reserved,
+    slots,
+    limit,
+    pages,
+    steps,
+    prices,
+    serving,
+    transfer,
+    now,
+):
+    loads = {(d, i): 0 for d, row in enumerate(counts) for i in range(len(row))}
+    for j in active.values():
+        loads[j.replica, j.source] += max(1, j.planned_context - j.context)
+    best = None
+    for key, j in active.items():
+        if (
+            key in busy
+            or not j.context
+            or (
+                j.last_move is not None and sum(steps) - j.last_move <= serving.cooldown
+            )
+        ):
+            continue
+        src = (j.replica, j.source)
+        rem = max(1, j.planned_context - j.context)
+        for (d, i), load in loads.items():
+            mode = serving.migration if d == j.replica else serving.dp_migration
+            benefit = min(rem, loads[src] - load - rem)
+            if (
+                mode == "off"
+                or benefit <= 0
+                or counts[d][i] >= slots
+                or (limit is not None and reserved[d][i] + pages(j) > limit)
+            ):
+                continue
+            peers = [v for v in active.values() if (v.replica, v.source) == (d, i)]
+            e = transfer(j, i, peers, d)
+            if e is None:
+                continue
+            gain = benefit * prices.get(src, 0) - e["ms"]
+            if mode == "cost_aware" and gain <= serving.min_gain_ms:
+                continue
+            score = benefit if mode == "balance" else gain
+            if best is None or score > best[0]:
+                e.update(
+                    id=key,
+                    src_replica=j.replica,
+                    src_rank=j.source,
+                    dst_replica=d,
+                    dst_rank=i,
+                    start_ms=now,
+                    end_ms=now + e["ms"],
+                    estimated_gain_ms=gain,
+                )
+                best = score, j, e
+    if best:
+        return best[1:]

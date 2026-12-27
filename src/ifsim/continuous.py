@@ -594,12 +594,13 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                                     for j, x in zip(chosen, lanes)]))
         pending[:] = [j for j in pending if j.request.id not in finished]
 
+    streaming_moves = []
     if streaming:
         from .extensions.streaming import replay
-        if distributed or serving.migration != "off" or import_cost:
-            raise ValueError("streaming PP needs fixed placement and local KV")
-        replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
-               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy)
+        if import_cost or serving.contention != "none" or serving.max_inflight != 1:
+            raise ValueError("streaming PP uses a single copy engine without bandwidth arbitration")
+        streaming_moves = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
+               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer)
     elif distributed:
         from .dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,
@@ -661,11 +662,21 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         metrics["sm"] = {k: sum(row["work"].get(k, 0) for row in timeline)
                          for k in ("cta_blocks", "cta_waves", "sm_preemptions", "sm_delay_ms", "checkpoint_traffic")}
         metrics["sm"]["checkpoint_bytes"] = max(row["work"].get("checkpoint_bytes", 0) for row in timeline)
+    if streaming:
+        metrics["pipeline"]["copies"] = streaming_moves
+        moves.extend(e for e in streaming_moves if e["src_replica"] == e["dst_replica"])
     if plan.dp > 1 or dp_report is not None:
         if dp_report is None:
             dp_report = dict(events=[], rejected={}, count=0, bytes=0, copy_ms=0, hidden_ms=0, exposed_ms=0,
                              copy_wall_ms=0, peak_inflight=0, link_wait_ms=0, hbm_wait_ms=0, compute_stall_ms=0,
                              dma_wall_ms=0, peak_dma=0, stream_wait_ms=0, engine_wait_ms=0)
+        if streaming:
+            cross = [e for e in streaming_moves if e["src_replica"] != e["dst_replica"]]
+            ms = sum(e["ms"] for e in cross)
+            dp_report.update(events=cross, count=len(cross), bytes=sum(e["bytes"] for e in cross),
+                             copy_ms=ms, copy_wall_ms=ms, dma_wall_ms=ms, peak_inflight=int(bool(cross)),
+                             peak_dma=int(bool(cross)), hidden_ms=ms*serving.copy_overlap,
+                             exposed_ms=ms*(1-serving.copy_overlap))
         for field, key in (("active_ms", "ms"), ("tokens", "tokens"), ("rounds", None)):
             values = [0]*plan.dp
             ends = [0]*plan.dp
