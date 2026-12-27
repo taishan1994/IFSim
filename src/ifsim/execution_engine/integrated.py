@@ -76,29 +76,7 @@ class Step:
         )
 
 
-def lower(
-    program,
-    graph,
-    plan,
-    resources,
-    policy,
-    times,
-    work,
-    *,
-    topology,
-    phase,
-    grouped=False,
-):
-    """Replace, never append to, the corresponding unadjusted kernel prices."""
-    path = program.expand(graph.keys, plan.pp, graph.depths)
-    before = sum(times.values())
-    if not isclose(before, sum(k.ms for _, _, k in path), rel_tol=1e-8, abs_tol=1e-10):
-        raise ValueError("compiled kernel durations disagree with the phase")
-    steps = [
-        Step(stage, layer, k, program.demands.get(id(k)), (k.name,), {})
-        for stage, layer, k in path
-    ]
-    stats = Counter(base_ms=before, original_kernels=len(steps))
+def price_local(steps, resources, policy, stats, phase):
     stats.update(
         fusions=0, fusion_candidates=0, fusion_saved_bytes=0, recompute_flops=0
     )
@@ -114,7 +92,6 @@ def lower(
         from ifsim.hardware.inner_loop import price_pipeline
 
         price_pipeline(steps, resources, policy.buffering, stats)
-    # Price in the order of the actual PP layout, never in template order.
     for step in steps:
         if step.demand is not None and policy.kernel_us:
             delta = policy.kernel_us / 1000
@@ -124,6 +101,81 @@ def lower(
         from .branches import arbitrate
 
         arbitrate(steps, policy.events, stats, policy)
+    return steps
+
+
+def templates(program, graph, plan, resources, policy, times, work, phase):
+    """Fast sum over identical layers. No cross-layer edge or state is allowed."""
+    multiplicity = Counter(graph.keys)
+    multiplicity.update({"head": 1, "input": 1, "pipeline": plan.pp - 1})
+    before = sum(times.values())
+    raw = 0.0
+    stats = Counter(base_ms=before, original_kernels=0, kernels=0, hbm_bytes=0)
+    priced = Counter()
+    for key, count in multiplicity.items():
+        ops = program.blocks[key]
+        if not count or not ops:
+            continue
+        raw += sum(k.ms for k in ops) * count
+        stats["original_kernels"] += len(ops) * count
+        steps = [Step(0, 0, k, program.demands.get(id(k)), (k.name,), {}) for k in ops]
+        partial = Counter()
+        steps = price_local(steps, resources, policy, partial, phase)
+        for name, value in partial.items():
+            stats[name] += count * value
+        stats["kernels"] += count * len(steps)
+        for x in steps:
+            if x.op.ms < 0 or not isfinite(x.op.ms):
+                raise ValueError("invalid integrated price")
+            priced[x.op.name] += x.op.ms * count
+            stats["hbm_bytes"] += x.op.hbm * count
+    if not isclose(before, raw, rel_tol=1e-8, abs_tol=1e-10):
+        raise ValueError("compiled template durations disagree with the phase")
+    if policy.network:
+        stats.update(wire_bytes=0, flows=0, rounds=0, network_ms=0)
+    for name in times:
+        times[name] = 0.0
+    times.update(priced)
+    after = sum(priced.values())
+    stats.update(ms=after, delta_ms=after - before)
+    work["local_ms"] = after
+    for name, value in stats.items():
+        work["integrated_" + name] = value
+
+
+def lower(
+    program,
+    graph,
+    plan,
+    resources,
+    policy,
+    times,
+    work,
+    *,
+    topology,
+    phase,
+    grouped=False,
+    retain=True,
+):
+    """Replace, never append to, the corresponding unadjusted kernel prices."""
+    if (
+        not retain
+        and not policy.trace
+        and plan.cards == plan.dp
+        and not (policy.transactions and policy.transactions.l2_bytes)
+        and not any(k.local or k.remote for ops in program.blocks.values() for k in ops)
+    ):
+        return templates(program, graph, plan, resources, policy, times, work, phase)
+    path = program.expand(graph.keys, plan.pp, graph.depths)
+    before = sum(times.values())
+    if not isclose(before, sum(k.ms for _, _, k in path), rel_tol=1e-8, abs_tol=1e-10):
+        raise ValueError("compiled kernel durations disagree with the phase")
+    steps = [
+        Step(stage, layer, k, program.demands.get(id(k)), (k.name,), {})
+        for stage, layer, k in path
+    ]
+    stats = Counter(base_ms=before, original_kernels=len(steps))
+    steps = price_local(steps, resources, policy, stats, phase)
     if policy.network:
         from ifsim.distributed.physical import route
 

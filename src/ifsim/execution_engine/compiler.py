@@ -177,6 +177,7 @@ def compile_phase(
         program=None,
         algorithm="ring" if auto else cp_algorithm,
     ):
+        retain = program is not None
         if integration and program is None:
             from .cuda import Program
             program=Program()
@@ -1130,7 +1131,7 @@ def compile_phase(
             )
         if integration:
             from .integrated import lower
-            lower(program,graph,p,resources,integration,times,work,topology=topology,grouped=bool(moe),
+            lower(program,graph,p,resources,integration,times,work,topology=topology,grouped=bool(moe),retain=retain,
                   phase="decode" if decoding else "mixed" if background or (lanes and any(x.decode for x in lanes)) else "prefill")
         work["linear_ms"] = sum(times[name] for name in matrix_names)
         return times, work, selected

@@ -115,3 +115,11 @@ print([(x["variant"],x["reasons"]) for x in log])
 每个 variant 是可选部署，禁止单独改变输入长度和到达。每个 case 是所有候选必须经受的压力场景，另含 base。integrated 字段按层合并，明确传 auto 时重建策略。静态逐位置执行，设 multiple=10 改成每档并发的十倍闭环请求。静态与连续上限分别看整批和最慢请求的 TTFT、平均 TPOT，可另设 token_slo。开放流量沿用 TrafficConfig 成功率、最大间隔及稳定性约束。可传独立 holdout_seeds。额外限制包括 max_peak_bytes、max_latency_p99_ms、max_ttft_p99_ms、max_tpot_p99_ms、min_hit_rate 和 max_cost_per_good。费用按固定 cards 库存和整个计费时长，单价 hourly 为每卡每小时。
 
 按最坏场景排序。吞吐和有效 QPS 取最小，时延、费用、峰值显存取最大，objective 可为 throughput、goodput、latency、concurrency、sustainable_qps 或 cost。返回对象保留 base 数值，静态查 extensions.certificate，动态查 metrics.certificate。pareto=True 仅返回非支配解。全部拒绝时查原地追加的 log。exhaustive 只表示所列场景与候选均已判定，不证明未枚举布局、未来随机轨迹和物理设备的最优性。
+
+## v2.8.12 逐位置复核的模板复用与隔离
+
+逐位置搜索中，同一前向的相同层模板只计算一次，再按出现次数扩展总服务量。设 $G$ 为模板集合，$n_g$ 为每个模板的重数，则相时长 $T=\sum_{g\in G}n_gT_g$。仅在无需保留程序、没有物理通信、没有跨层 L2 状态和逐核 trace 的情况下启用。状态依赖或多卡路径仍按原顺序逐核定价。
+
+普通连续回放对同一预测内重复的整轮形状使用有界缓存，键包括各请求的历史位置、查询行数、阶段、输出数和重算量，以及总 KV 页和暂停数。只复用价格副本，不复用请求标识、队列、时间或调度决定。CUDA、投机、热专家、自动 CP、逐层自定义或显式轨迹等路径不走此缓存。`integrated={'trace':True}` 可在小规模样本上作独立对照。
+
+Qwen3.8-27B，单卡 B200，BF16，输入 8192，输出 1024，分块 8192，总预算 16384。对 1023 个间隔全部复核，并与并发 1、10 个闭环请求比对。两条路径的理论 TTFT 均为 201.3471 ms，TPOT 6.7731 ms，输出 143.6130 Token/s。这是给定长度和精度下的算例，中点采样与逐位置均值相同不保证其他算例也相同。

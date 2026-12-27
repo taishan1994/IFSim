@@ -751,3 +751,46 @@ class Certificate(unittest.TestCase):
         a = r.metrics["certificate"]
         self.assertEqual(a["worst"]["qps"], 2000)
         self.assertEqual([x["holdout"] for x in a["cases"]["base"]], [False, True])
+
+
+class Reuse(unittest.TestCase):
+    def test_compiled_equivalence(self):
+        for arch in ("qwen3-8b", "qwen3.8-27b", "deepseek-v32"):
+            model = s.Model.from_hf("examples/" + arch)
+            settings = dict(prompt=64, output=2, device=s.DEVICES["b200"], quant="fp8")
+            a, b = [
+                s.predict(model, integrated=dict(trace=t), **settings)
+                for t in (False, True)
+            ]
+            for left, right in (
+                (a.prefill_work, b.prefill_work),
+                (a.decode_work, b.decode_work),
+            ):
+                for key in (
+                    "integrated_ms",
+                    "integrated_hbm_bytes",
+                    "integrated_fusions",
+                    "integrated_original_kernels",
+                    "integrated_kernels",
+                    "integrated_forks",
+                ):
+                    self.assertAlmostEqual(left[key], right[key], places=8)
+            self.assertAlmostEqual(a.ttft_ms, b.ttft_ms)
+            self.assertAlmostEqual(a.tpot_ms, b.tpot_ms)
+
+    def test_batch_isolation(self):
+        opt = dict(
+            requests=[s.Request(str(i), 16, 4) for i in range(6)],
+            plan=s.Plan(batch=2),
+            closed_loop=True,
+        )
+        a, b = [price(**opt, integrated=dict(trace=t)) for t in (False, True)]
+        self.assertAlmostEqual(a.elapsed_ms, b.elapsed_ms)
+        self.assertEqual(len(a.requests), 6)
+        for x, y in zip(a.requests, b.requests):
+            self.assertEqual(x["id"], y["id"])
+            self.assertAlmostEqual(x["completion_ms"], y["completion_ms"])
+        self.assertIsNot(a.timeline[0]["work"], a.timeline[4]["work"])
+        self.assertNotEqual(
+            a.timeline[0]["lanes"][0]["id"], a.timeline[4]["lanes"][0]["id"]
+        )

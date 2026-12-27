@@ -1089,7 +1089,26 @@ def predict(
                 work={k: v for k, v in work.items() if "." not in k},
             )
 
+        # The cost of a plain continuous round depends on lane shapes and owned
+        # pages. IDs, queue times and previous choices never cross this cache.
+        memoizable = (integration and not (integration.trace or cuda or _microbatch
+                      or kernel_details or custom or _round_graph or _speculation or moe
+                      or requests is KERNEL_ENGINE or requests is ROUND_ENGINE or auto
+                      or p.ep != 1 or prefix_pool))
+        if memoizable:
+            from copy import deepcopy
+
+            @lru_cache(maxsize=2048)
+            def memo(lanes, pages, paused):
+                return fixed_round([(lanes, pages, paused)], 0, cp_algorithm)
+
         def evaluate(parts, step):
+            if memoizable:
+                lanes,pages,paused = parts[0]
+                from ..serving.continuous import Lane
+                shape=tuple(Lane(str(i),x.history,x.query,x.decode,x.emit,x.replay,x.tree)
+                            for i,x in enumerate(lanes))
+                return deepcopy(memo(shape,pages,paused))
             if not auto:
                 return fixed_round(parts, step, cp_algorithm)
             if all(x.decode for lanes, _, _ in parts for x in lanes):
