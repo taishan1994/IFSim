@@ -276,10 +276,12 @@ class Integration:
             raise ValueError("auto and trace must be booleans")
         nonnegative(kernel_us=self.kernel_us)
         section(self, "prefix", Prefix, False)
-        section(self, "elastic", Elastic, self.auto or bool(self.prefix))
+        section(self, "host", Host, False)
+        section(
+            self, "elastic", Elastic, self.auto or bool(self.prefix) or bool(self.host)
+        )
         if self.prefix and not self.elastic:
             raise ValueError("dynamic prefix requires elastic streaming")
-        section(self, "host", Host, False)
         section(self, "arena", Arena, self.auto)
         section(self, "network", Network, self.auto)
         section(self, "events", EventSchedule, self.auto)

@@ -1027,3 +1027,61 @@ class PoolLinks(unittest.TestCase):
             if t["kind"] == "network"
         )
         self.assertAlmostEqual(moved, x.metrics["payload_bytes"])
+
+
+class ClientPools(unittest.TestCase):
+    host = dict(host=dict(inbound_ms=0.3, outbound_ms=1, detokenize_us=1000))
+
+    def test_credit(self):
+        r = price(
+            output=3,
+            pd=dict(request_count=2, concurrency=1),
+            integrated=self.host,
+            target_tpot_ms=0.9,
+        )
+        a, b = r.requests
+        self.assertAlmostEqual(a["ttft_ms"], a["device_first_ms"] + 2)
+        self.assertAlmostEqual(a["end_ms"], b["arrival_ms"])
+        self.assertAlmostEqual(r.tpot_ms, 1)
+        self.assertAlmostEqual(r.output_tps, 6000 / b["end_ms"])
+        self.assertFalse(r.joint_slo["met"])
+        x = price(output=3, pd=dict(request_count=2), integrated=self.host)
+        a, b = x.requests
+        self.assertLess(b["device_first_ms"], a["end_ms"])
+        self.assertEqual(len(set(a["token_ms"] + b["token_ms"])), 6)
+        self.assertFalse(
+            s.search(
+                M,
+                2,
+                prompt=16,
+                output=3,
+                batches=[1],
+                pd={},
+                max_tpot_ms=0.9,
+                integrated=self.host,
+            )
+        )
+
+    def test_dependent(self):
+        from test_agent import fork, C
+
+        x = price(
+            plan=s.Plan(batch=2), requests=fork(), prefix_cache=C, integrated=self.host
+        )
+        r = {j["id"]: j for j in x.requests}
+        self.assertAlmostEqual(r["a"]["arrival_ms"], r["p"]["end_ms"])
+        self.assertAlmostEqual(
+            r["j"]["arrival_ms"], max(r["a"]["end_ms"] + 5, r["b"]["end_ms"] + 2) + 3
+        )
+        self.assertAlmostEqual(x.elapsed_ms, r["j"]["token_ms"][-1])
+
+    def test_window(self):
+        from test_open_pd import opts
+
+        x = s.predict(M, **opts, integrated=dict(host=dict(outbound_ms=3)))
+        self.assertEqual(x.metrics["completed_qps"], 850)
+        self.assertAlmostEqual(
+            x.metrics["output_tps"],
+            sum(t < 20 for r in x.requests for t in r["token_ms"]) * 50,
+        )
+        self.assertIsNone(price(output=1, integrated=self.host, pd={}).tpot_ms)

@@ -149,3 +149,9 @@ Qwen3.8-27B，单卡 B200，BF16，输入 8192，输出 1024，分块 8192，总
 PDConfig.bandwidth_gbs 表示跨池总带宽。两侧各自使用 prefill_topology 和 topology 映射物理网口。每个 KV 分块的路由由实际层、KV 头与 CP 分片决定。若分块总字节为 $D$，经过资源 $e$ 的分片共 $d_e$ 字节，则该流速率 $x$ 消耗 $x d_e/D$。所有流在全局交换网络、单实例收发、GPU 网口、节点上行或下行及对应阶段 HBM 上同时满足容量，采用最大最小公平分配。启动按最大端点度数乘 PD 与 network 的启动时间之和。nic_reserved 对跨池网络和网口生效，hbm_reserved 对两个端点各生效一次。
 
 当层级发送和 TP 归约重叠时，当前内核的端口需求按对应 Stage 的每卡平均远端字节除以独占时间估计。多个 Worker 共用出口时汇总需求。先留出算子保证份额，副本 DMA 使用剩余容量，未用完的 DMA 份额返还算子。PDConfig.dma_share 优先，其次沿用联合缓存拓扑设置，再取 network.dma_share（默认 0.5，None 关闭自动争用）。带宽份额是理论场景参数。每逢内核、分片或异步流结束重算速率。metrics.port_stall_ms 和 hbm_stall_ms 分列主导等待。trace 的 network 事件保留分段速率，乘时长求和应等于 payload_bytes。此模型按聚合分块做直通传输，不模拟交换机排队中的逐包丢失与重传。
+
+## v2.8.17 PD、前缀复用与 Agent 客户端事件
+
+对 `pd`、`prefix_cache`、`agent` 及弹性 PD 开放流量，配置 `integrated={'host':{'sample_us':1000,'outbound_ms':1}}`。入口、出口各用一条共享链路和独立的 CPU 池，排队时间按 FCFS 递推。相同请求一次只提交一个输出任务，其他请求可以穿插。末 Token 在 GPU 完成后即可回收 Decode 槽位及非持久 KV，闭环用户并发直到客户端收到该 Token 才能复用。输出处理异步执行，模型假定它不会阻塞下一步设备计算。
+
+保留 `device_token_ms` 与 `device_end_ms`。令到达为 a、客户端收包时间为 c，TTFT = c₁ − a，TPOT = (cₙ − c₁)/(n − 1)，n=1 时无 TPOT。PD 的间隔约束使用最大相邻差，`transfer_tail_ms` 仍以设备首 Token 为起点。用户输出吞吐使用交付时间，开放 PD 只计位于观测窗内的交付，输入吞吐使用实际完成的 Prefill 工作量。Agent 子请求在所有父节点交付并等待各自工具耗时后汇合，再等待思考时间和自身入口排队。

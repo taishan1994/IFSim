@@ -196,12 +196,12 @@ def serve(run, plan, options, cfg):
     req = options.get("requests")
     if _active.get() or (req is not None and not isinstance(req, (list, tuple))):
         return run(options)
-    if any(
-        options.get(k) is not None for k in ("pd", "agent", "traffic", "prefix_cache")
-    ):
-        raise ValueError("integrated host requires static or continuous requests")
     mark = _active.set(True)
     try:
+        if any(options.get(k) is not None for k in ("pd", "agent", "prefix_cache")):
+            return run(options)
+        if options.get("traffic") is not None:
+            raise ValueError("open host timing requires integrated.elastic")
         if req is None:
             return static_client(run(options), options, cfg)
         trace = [Request(**r) if isinstance(r, dict) else r for r in req]
@@ -233,3 +233,66 @@ def serve(run, plan, options, cfg):
                 cursor += 1
     finally:
         _active.reset(mark)
+
+
+class Online:
+    """Incremental host queues for PD, dependent turns and elastic pools."""
+
+    def __init__(self, cfg, push):
+        self.cfg = cfg
+        self.push = push
+        self.in_cpu = [0.0] * cfg.workers
+        self.out_cpu = [0.0] * cfg.output_workers
+        self.in_link = self.out_link = 0.0
+        self.rows = {}
+        self.busy = set()
+
+    def admit(self, job, now):
+        cfg = self.cfg
+        r = job.req
+        self.in_link = max(self.in_link, now + cfg.inbound_ms) + r.prompt * cfg.wire
+        start = max(self.in_link, heappop(self.in_cpu))
+        ready = start + (cfg.schedule_us + r.prompt * cfg.tokenize_us) / 1000
+        heappush(self.in_cpu, ready)
+        self.rows[job] = dict(
+            ready_ms=ready,
+            ingress_ms=ready - job.arrival,
+            ingress_queue_ms=start - self.in_link,
+            token_ms=[],
+        )
+        self.push(ready, "client_ready", job)
+
+    def emit(self, job, now):
+        # Only a single CPU task per stream may be queued at once. A stream
+        # with a backlog rejoins the ready queue after its current task.
+        times = self.rows[job]["token_ms"]
+        if job in self.busy or len(times) >= job.generated:
+            return
+        self.busy.add(job)
+        cfg = self.cfg
+        start = max(now, heappop(self.out_cpu))
+        end = start + (cfg.sample_us + cfg.detokenize_us) / 1000
+        heappush(self.out_cpu, end)
+        self.out_link = max(self.out_link, end) + cfg.wire
+        times.append(self.out_link + cfg.outbound_ms)
+        self.push(end, "client_free", job)
+        self.push(times[-1], "client_token", (job, len(times)))
+
+    def next(self, job, now):
+        self.busy.remove(job)
+        self.emit(job, now)
+
+    def report(self, job, row):
+        row.update(self.rows.pop(job))
+        ts = row["token_ms"]
+        row.update(
+            device_token_ms=job.token_ms,
+            device_first_ms=job.first,
+            device_queue_ms=job.start - row["ready_ms"],
+            device_end_ms=job.last,
+            first_ms=ts[0],
+            ttft_ms=ts[0] - job.arrival,
+            first_gap_ms=ts[1] - ts[0] if len(ts) > 1 else None,
+            max_gap_ms=max((b - a for a, b in pairwise(ts)), default=None),
+            tpot_ms=(ts[-1] - ts[0]) / (len(ts) - 1) if len(ts) > 1 else None,
+        )

@@ -208,10 +208,10 @@ class Gateway:
                 return j, choice
         return None, None
 
-    def tokens(self, at, lane):
+    def tokens(self, at, lane, delivered=True):
         if self.cfg.warmup_ms <= at < self.cfg.horizon:
             self.prefilled += 0 if lane.decode else lane.query
-            self.emitted += int(lane.emit)
+            self.emitted += int(lane.emit and delivered)
 
     def submit(self, key, action, size, demand, job=None, node=0, deps=()):
         marker = job or SimpleNamespace(req=SimpleNamespace(id=str(key)))
@@ -609,6 +609,10 @@ def simulate_pd(
         }
 
     m = describe(cohort)
+    from ifsim.planner.integration import current
+    if current():
+        m['integrated'] = current().describe()
+        m['tpot_ms'] = distribution(x['tpot_ms'] for x in reports if cfg.warmup_ms <= x['arrival_ms'] < cfg.horizon)
     m.update(
         runs=runs,
         sustainable=all(s["sustainable"] for s in runs),

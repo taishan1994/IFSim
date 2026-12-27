@@ -375,6 +375,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     def push(at, kind, data):
         heappush(events, (at, next(serial), kind, data))
 
+    from .client import Online
+    client = Online(current().host, push) if current() and current().host else None
     if service:
         service.slo = target_ttft_ms, target_tpot_ms
         service.bind(cfg, graph, store, p_live, d_live, clocks, slots, timeline, options)
@@ -551,10 +553,16 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             j.ready = now
 
     def finish(j):
-        r = j.req
         if store and (unified or j.local):
             for e in j.pinned:
                 e.pins -= 1
+        if j.d >= 0 and not (fabric and j in store.returning):
+            d_live[j.d].remove(j)
+        if not client:
+            complete(j)
+
+    def complete(j):
+        r = j.req
         if cfg.trace:
             for k in graph.edges[r.id]:
                 if graph.nodes[k].tool_delays:
@@ -582,8 +590,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                             token_ms=j.token_ms, first_gap_ms=j.first_gap, end_ms=now,
                             latency_ms=now-j.arrival, max_gap_ms=j.worst if r.output > 1 else None,
                             tpot_ms=(now-j.first)/(r.output-1) if r.output > 1 else None))
-        if j.d >= 0 and not (fabric and j in store.returning):
-            d_live[j.d].remove(j)
+        if client:
+            client.report(j, reports[-1])
         pending_nodes[owners[r.id]] -= 1
         if service and not pending_nodes[owners[r.id]]:
             service.done(owners[r.id])
@@ -624,7 +632,17 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         # Settle simultaneous completions before assigning newly released slots.
         while events and events[0][0] <= now+EPS:
             _, _, kind, data = heappop(events)
-            if kind == "arrival":
+            if kind == "arrival" and client:
+                client.admit(data, now)
+            elif kind == "client_free":
+                client.next(data, now)
+            elif kind == "client_token":
+                job, index = data
+                if service and service.cfg.warmup_ms <= now < service.cfg.horizon:
+                    service.emitted += 1
+                if index == job.req.output:
+                    complete(job)
+            elif kind in ("arrival", "client_ready"):
                 if service and not data.req.parents:
                     service.arrive(data)
                 else:
@@ -653,7 +671,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 service.rounds += 1
             for j, lane in zip(clock.jobs, clock.lanes):
                 if service:
-                    service.tokens(now,lane)
+                    service.tokens(now,lane,delivered=client is None)
                 if not lane.decode:
                     if not cfg.layerwise:
                         send(j, lane, None)
@@ -664,6 +682,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                         j.first = j.last = now
                         j.token_ms = [now]
                         j.generated = 1
+                        if client:
+                            client.emit(j, now)
                         release(j)
                         if j.req.output == 1:
                             finish(j)
@@ -678,6 +698,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                         j.history = j.req.prompt+j.generated-1
                         store.publish(j, now, clock.duration*store.width/clock.event["tokens"], decoded=True)
                     j.last = now
+                    if client:
+                        client.emit(j, now)
                     if j.generated == j.req.output:
                         finish(j)
         if events and events[0][0] <= now+EPS:
