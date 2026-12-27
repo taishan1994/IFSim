@@ -193,3 +193,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.16 逐层架构接入 Continuous Batching
 
 `predict(m, plan, requests=trace, experiment={"architecture":{"layers":layers},"pipeline":{"microbatch_size":1,"streaming":True}})`。可省略 pipeline 使用常规轮次。每次按实际 lane 形状生成各层 packed 算子，投影按总行数计价，注意力和递归按各自序列历史分组。每阶段分别汇总驻留权重、预留 KV 页、GDN 状态和临时区峰值，Graph 池沿用逐 rank 容量检查。metrics.architecture 记录层归属、参数量和存储。跨卡迁移按实际层组成累加本地 KV 行宽及递归状态。支持 CP、EP 和自动布局。
+
+## v1.20.17 逐层 Prefill 与背景 Decode 联合计费
+
+静态自定义层可设置 `prompt=32,output=5,prefill_chunk_size=8,decode_batch=3,decode_history=64,decode_steps=6`。前四轮中，按前景局部行数加背景行数合并投影与 FFN，注意力和 GDN 仍按序列历史单独执行。余下两轮与前景 Decode 继续合批，随后移除背景。每层 mixed_chunks 列出各 Prefill 块的局部行数、背景行数及历史。背景总输出为实际活动轮数 × decode_batch × DP × EP，KV 按最后活动位置预留，状态按同时存活的最大值计算，权重不因背景分支重复驻留。

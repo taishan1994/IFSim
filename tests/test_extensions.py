@@ -1128,3 +1128,40 @@ class ExtensionTests(unittest.TestCase):
         self.assertTrue(
             search(M, 8, batches=[2], cp_sizes=[2], pp_sizes=[2], ep_sizes=[2], **opts)
         )
+
+    def test_background_layers(self):
+        ex = {"architecture": {"layers": [{"attention": "gqa", "ffn": "dense"}] * 2}}
+        opts = {
+            "prompt": 32,
+            "output": 5,
+            "prefill_chunk_size": 8,
+            "decode_batch": 3,
+            "decode_history": 64,
+            "exact_decode": True,
+            "attention_backend": "paged",
+            "block": 4,
+        }
+        for steps in (2, 6):
+            p = Plan(batch=2, pp=2)
+            x = predict(M, p, **opts, decode_steps=steps)
+            y = predict(M, p, experiment=ex, **opts, decode_steps=steps)
+            self.assertEqual(x.stages, y.stages)
+            self.assertAlmostEqual(x.combined_output_tps, y.combined_output_tps)
+            self.assertEqual(y.background_tokens, 3 * steps)
+            rows = y.extensions["architecture"]["layers"][0]["mixed_chunks"]
+            self.assertEqual(
+                [a["background_rows"] for a in rows],
+                [3 if i < steps else 0 for i in range(4)],
+            )
+        m = Model.from_hf("examples/qwen3.8-27b")
+        a = predict(m, experiment={"architecture": {}}, **opts, decode_steps=2)
+        b = predict(
+            m,
+            experiment={
+                "architecture": {"layers": a.extensions["architecture"]["layers"]}
+            },
+            **opts,
+            decode_steps=2,
+        )
+        self.assertAlmostEqual(a.ttft_ms, b.ttft_ms)
+        self.assertEqual(a.peak.cache, b.peak.cache)

@@ -472,8 +472,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     cost_for = lru_cache(maxsize=None)(quantized_linear)
     compute_hw = lru_cache(maxsize=None)(device.hardware)
     if custom:
-        if decode_batch or kv_source:
-            raise Incompatible("explicit layers need private batches without background decode or external KV")
+        if kv_source:
+            raise Incompatible("explicit layers need local KV")
         if prefix and any(z.window for z in shapes):
             raise Incompatible("shared prefix with windowed layers")
         for z, tag in custom:
@@ -1011,8 +1011,13 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 entry = audit[int(key[1])]
                 weights = Counter()
                 for op in ops:
-                    weights[op.name] += op.weights
-                entry.update(weights=dict(weights), state_bytes=sum(op.work.state_bytes for op in ops))
+                    if not op.background:
+                        weights[op.name] += op.weights
+                entry.update(weights=dict(weights), state_bytes=max(entry.get("state_bytes", 0),
+                             sum(op.work.state_bytes for op in ops)))
+                if decode_batch:
+                    entry.setdefault("mixed_chunks", []).append(dict(foreground_rows=p.batch*local_seq,
+                           background_rows=background, background_history=past if background else None))
                 before = times.copy()
             if custom:
                 old_attention = work.pop("attention_workspace_bytes", 0)
@@ -1108,7 +1113,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         return memory(z, p, prompt, output, 0, kv_width(z, kv_dtype, kv_group_size),
                       reserve, 1, int(bool(z.experts)), scratch, block, prefix,
                       segments, int(tag == "linear_attention"), audit[j]["state_bytes"],
-                      logits, gather_logits, last, chunk, attention_config=attn, custom_tag=tag,
+                      logits, gather_logits, last, chunk, decode_history+active_steps, attention_config=attn, custom_tag=tag,
                       handoff=handoff, dense_split=shard_dense, decoding=decoding,
                       moe_workspace=expert_bytes, attention_workspace=att_bytes)
 
@@ -1149,6 +1154,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                    audit[j].get("expert_workspace_bytes", 0))
                 if attn.paged and tag != "linear_attention":
                     entries = p.batch*ceil(min(prompt+output-1, z.window or z.context)/(block*p.kv_ranks))
+                    entries += decode_batch*ceil(min(decode_history+active_steps, z.window or z.context)/(block*p.kv_ranks))
                     size = entries*attn.page_bytes
                     mem = replace(mem, cache=mem.cache-min(size, table))
                     table = max(table, size)
