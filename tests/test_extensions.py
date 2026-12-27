@@ -138,3 +138,20 @@ class ExtensionTests(unittest.TestCase):
         x = predict(M, Plan(batch=3, pp=2), output=4, experiment={"pipeline": {"batches": [1, 2]}})
         self.assertEqual(len(x.extensions["pipeline"]["events"]), 16)
         self.assertAlmostEqual(x.output_tps, 12000 / x.extensions["pipeline"]["ms"])
+
+    def test_network(self):
+        def run(paths):
+            spec = dict(
+                links={"nic0": 10, "nic1": 10, "leaf": 20},
+                flows=[
+                    dict(id="tp", bytes=10000000, paths=[["nic0", "leaf"]]),
+                    dict(id="kv", bytes=10000000, paths=paths),
+                ],
+            )
+            return predict(M, experiment={"network": spec}).extensions["network"]
+
+        self.assertEqual(run([["nic0", "leaf"]])["ms"], 2)
+        x = run([["nic0", "leaf"], ["nic1", "leaf"]])
+        self.assertEqual(x["ms"], 1)
+        self.assertEqual(x["link_bytes"]["leaf"], 20000000)
+        self.assertEqual(x["paths"]["kv"][0], "nic1")

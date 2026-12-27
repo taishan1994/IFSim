@@ -49,3 +49,7 @@ print(r.extensions["tokens"])
 ## v1.17.0 PP 微批流水与回依赖
 
 Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"prefill":[2,3,5]}}` 首轮历时 25 ms。省略时间数组则按每种微批重新调用 Planner，从内核轨迹按阶段累计含传输的服务时间。阶段 FIFO，前一 token 离开末段后下一步才进入首段。输出气泡、排队、各微批 token 时间及按层负载最小化的建议分界。建议不自动改动权重放置，显存沿用原整批预算。TTFT 为末微批首轮完成，token_slo 按实际微批展开。
+
+## v1.17.1 物理链路与联合路由
+
+`experiment={"network":{"links":{"nic":10,"switch":20},"flows":[{"id":"kv","bytes":10000000,"paths":[["nic","switch"]]}]}}`。用有向资源名表达 NUMA、PCIe、NIC 和交换出口，反向独立带宽需单独命名。每条流按最慢链路定峰值，在每一跳占用峰值与该跳容量之比。对 TP、EP、CP、KV 等显式流的备选路径进行笛卡尔枚举，选取公平仲裁下最短完工时间。可用 deps、stream、startup_us 描述集合通信各轮，replace_ops 指定被替换的阶段项。路径数量宜小。
