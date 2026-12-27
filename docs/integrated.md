@@ -155,3 +155,9 @@ PDConfig.bandwidth_gbs 表示跨池总带宽。两侧各自使用 prefill_topolo
 对 `pd`、`prefix_cache`、`agent` 及弹性 PD 开放流量，配置 `integrated={'host':{'sample_us':1000,'outbound_ms':1}}`。入口、出口各用一条共享链路和独立的 CPU 池，排队时间按 FCFS 递推。相同请求一次只提交一个输出任务，其他请求可以穿插。末 Token 在 GPU 完成后即可回收 Decode 槽位及非持久 KV，闭环用户并发直到客户端收到该 Token 才能复用。输出处理异步执行，模型假定它不会阻塞下一步设备计算。
 
 保留 `device_token_ms` 与 `device_end_ms`。令到达为 a、客户端收包时间为 c，TTFT = c₁ − a，TPOT = (cₙ − c₁)/(n − 1)，n=1 时无 TPOT。PD 的间隔约束使用最大相邻差，`transfer_tail_ms` 仍以设备首 Token 为起点。用户输出吞吐使用交付时间，开放 PD 只计位于观测窗内的交付，输入吞吐使用实际完成的 Prefill 工作量。Agent 子请求在所有父节点交付并等待各自工具耗时后汇合，再等待思考时间和自身入口排队。
+
+## v2.8.18 端到端账单复核与请求守恒
+
+联合使用 `integrated={'trace':True}` 和 `theory={'verification':{'strict':True}}`。在 extensions 或 metrics 下读 `theory.verification.checks`。内核时间之和应等于替换前时间加 delta_ms；并行分支按分摊的墙钟时间求和，独占时间保留在 isolated_ms。逐内核核对事务字节等于命中加实际 HBM 传输，远端链路流量另算。跨 DP 迁移带宽竞争使用有效 HBM 加额外检查点流量。
+
+显存核对逻辑峰值、对齐、活跃区间和空洞。PD 启用 `pd.trace` 时还核对各传输段速率对时间的积分。设备发出时间不能晚于客户端交付，取消请求只允许提交输出前缀。封闭请求按最早到达至末次交付重建吞吐，开放流量按种子和观测窗口逐一计数。没有保存相应明细时标记 skipped。strict 会拒绝无法解析的联合账单和不守恒的结果，跳过项没有获得验证。

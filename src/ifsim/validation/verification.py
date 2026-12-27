@@ -137,6 +137,19 @@ def verification(result, model, options, reports, *, baseline=None, strict=False
     checks = verify(reports)
     primary = review(result)
     checks.update(primary["checks"])
+    from ifsim.planner.integration import current
+
+    if (
+        current()
+        or (getattr(result, "execution", None) or {}).get("integrated")
+        or getattr(result, "metrics", {}).get("integrated")
+    ):
+        from .billing import reconcile
+
+        try:
+            checks.update(reconcile(result, options))
+        except (TypeError, KeyError, IndexError, ZeroDivisionError, AttributeError):
+            checks["integrated.structure"] = "failed"
     metrics = {}
     for key in ("ttft_ms", "tpot_ms", "output_tps", "peak_bytes"):
         value = getattr(result, key, None)

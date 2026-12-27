@@ -590,6 +590,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                             token_ms=j.token_ms, first_gap_ms=j.first_gap, end_ms=now,
                             latency_ms=now-j.arrival, max_gap_ms=j.worst if r.output > 1 else None,
                             tpot_ms=(now-j.first)/(r.output-1) if r.output > 1 else None))
+        if current():
+            reports[-1].update(output=r.output, prompt=r.prompt)
         if client:
             client.report(j, reports[-1])
         pending_nodes[owners[r.id]] -= 1

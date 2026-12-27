@@ -1085,3 +1085,58 @@ class ClientPools(unittest.TestCase):
             sum(t < 20 for r in x.requests for t in r["token_ms"]) * 50,
         )
         self.assertIsNone(price(output=1, integrated=self.host, pd={}).tpot_ms)
+
+
+class IntegratedChecks(unittest.TestCase):
+    cfg = dict(trace=True, host=dict(outbound_ms=0.25))
+
+    def test_strict(self):
+        from test_open_pd import args
+
+        for opts in [
+            dict(plan=s.Plan(tp=2)),
+            dict(requests=[s.Request("x", 16, 3)]),
+            dict(pd=dict(trace=True)),
+            args,
+        ]:
+            x = price(
+                **opts, integrated=self.cfg, theory=dict(verification=dict(strict=True))
+            )
+            checks = (x.extensions if hasattr(x, "extensions") else x.metrics)[
+                "theory"
+            ]["verification"]["checks"]
+            for k in ("clocks", "kernels", "residency"):
+                self.assertEqual(checks["integrated." + k], "checked")
+            if hasattr(x, "traffic"):
+                self.assertEqual(checks["integrated.window"], "checked")
+            else:
+                self.assertEqual(checks["integrated.throughput"], "checked")
+
+    def test_partial_cancel(self):
+        x = price(
+            traffic=Fleet.cfg,
+            integrated=dict(kernel_us=10, elastic=dict(timeout_ms=0.001)),
+            theory=dict(verification=dict(strict=True)),
+        )
+        self.assertEqual(
+            x.metrics["theory"]["verification"]["checks"]["tokens"], "checked"
+        )
+
+    def test_detect_corruption(self):
+        from ifsim.validation.verification import verification
+
+        x = price(integrated=self.cfg, pd=dict(trace=True))
+        x.timeline[0]["integrated_trace"]["kernels"][0]["ms"] += 0.01
+        x.requests[0]["token_ms"][-1] += 1
+        x.metrics["payload_bytes"] += 1
+        x.timeline[0]["integrated_memory"][0]["peak_bytes"] += 1
+        failed = verification(x, M, {}, {})["failed"]
+        self.assertTrue(
+            {
+                "integrated." + k
+                for k in ("kernels", "clocks", "residency", "pd_bytes", "throughput")
+            }
+            <= set(failed)
+        )
+        with self.assertRaises(ValueError):
+            verification(x, M, {}, {}, strict=True)

@@ -21,8 +21,10 @@ def audit(result):
             continue
         checked += 1
         times = request["token_ms"]
+        valid_size = (len(times)<=request["output"] if request.get("status")=="cancelled"
+                      else len(times)==request["output"])
         if (
-            not times or len(times) != request["output"]
+            not times or not valid_size
             or not all(map(isfinite,times))
             or times != sorted(times)
             or times[0] < request["arrival_ms"]
