@@ -16,6 +16,11 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32, draft=None)
         raise Incompatible("multimodal inventory requires EP1 and local attention")
     positive(load=load_gbs)
     gpu = device(o)
+    from ifsim.planner.integration import current
+    from ifsim.execution_engine import auxiliary
+
+    integration = current()
+    resources = auxiliary.resolve(gpu, o) if integration else None
     original = r
     extra = [0] * p.pp
     cache = [0] * p.pp
@@ -60,6 +65,19 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32, draft=None)
             flops / (gpu.bf16 * 1e9),
             (weights + workspace * depth) / (gpu.bandwidth * 1e6),
         )
+        if integration:
+            ops = auxiliary.vision_ops(
+                p.batch * images,
+                patches,
+                patch,
+                dim,
+                depth,
+                p.batch * inserted,
+                m.hidden,
+            )
+            report["vision"] = auxiliary.quote(ops, resources, integration, "prefill")
+            vision_ms = report["vision"]["ms"]
+            scratch[0] = max(workspace, 2 * p.batch * inserted * m.hidden)
         pre += vision_ms
         o = dict(o, prompt=o.get("prompt", 512) + inserted)
         r = predict(m, p, **o)
@@ -78,7 +96,9 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32, draft=None)
         if key in stored:
             raise ValueError("group requests by adapter id")
         stored[key] = size
+        locations = []
         if "stage" in a:
+            locations.append(placement(a))
             extra[placement(a)] += size
         else:
             layout = o.get("_layers")
@@ -90,11 +110,25 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32, draft=None)
                     else copies // p.pp + int(i < copies % p.pp)
                 )
                 extra[i] += count_i * (size // copies)
+                if count_i:
+                    locations.append(i)
         for idx, t in enumerate([count * o.get("prompt", 512), count]):
             time = max(
                 size * t / (gpu.bf16 * 1e9),
                 (size + 2 * t * (k + n + 2 * rank) * copies) / (gpu.bandwidth * 1e6),
             )
+            if integration:
+                phase = "decode" if idx else "prefill"
+                info = auxiliary.quote(
+                    auxiliary.adapter_ops(t, k, rank, n, copies),
+                    resources,
+                    integration,
+                    phase,
+                )
+                report.setdefault("adapters", {}).setdefault(a["id"], {})[phase] = info
+                time = info["ms"]
+                for stage in locations:
+                    scratch[stage] = max(scratch[stage], 2 * t * rank)
             if idx:
                 dec += time
             else:
@@ -122,13 +156,29 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32, draft=None)
         stage = placement(draft)
         # A colocated auxiliary forward per target token, no assumed acceptance gain.
         aux = predict(
-            draft["model"],
+            type(m)(**draft["model"])
+            if isinstance(draft["model"], dict)
+            else draft["model"],
             replace(p, pp=1),
             device=gpu,
             prompt=o.get("prompt", 512),
             output=o.get("output", 128),
             reserve=0,
             dtype=draft.get("dtype", "bf16"),
+            **(
+                {
+                    k: o[k]
+                    for k in (
+                        "performance_model",
+                        "execution_profile",
+                        "scenario",
+                        "exact_decode",
+                    )
+                    if k in o
+                }
+                if integration
+                else {}
+            ),
         )
         extra[stage] += aux.peak.weights
         weights += aux.peak.weights
@@ -138,7 +188,10 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32, draft=None)
         dec += aux.tpot_ms or 0
         report["draft"] = dict(stage=stage, prefill=aux.ttft_ms, decode=aux.tpot_ms)
     report.update(stage_weights=extra, stage_workspace=scratch, stage_cache=cache)
-    load_ms = loaded / (min(load_gbs, gpu.bandwidth) * 1e6)
+    bandwidth = gpu.bandwidth
+    if integration and integration.events:
+        bandwidth *= 1 - integration.events.hbm_reserved
+    load_ms = loaded / (min(load_gbs, bandwidth) * 1e6)
     report.update(
         patches_per_image=patches,
         inserted_tokens=inserted,
@@ -150,6 +203,14 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32, draft=None)
         text_only_ttft_ms=original.ttft_ms,
     )
     out = charge(r, o, "multimodal", report, pre + load_ms, dec)
+    if draft and integration and aux.decode_intervals and out.decode_intervals:
+        out = replace(
+            out,
+            decode_intervals=tuple(
+                t - aux.tpot_ms + dt
+                for t, dt in zip(out.decode_intervals, aux.decode_intervals)
+            ),
+        )
     stages = tuple(
         replace(
             s,
@@ -159,6 +220,10 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32, draft=None)
         )
         for i, s in enumerate(out.stages)
     )
+    if integration and integration.arena:
+        from ifsim.execution_engine.reservation import reprice
+
+        return reprice(out, stages)
     return replace(
         out, stages=stages, fits=all(s.total <= gpu.gib * 2**30 for s in stages)
     )

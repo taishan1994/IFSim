@@ -1,7 +1,9 @@
 """Apply phase deltas and capacity checks exactly once."""
+
 from dataclasses import replace
 from math import isfinite
 from ..hardware import DEVICES
+
 
 def device(opts):
     return opts.get("device", DEVICES["h100"])
@@ -32,7 +34,7 @@ def charge(r, o, name, report, pre=0.0, dec=0.0, extra=0.0, throughput=None):
         decode_delta_ms=dec if n else 0,
         extra_bytes_per_stage=extra,
     )
-    return replace(
+    updated = replace(
         r,
         ttft_ms=t,
         tpot_ms=d if n else None,
@@ -46,3 +48,9 @@ def charge(r, o, name, report, pre=0.0, dec=0.0, extra=0.0, throughput=None):
         fits=r.fits and all(s.total <= device(o).gib * 2**30 for s in stages),
         extensions={**r.extensions, name: report},
     )
+    if extra and (r.execution or {}).get("integrated_memory"):
+        from .reservation import reprice
+
+        # A new alignment can consume existing slack.
+        return reprice(replace(updated, fits=r.fits), stages)
+    return updated

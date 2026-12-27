@@ -126,8 +126,14 @@ Qwen3.8-27B，单卡 B200，BF16，输入 8192，输出 1024，分块 8192，总
 
 ## v2.8.13 同轨迹配对比较与区间约束
 
-在开放流量的 certify 内加入 `uncertainty={'reference':'bf16','confidence':0.95,'draws':1000,'seed':0,'lower':{'good_qps':90},'upper':{'ttft_ms':2000}}`。reference 是 variants 中的参考名，省略时选择首个方案。recommendation 仍由最差样本排序，区间只作为附加可行性约束。对每种布局、并发、QPS、分块及压力场景，按 TrafficConfig.seeds 对齐参考候选，训练组与 holdout_seeds 分开计算，两组都参与约束。若需真正独立的事后评测，可另传新种子只重放选定的一个布局。
+在开放流量的 certify 内加入 `uncertainty={'reference':'bf16','confidence':0.95,'draws':1000,'seed':0,'lower':{'good_qps':90},'upper':{'ttft_ms':2000}}`。reference 是 variants 中的参考名，省略时选择首个方案。可行方案仍按最差样本排序，区间只作为附加可行性约束。对每种布局、并发、QPS、分块及压力场景，按 TrafficConfig.seeds 对齐参考候选，训练组与 holdout_seeds 分开计算，两组都参与约束。若需真正独立的事后评测，可另传新种子只重放选定的一个布局。
 
 每次从 $n$ 个完整种子中有放回抽取 $n$ 次，取种子级指标均值。将 draws 个均值排序，按最近秩读取双侧百分位点。配对差值先对相同种子的指标作候选减参考，再重采样。因此同一请求内的 Token、同一排队轨迹中的请求不会被当成相互独立样本。少于两个种子报告 insufficient_seeds，无法验证的区间约束不能通过。seed 在此只控制重采样。区间描述给定理论分布下的仿真变异，不覆盖硬件假设误差，也不包含多重比较校正。常量输入可能产生零宽区间。
 
 从 certificate.uncertainty.cases.base.train 或 holdout 取 estimate 和 delta。good_qps、output_tps 可设下界，ttft_ms、tpot_ms、latency_p99_ms、cost_per_good 可设上界。时间分别对应种子内最慢首字、最慢请求平均 TPOT 和请求延迟 P99。原始最大 Token 间隔 SLO 仍单独检查。
+
+## v2.8.14 视觉、LoRA 与辅助模型的逐核计价
+
+静态 `experiment.multimodal` 叠加 integrated 后，视觉编码器按 Patch 投影、每层 QKV、双向注意力、输出投影、四倍宽度 FFN 的升维与降维、视觉到文本投影逐项定价。对于每张图 $P$ 个 Patch 和隐藏维 $D$，无因果掩码的 QK 与 AV 共 $4P^2D$ FLOP，按流式读 Q、K、V 并写结果计 $8PD$ 字节，保留原模型不另计归一化与激活的假设。视觉行数只在文字模型前插入一次。LoRA 每份副本都计算 $[T,K][K,r]$ 和 $[T,r][r,N]$，按适配器实际处理的请求数分别计算 Prefill 和 Decode。计价结果查 extensions.multimodal 的 vision 和 adapters。
+
+额外库存、辅助 Draft 权重与 KV、视觉和适配器临时区按指定 Stage 合并。先扣除原对齐和地址上界增量，再对新库存完整重算，避免重复收取原有空洞。原有静态多模态限定 EP=1 与本地上下文。辅助 Draft 随每个目标步串行执行，逐位置模式使用其对应位置的间隔，不假定接受率。独立 PD 工作进程的 CUDA Graph 池也遵守同一容量配额。

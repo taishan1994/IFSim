@@ -179,7 +179,13 @@ class Compute:
         if isinstance(self.cuda, dict):
             self.cuda = CudaConfig(**self.cuda)
         self.graphs = defaultdict(set)
-        self.pools = defaultdict(lambda: GraphPool(self.cuda, plan.pp, plan.ep, device.gib*2**30))
+        from ifsim.planner.integration import current
+        policy=current()
+        arena=policy.arena if policy else None
+        capacity=device.gib*2**30
+        if arena and arena.capacity_bytes:
+            capacity=min(capacity,arena.capacity_bytes)
+        self.pools = defaultdict(lambda: GraphPool(self.cuda, plan.pp, plan.ep, capacity, arena))
         self.steps = defaultdict(int)
         self.peak = 0
         self.busy = 0.

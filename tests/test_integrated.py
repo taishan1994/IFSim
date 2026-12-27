@@ -859,3 +859,47 @@ class Paired(unittest.TestCase):
                 certify=dict(uncertainty=dict(lower=dict(good_qps=1))),
             )
         )
+
+
+class Auxiliary(unittest.TestCase):
+    config = dict(
+        vision=dict(
+            height=32, width=32, patch=8, merge=2, images=2, hidden=32, layers=2
+        ),
+        draft=dict(model=M, stage=1),
+        adapters=[dict(id="q", rank=2)],
+    )
+
+    def test_vision(self):
+        cfg = dict(
+            integrated=dict(trace=True, kernel_us=1),
+            plan=s.Plan(pp=2),
+            experiment=dict(multimodal=self.config),
+            exact_decode=True,
+        )
+        r = price(**cfg)
+        info = r.extensions["multimodal"]
+        self.assertEqual(info["vision"]["kernels"], 12)
+        self.assertEqual(info["adapters"]["q"]["prefill"]["kernels"], 4)
+        self.assertAlmostEqual(
+            info["vision_ms"], sum(x["ms"] for x in info["vision"]["trace"])
+        )
+        self.assertGreater(info["vision_ms"], 0.012)
+        self.assertEqual(info["inserted_tokens"], 8)
+        self.assertAlmostEqual(r.tpot_ms * 3, sum(r.decode_intervals))
+        self.assertAlmostEqual(r.output_tps, 4000 / (r.ttft_ms + 3 * r.tpot_ms))
+        for m, b in zip(r.stages, r.execution["integrated_memory"]):
+            self.assertAlmostEqual(m.total, b["peak_bytes"])
+        self.assertGreater(price(**cfg, performance_model="hardware_aware").ttft_ms, 0)
+
+    def test_capacity_refreshed(self):
+        base = price(integrated=dict(arena=dict(page=1024)))
+        cap = int(base.peak.total) + 1024
+        cfg = dict(integrated=dict(arena=dict(page=1024, capacity_bytes=cap)))
+        self.assertTrue(price(**cfg).fits)
+        r = price(
+            **cfg, experiment={"multimodal": {"adapters": [dict(id="x", rank=64)]}}
+        )
+        self.assertFalse(r.fits)
+        self.assertGreater(r.execution["integrated_memory"][0]["peak_bytes"], cap)
+        self.assertEqual(r.peak.total % 1024, 0)

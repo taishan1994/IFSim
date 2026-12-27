@@ -79,3 +79,28 @@ def charge(memory, cfg, stages):
             )
         )
     return priced, rows
+
+
+def reprice(result, stages):
+    """Remove the previous physical surcharge before growing a logical inventory."""
+    execution = result.execution or {}
+    existing = execution.get("integrated_memory")
+    if not existing:
+        return replace(result, stages=tuple(stages))
+    from ifsim.planner.integration import current
+
+    cfg = current().arena
+    logical = [
+        replace(
+            m, reserve=m.reserve - prev["padding_bytes"] - prev["extra_extent_bytes"]
+        )
+        for m, prev in zip(stages, existing)
+    ]
+    priced, rows = charge(logical, cfg, result.plan.pp)
+    fits = all(m.total <= execution["integrated_capacity_bytes"] for m in priced)
+    return replace(
+        result,
+        stages=tuple(priced),
+        fits=result.fits and fits,
+        execution=dict(execution, integrated_memory=rows),
+    )
