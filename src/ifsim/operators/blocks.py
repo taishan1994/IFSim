@@ -1,11 +1,12 @@
 """Each entry describes a serial kernel and its resident local matrix elements."""
 from dataclasses import dataclass, replace
 
-from .. import kernels as K
+from . import kernels as K
+from .registry import REGISTRY
 from ..core import Work, dimensions
-from ..sparse import causal_count
+from ifsim.operators.sparse import causal_count
 from ..theory import expert_coverage
-from ..kernels import attention, collective, elementwise, topk
+from ifsim.operators.kernels import attention, collective, elementwise, topk
 
 
 @dataclass(frozen=True)
@@ -23,8 +24,8 @@ class Op:
 
 def linear(name, tokens, k, n, width, copies=1, active=1):
     """Mixed precision: packed weights, 16-bit input and output."""
-    traffic = width*k*n*active + 2*tokens*(k+n)
-    return Op(name, Work(2*tokens*k*n, traffic), copies*k*n, True,
+    work = REGISTRY["projection"].build(tokens,k,n,width,active)
+    return Op(name, work, copies*k*n, True,
               (tokens, k, n, copies, active))
 
 

@@ -5,7 +5,7 @@ from math import ceil, lcm
 
 from .config import DEVICES, Plan
 from .core import dimensions
-from .precision import kv_width
+from ifsim.operators.precision import kv_width
 from .schedule import Incompatible
 
 

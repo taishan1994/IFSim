@@ -1,7 +1,7 @@
 """Context-parallel critical path. All volumes are per critical rank."""
 from math import ceil
 
-from .attention import _floor_sum, local_splits, nested_workspace, split_reduction
+from ifsim.operators.attention import _floor_sum, local_splits, nested_workspace, split_reduction
 from .blocks import kv_heads
 from .context_layout import layout
 from .core import Work

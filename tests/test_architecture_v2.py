@@ -65,3 +65,20 @@ class Architecture(unittest.TestCase):
         self.assertEqual(hw.capacity, hw.device.gib * 2**30)
         w = sim.Work(hbm_bytes=hw.compute().hbm)
         self.assertAlmostEqual(hw.estimate(w)["us"], 1e6)
+
+    def test_operator_shapes(self):
+        from ifsim.operators.registry import REGISTRY
+        from ifsim.hardware import Resources
+
+        output, w = REGISTRY["gemm"].infer(3, 5, 7)
+        self.assertEqual(output, (3, 5))
+        self.assertEqual(w, sim.gemm(3, 5, 7))
+        self.assertEqual(REGISTRY["grouped_gemm"].infer(iter([1, 2]), 5, 7)[0], (3, 5))
+        self.assertEqual(
+            REGISTRY["attention"].infer(1, 64, 8, 2, 16, "decode")[0], (1, 1, 8, 16)
+        )
+        output, estimate = REGISTRY["projection"].estimate(
+            Resources.resolve(sim.DEVICES["h100"]), 3, 7, 5, 2
+        )
+        self.assertEqual(output, (3, 5))
+        self.assertGreater(estimate["us"], 0)

@@ -682,7 +682,7 @@ def simulate(traffic, model, plan, device, topology, prompt, output, **options):
         if n > model.context:
             raise Incompatible("length distribution exceeds model context")
     if options.get("moe") is not None:
-        from .moe import MoEConfig
+        from ifsim.operators.moe import MoEConfig
 
         moe = options["moe"]
         if isinstance(moe, dict):

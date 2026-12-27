@@ -11,8 +11,8 @@ from .config import Plan, WIDTH, DEVICES
 from .core import dimensions
 from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
 from .planner import predict, Incompatible, GIB
-from .precision import policy, kv_width, tensor_crossover
-from .moe import MoEConfig
+from ifsim.operators.precision import policy, kv_width, tensor_crossover
+from ifsim.operators.moe import MoEConfig
 from .theory import critical_rows, expert_coverage, overlap
 
 

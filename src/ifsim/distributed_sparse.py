@@ -3,9 +3,9 @@ from math import ceil
 
 from .core import Work
 from ifsim.hardware.execution import _cost
-from .latent import sort_work
+from ifsim.operators.latent import sort_work
 from .schedule import Incompatible
-from .sparse import gather, local_runs, positions, rank_slice, sparse_groups, GroupCosts
+from ifsim.operators.sparse import gather, local_runs, positions, rank_slice, sparse_groups, GroupCosts
 
 
 def check_smem(profile, size):

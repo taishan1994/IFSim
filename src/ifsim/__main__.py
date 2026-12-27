@@ -3,9 +3,9 @@ import argparse
 from dataclasses import asdict, replace
 import json
 
-from .sparse import FUSION_MODES, LAYOUTS, SORTS
-from .moe import MoEConfig, PLACEMENTS
-from .attention import BACKENDS
+from ifsim.operators.sparse import FUSION_MODES, LAYOUTS, SORTS
+from ifsim.operators.moe import MoEConfig, PLACEMENTS
+from ifsim.operators.attention import BACKENDS
 from .context_layout import ALGORITHMS
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from ifsim.hardware.execution import PROFILES, Scenario
@@ -15,7 +15,7 @@ from .pd import ROUTES
 from .analysis import analyze, max_batch
 from .theory import Topology
 from ifsim.hardware.systems import ALIASES, SYSTEMS
-from .precision import PRESETS, policy
+from ifsim.operators.precision import PRESETS, policy
 
 
 def main():

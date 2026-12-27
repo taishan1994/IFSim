@@ -1,12 +1,12 @@
 """Position-sharded MLA, sparse and window caches, with optional query stripes."""
 from math import ceil, log2
 
-from .attention import local_splits, nested_workspace, split_reduction
+from ifsim.operators.attention import local_splits, nested_workspace, split_reduction
 from .blocks import kv_heads
 from .core import Work
 from ifsim.hardware.execution import _cost
 from .distributed_sparse import distributed_core, reorder
-from .sparse import positions
+from ifsim.operators.sparse import positions
 from .schedule import Incompatible
 
 

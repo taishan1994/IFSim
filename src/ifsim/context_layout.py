@@ -2,7 +2,7 @@
 from functools import lru_cache
 from math import ceil
 
-from .attention import _floor_sum
+from ifsim.operators.attention import _floor_sum
 
 ALGORITHMS = ("ring", "contiguous", "zigzag", "ulysses", "handoff", "auto")
 

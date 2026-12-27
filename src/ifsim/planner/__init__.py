@@ -6,11 +6,11 @@ from functools import lru_cache
 from itertools import product
 from math import ceil, log2
 
-from ..sparse import FUSION_MODES, causal_count
-from ..moe import MoEConfig, grouped_cost
-from ..latent import latent_cost
-from ..attention import AttentionConfig, attention_cost, local_splits, nested_workspace
-from ..hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
+from ifsim.operators.sparse import FUSION_MODES, causal_count
+from ifsim.operators.moe import MoEConfig, grouped_cost
+from ifsim.operators.latent import latent_cost
+from ifsim.operators.attention import AttentionConfig, attention_cost, local_splits, nested_workspace
+from ifsim.operators.hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
 from ..operators.blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from ..continuous import simulate
 from ..reshard import reshard_kv
@@ -29,11 +29,11 @@ from ..serving import ServingConfig
 from ..config import DEVICES, WIDTH, Device, Model, Plan
 from ..core import Work, dimensions
 from ifsim.hardware.execution import Scenario, kernel_cost, resolve_execution
-from ..kernels import rmsnorm, p2p
+from ifsim.operators.kernels import rmsnorm, p2p
 from ..theory import Topology
 from ..schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS, Incompatible, Round, schedule
 from ..extensions import extended_predict, extended_search
-from ..precision import policy, quantized_linear, kv_width
+from ifsim.operators.precision import policy, quantized_linear, kv_width
 
 GIB = 2**30
 

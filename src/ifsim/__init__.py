@@ -1,6 +1,6 @@
-from .moe import MoEConfig, expert_routes
-from .latent import latent_cost
-from .attention import AttentionConfig, AttentionCost, attention_cost
+from ifsim.operators.moe import MoEConfig, expert_routes
+from ifsim.operators.latent import latent_cost
+from ifsim.operators.attention import AttentionConfig, AttentionCost, attention_cost
 from ifsim.hardware.execution import ExecutionProfile, Tile, Scenario, PROFILES, gemm_candidates
 from .cuda import CudaConfig
 from .serving import ServingConfig
@@ -9,7 +9,7 @@ from .mpc import MPCConfig
 from .traffic import RolePool, PDScaling, TrafficConfig, Tenant, Length, TrafficResult
 from .stochastic import AgentConfig, Step, Tool
 from ifsim.hardware.systems import SYSTEMS, System
-from .precision import PRESETS, Quantization, quantize, dequantize, quantized_linear
+from ifsim.operators.precision import PRESETS, Quantization, quantize, dequantize, quantized_linear
 from .core import H100, Hardware, Work, Estimate, serial_seconds
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from .reshard import reshard_kv
@@ -23,7 +23,7 @@ from .analysis import analyze, parameters, max_batch, scaling, sensitivity
 from .theory import (Topology, roofline, overlap, tiling, critical_rows, expert_coverage,
                      pages, pipeline, disaggregated, speculative)
 from .blocks import gated_gqa, gdn, lm_head, vocab_parallel_embedding
-from .kernels import (
+from ifsim.operators.kernels import (
     rmsnorm,
     l2norm,
     fused_add_rmsnorm,

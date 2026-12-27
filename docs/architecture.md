@@ -118,3 +118,7 @@ V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共
 ## v1.21.0 Hardware 统一资源接口
 
 `Resources.resolve(device, mode, profile, scenario)` 将设备、执行配置和效率假设绑定为一个只读对象。`capacity` 用字节，`compute(dtype)` 用每秒运算量和字节数，`estimate(work)` 返回微秒。理想模式使用 Work.on，硬件感知模式使用 Tile、Wave、L2、共享内存和驻留模型。Planner 的算力和显存检查统一使用此接口。
+
+## v1.22.0 Operators 算子注册与形状推导
+
+`operators.registry.REGISTRY` 按名称管理算子。`infer(*args)` 返回主输出形状和 Work，`estimate(resources, *args)` 返回主输出形状和估时。比如 GEMM 的 (3,5,7) 表示 M、N、K，输出 (3,5)，工作量 210 FLOPs。混合精度投影在模型展开时通过同一注册表计费。复合 MLA、DSA、MoE 和量化策略保留独立的组合函数，调用各自的叶子算子。

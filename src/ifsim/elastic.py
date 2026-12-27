@@ -125,7 +125,7 @@ class Gateway:
                 if side == "P":
                     opts.update(execution_profile=pd.prefill_profile)
                 if opts.get("moe"):
-                    from .moe import MoEConfig
+                    from ifsim.operators.moe import MoEConfig
 
                     moe = opts["moe"]
                     opts["moe"] = replace(
