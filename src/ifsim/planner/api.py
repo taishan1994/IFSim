@@ -12,6 +12,10 @@ def extended_predict(fn):
         from ifsim.distributed.plan import Plan
 
         plan = Plan() if plan is None else plan
+        if "theory" in options:
+            from .studies import attach
+            theory = options.pop("theory")
+            return attach(wrapped(model,plan,**options),model,options,theory)
         experiment = options.pop("experiment", None)
         if (
             isinstance(experiment, dict)
@@ -282,6 +286,12 @@ def extended_predict(fn):
 def extended_search(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
+        if "theory" in kwargs:
+            from .studies import attach
+            theory = kwargs.pop("theory")
+            rows = wrapped(*args, **kwargs)
+            model = args[0] if args else kwargs["model"]
+            return [attach(row, model, kwargs, theory) for row in rows]
         robust = kwargs.pop("frontier", None)
         if robust is not None:
             from ifsim.planner.frontier import frontier

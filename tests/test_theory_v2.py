@@ -62,3 +62,22 @@ class Theory(unittest.TestCase):
         self.assertEqual(
             r.metrics["tokens"]["window"]["good_request_qps"], r.metrics["good_qps"]
         )
+
+    def test_v2_0_3(self):
+        cfg = dict(
+            capabilities=dict(
+                cases=dict(
+                    base={},
+                    bad=dict(unknown_option=True),
+                    cb=dict(requests=[s.Request("x", 5, 3)]),
+                )
+            )
+        )
+        for x in (s.predict(M, theory=cfg), s.search(M, 1, batches=[1], theory=cfg)[0]):
+            rows = x.extensions["theory"]["capabilities"]
+            self.assertEqual(
+                [r["status"] for r in rows], ["supported", "rejected", "supported"]
+            )
+            self.assertIn("unknown_option", rows[1]["reason"])
+        with self.assertRaises(ValueError):
+            s.predict(M, theory={"wrong": {}})

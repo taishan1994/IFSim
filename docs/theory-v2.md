@@ -9,3 +9,7 @@
 ## v2.0.2 审计覆盖与指标分母
 
 `token_slo={}` 返回 TTFT 的请求数、平均 TPOT 的多 token 请求数及 ITL 间隔数。开放流量按到达窗口统计请求达标率，按完成窗口统计 good_request_qps，时间为各种子窗口之和，不含预热和排空。无样本标记 skipped。`validation.audit` 保持异常语义，`validation.review` 返回 failed 或 unsupported。检查 `checks.segments` 后再解释 peak_fraction。
+
+## v2.0.3 Planner 组合能力探测
+
+`predict` 和 `search` 新增可选 `theory` 映射，分析结果写入静态 `extensions['theory']` 或动态 `metrics['theory']`，默认不改原预测和排序。`theory={'capabilities':{'cases':{'base':{},'tp':{'plan':s.Plan(tp=2)}}}}` 在当前模型和候选布局上实际运行各组独立参数，区分 supported、capacity 和 rejected，记录拒绝原因。每个 case 单独提供设备与负载。
