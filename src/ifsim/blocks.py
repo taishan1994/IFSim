@@ -228,7 +228,7 @@ def layer(m, p, routed, seq, decode, width, kv, routing="maximum", *,
         yield linear("out", t, h*m.dim, m.hidden, width)
     yield Op("attention_reduce", sync)
     yield norm
-    if routed is True:
+    if routed is True or (isinstance(routed,str) and m.experts):
         yield from moe(m, p, t, width, routing, detailed=detailed, fused=fused)
     else:
         yield from swiglu(t, m.hidden, m.intermediate//p.tp, width, detailed=detailed, fused=fused)

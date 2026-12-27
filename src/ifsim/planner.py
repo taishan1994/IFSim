@@ -135,7 +135,7 @@ def kv_row_width(m, p):
 def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch_extra,
            block, prefix, rounds, gdn_count=0, state=0, logits=1, gather=False, last=True, chunk=64, background_length=0,
            lanes=None, reserved_pages=None, paused=0,
-           attention_config=None, attention_workspace=0, moe_workspace=0, decoding=False, handoff=False):
+           attention_config=None, attention_workspace=0, moe_workspace=0, decoding=False, handoff=False, custom_tag=None):
     # The last sampled token is never fed back through the model.
     rows = seq+max(output-1, 0)
     row = kv_row_width(m, p)
@@ -195,7 +195,7 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
     heads = m.heads//p.tp
     qkv = (heads*(m.nope+m.rope+m.nope+m.value) + m.latent+m.rope+m.q_rank
            if m.latent else (heads+2*kv_heads(m, p))*m.dim)
-    if m.layer_types:
+    if m.layer_types or custom_tag:
         qkv = 2*(heads+kv_heads(m, p))*m.dim if layers > gdn_count else 0
         if gdn_count:
             qkv = max(qkv, 2*(m.key_heads*m.key_dim+m.value_heads*(m.value_dim+1))//p.tp)
@@ -271,7 +271,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             kv_splits=None, page_entry_bytes=4, attention_saturation_ctas=None,
             dsa_layout="scattered", dsa_fusion=1, dsa_sinks=4, sliding_window=None,
             dsa_sort="presorted", dsa_transaction_bytes=0, dsa_gather_latency_ns=0,
-            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None, traffic=None, _microbatch=None, _round_graph=None):
+            dsa_gather_parallelism=1, dsa_fusion_mode="basic", dsa_barrier_ns=0, moe=None, pd=None, prefix_cache=None, agent=None, traffic=None, _microbatch=None, _round_graph=None, _layers=None):
     """Estimate serial chunk rounds followed by decode.
 
     Batch is the foreground count per replica. An optional background cohort
@@ -459,7 +459,16 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     w, kv = WIDTH[dtype], kv_width(m, kv_dtype, kv_group_size)
     cost_for = lru_cache(maxsize=None)(quantized_linear)
     compute_hw = lru_cache(maxsize=None)(device.hardware)
-    validate(m, p)
+    custom = None
+    if _layers is not None:
+        from .extensions.architecture import compile_layers
+        if requests is not None or cp or tiled or moe or decode_batch or pooled or kv_source:
+            raise Incompatible("explicit layers need static private stage memory and ideal attention")
+        custom = compile_layers(m, p, _layers)
+        for z, tag in custom:
+            validate(z, p if z.experts else replace(p, ep=1))
+    else:
+        validate(m, p)
     rounds = tuple(schedule(p.batch, prompt, logits, m.context, prefill_chunk_size=prefill_chunk_size,
                             cached_tokens=cached_tokens, decode_batch=decode_batch,
                             decode_history=decode_history, max_num_batched_tokens=max_num_batched_tokens,
@@ -489,6 +498,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         if sm.preempt_layer >= m.layers:
             raise ValueError("preempt_layer exceeds the model depth")
         indices.add(str(sm.preempt_layer))
+    if custom:
+        counts = [bool(z.experts) for z, _ in custom]
+        kinds = [tag or bool(z.experts) for z, tag in custom]
+        indices.update(map(str, range(m.layers)))
+        audit = [dict(spec, weights={}, prefill={}, cache_bytes=0) for spec in _layers]
     keys = [(kind, str(i) if str(i) in indices else "") for i, kind in enumerate(kinds)]
     groups = Counter(keys)
     states, storage = {}, {}
@@ -837,6 +851,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
 
         def run(key, ops, count):
             kind, index = key
+            shape = custom[int(index)][0] if custom and index else m
             resident = Counter()
             scratch = 0
             skip_routed = False
@@ -888,12 +903,12 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                         before = op.work.hbm_bytes
                         if op.span:
                             b, n, decoding, offset = op.span
-                            op = cache_conversion(op, m, replace(p, batch=b), n, decoding, kv_group_size, offset)
+                            op = cache_conversion(op, shape, replace(p, batch=b), n, decoding, kv_group_size, offset)
                         elif op.background:
                             op = cache_conversion(op, m, replace(p, batch=background),
                                                   past+1, True, kv_group_size)
                         else:
-                            op = cache_conversion(op, m, p, seq, decode, kv_group_size, history)
+                            op = cache_conversion(op, shape, p, seq, decode, kv_group_size, history)
                         work["kv_scale_bytes"] += count*(op.work.hbm_bytes-before)
                     add(op, count, operand_bytes=1 if dtype == "fp8" else 2)
                     continue
@@ -926,7 +941,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             if key not in storage:
                 resident["scratch"] = scratch
                 storage[key] = resident
-            elif not decode or m.latent or background or moe:
+            elif not decode or shape.latent or background or moe:
                 # MLA partitions kv_up differently in its two phases.
                 for field_name in ("payload", "scales", "zeros"):
                     storage[key][field_name] = max(storage[key][field_name], resident[field_name])
@@ -947,7 +962,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     op.work.state_bytes for op in ops if op.span and (op.span[2] or op.span[3]))
                 run(key, ordered(ops) if program else ops, count)
                 continue
-            ops = list(layer(m, p, key[0], local_seq, decode, w, WIDTH[kv_dtype], routing, chunk=chunk,
+            shape = custom[int(key[1])][0] if custom else m
+            ops = list(layer(shape, p, key[0], local_seq, decode, w, WIDTH[kv_dtype], routing, chunk=chunk,
                              detailed=detailed, fused=fused_swiglu, history=history,
                              background=background, past=past))
             if not decode:
@@ -955,7 +971,16 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             if not decode and key[0] == "linear_attention":
                 work["state_read_bytes"] += count*sum(
                     op.work.state_bytes for op in ops if op.background or history)
+            if custom and not decode:
+                entry = audit[int(key[1])]
+                weights = Counter()
+                for op in ops:
+                    weights[op.name] += op.weights
+                entry.update(weights=dict(weights), state_bytes=sum(op.work.state_bytes for op in ops))
+                before = times.copy()
             run(key, ops, count)
+            if custom and not decode:
+                entry["prefill"] = dict(Counter(entry["prefill"]) + (times-before))
         policy_sm = phase_sm if sm and sm.preempt_layer is None else quiet
         if program:
             program.key = "pipeline"
@@ -1025,7 +1050,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     if unused := overrides.keys()-used:
         raise ValueError(f"unknown linear overrides: {sorted(unused)}")
     moe_workspace = pre_work["moe_workspace_bytes"]
-    if output > 1 and (moe or m.latent and (default or overrides) or overlap_steps):
+    if output > 1 and (moe or (m.latent or custom) and (default or overrides) or overlap_steps):
         _, probe, _ = phase(prompt+1, True, Round(0, 1, decode_batch if overlap_steps else 0,
                                                  decode_history+len(rounds), 0))
         moe_workspace = max(moe_workspace, probe["moe_workspace_bytes"])
@@ -1040,6 +1065,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         routed = sum(counts[start:start+depth])
         gdn_count = m.layer_types[start:start+depth].count("linear_attention")
         last = i == p.pp-1
+        if custom:
+            gdn_count = sum(tag == "linear_attention" for _, tag in custom[start:start+depth])
         entries = [storage[key] for key in keys[start:start+depth]]
         start += depth
         if last and not tied_copy:
@@ -1058,6 +1085,18 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                              states.get("linear_attention", 0), logits, gather_logits, last, chunk,
                              decode_history+active_steps, attention_config=attn, handoff=handoff,
                              attention_workspace=pre_work["attention_workspace_bytes"], moe_workspace=moe_workspace))
+        if custom:
+            cache = activation = 0
+            for j in range(start-depth, start):
+                z, tag = custom[j]
+                mem = memory(z, p, prompt, output, 0, kv_width(z, kv_dtype, kv_group_size),
+                             reserve, 1, int(bool(z.experts)), summary["scratch"], block, prefix,
+                             rounds, int(tag == "linear_attention"), audit[j]["state_bytes"],
+                             logits, gather_logits, last, chunk, attention_config=attn, custom_tag=tag)
+                cache += mem.cache
+                activation = max(activation, mem.activation)
+                audit[j].update(stage=i, cache_bytes=mem.cache, storage=dict(storage[keys[j]]))
+            stages[-1] = replace(stages[-1], cache=cache, activation=activation)
     def checkpoint_at(index, size):
         if not size or sm.preempt_layer is None:
             return size
@@ -1318,7 +1357,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     return Prediction(p, tuple(stages), all(s.total <= device.gib*GIB for s in stages),
                       ttft, step if output > 1 else None, tps, dict(pre), dict(dec),
                       dict(pre_work), dict(dec_work), tuple(params), tuple(metadata),
-                      tuple(reports), mixed_mean, mixed_max, combined, prefill_chunk_size, bg_tokens, execution, decode_intervals=tuple(intervals))
+                      tuple(reports), mixed_mean, mixed_max, combined, prefill_chunk_size, bg_tokens, execution, decode_intervals=tuple(intervals),
+                      extensions={"architecture": dict(layers=audit, total_local_parameters=sum(params),
+                                  stage_parameters=params, stage_storage=metadata)} if custom else {})
 
 
 @extended_search
@@ -1485,7 +1526,7 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         dp, remainder = divmod(cards, tp*pp*ep*cp*pcp)
         if dp_sizes is not None and dp not in dp_sizes:
             continue
-        if remainder or (ep > 1 and not model.experts) or (ep == 1 and ep_policy != policies[0]):
+        if remainder or (ep > 1 and not model.experts and not (kwargs.get('experiment') or {}).get('architecture', {}).get('layers')) or (ep == 1 and ep_policy != policies[0]):
             continue
         for b in batches:
             try:

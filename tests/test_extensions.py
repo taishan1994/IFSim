@@ -553,3 +553,45 @@ class ExtensionTests(unittest.TestCase):
             )
             self.assertLess(flow["token_ms"][0][0], flow["token_ms"][1][0])
         self.assertIsNone(run([1, 2], 1, 1).tpot_ms)
+
+    def test_architecture_stages(self):
+        layers = [dict(attention="gqa", ffn="dense")] * 2
+        opts = dict(
+            prompt=32,
+            output=4,
+            prefill_chunk_size=8,
+            quant="nvfp4",
+            device=DEVICES["b200"],
+            kv_dtype="fp8",
+            exact_decode=True,
+        )
+        p = Plan(pp=2, tp=2)
+        base = predict(M, p, **opts)
+        exp = {"architecture": {"layers": layers}}
+        other = predict(M, p, experiment=exp, **opts)
+        self.assertEqual(base.stages, other.stages)
+        self.assertAlmostEqual(base.ttft_ms, other.ttft_ms)
+        self.assertAlmostEqual(base.tpot_ms, other.tpot_ms)
+        layers[1] = dict(
+            attention="gqa",
+            ffn="moe",
+            experts={"top": 1, "experts": 4, "expert_dim": 128},
+        )
+        r = predict(M, replace(p, ep=2), experiment=exp, **opts)
+        info = r.extensions["architecture"]["layers"]
+        self.assertEqual([x["stage"] for x in info], [0, 1])
+        self.assertTrue(info[1]["storage"]["scales"])
+        self.assertGreater(r.prefill_ms["dispatch"], 0)
+        self.assertEqual(len(r.chunk_report), 4)
+        self.assertTrue(
+            search(
+                M,
+                8,
+                batches=[1],
+                experiment=exp,
+                pp_sizes=[2],
+                ep_sizes=[2],
+                tp_sizes=[2],
+                **opts,
+            )
+        )

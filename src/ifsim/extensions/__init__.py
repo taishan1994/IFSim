@@ -99,6 +99,8 @@ def extended_predict(fn):
             experiment = None
         if experiment is not None and not static:
             raise ValueError("experiment requires static Planner inputs")
+        if static and isinstance(experiment, dict) and "architecture" in experiment:
+            options["_layers"] = experiment["architecture"].get("layers")
         if static and slo is not None:
             options["exact_decode"] = True
         if review:

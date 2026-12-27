@@ -98,7 +98,7 @@ print(r.timeline[0]["pipeline"])
 
 ## v1.19.0 逐层组合与参数审计
 
-`experiment={"architecture":{}}` 输出原模型层类型和各段参数存储。layers 指定与层数等长的列表，每项包含 attention（gqa、gated、gdn、mla、dsa）和 ffn（dense、moe）。geometry 给局部维度，experts 给专家数、top 和 expert_dim。按原算子生成器计算新旧层差额，更新时延、权重和缓存，保留原激活工作区估计。自定义组合限单阶段、EP=1、单个 Prefill chunk、理想 BF16，详细例见测试 test_architecture。
+`experiment={"architecture":{}}` 输出原模型层类型和各段参数存储。layers 指定与层数等长的列表，每项包含 attention（gqa、gated、gdn、mla、dsa）和 ffn（dense、moe）。geometry 给局部维度，experts 给专家数、top 和 expert_dim。从 v1.20.5 起按层生成原生算子，支持分阶段、分块和量化，详细例见测试 test_architecture 和 test_architecture_stages。
 
 ## v1.19.1 视觉输入、适配器与共享权重
 
@@ -123,3 +123,7 @@ print(r.timeline[0]["pipeline"])
 ## v1.20.4 PP 与投机解码共用验证时钟
 
 以 batch=3、pp=2 为例，传入 `experiment={"pipeline":{"batches":[1,2]},"speculation":{"k":2,"acceptance":0.7}}`。先计整批 Draft 初始化，再流水执行目标 Prefill。每个可达深度 h 用 1+Σwidth 个查询重新生成 Verify 各阶段内核，按微批流水排队。每轮时间为整批提议耗时 + Verify 末微批完工时间 + 拒绝节点数 × rollback_us/1000。所有微批共享接受路径，验证结束后同步提交，首 token 则按各自 Prefill 完工时间可见。verify_flows 记录各深度的局部事件，pipeline.token_ms 是期望释放时刻，概率输入下的分位数仅描述期望时间线。需要确定性路径时指定 accepted。
+
+## v1.20.5 逐层架构原生计费与并行量化
+
+`experiment={"architecture":{"layers":[{"attention":"gqa","ffn":"dense"},{"attention":"gqa","ffn":"moe","experts":{"experts":4,"top":1,"expert_dim":128}}]}}` 用于两层模型。可与 Plan(tp=2,pp=2,ep=2)、B200、quant="nvfp4"、kv_dtype="fp8" 和 prefill_chunk_size=8 一起使用。各层在实际 chunk 与历史长度下生成算子，再由 Planner 按 quant_overrides、EP 分派及 TP 集合通信计价。各 PP 段按连续层分配。段权重按 payload、scales、zeros 累加，KV 和 GDN 状态按层求和，临时区取段内最大值。layers 数组给出每层归属、算子参数、物理存储、缓存字节及 Prefill 时间。适用于静态、ideal Attention 和常规 EP 路由，暂不混用 CP、Grouped MoE、Graph 私有池或背景 Decode。
