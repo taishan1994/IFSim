@@ -20,3 +20,23 @@ class ExtensionTests(unittest.TestCase):
         ]:
             r = predict(M, prompt=8, output=4, token_slo={}, **opts)
             self.assertEqual(r.metrics["tokens"]["intervals"], 3 * len(r.requests))
+
+    def test_review(self):
+        m = replace(Model.from_hf("examples/qwen3-8b"), window=640)
+        log = []
+        rows = search(
+            m,
+            1,
+            batches=[128],
+            candidate_log=log,
+            max_tpot_ms=3.5,
+            device=DEVICES["b200"],
+            prompt=128,
+            output=1024,
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertGreater(log[0]["midpoint_ms"], 3.5)
+        self.assertEqual(sum(s["steps"] for s in log[0]["segments"]), 1023)
+        self.assertEqual(len(log[0]["segments"]), 2)
+        self.assertEqual(search(M, 1, batches=[1, 2], candidate_log=log, max_ttft_ms=1e-8, output=2), [])
+        self.assertEqual(log[-1]["reason"], "max_ttft_ms")

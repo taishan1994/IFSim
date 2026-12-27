@@ -53,11 +53,59 @@ def extended_predict(fn):
         from ..config import Plan
 
         plan = plan or Plan()
+        review = options.pop("review_decode", False)
+        audit = options.pop("_candidate_log", None)
         slo = options.pop("token_slo", None)
         static = all(options.get(k) is None for k in ("traffic", "requests", "pd", "prefix_cache", "agent"))
         if static and slo is not None:
             options["exact_decode"] = True
-        result = fn(model, plan, **options)
+        if review:
+            if not static:
+                raise ValueError("review_decode requires static input")
+            options["exact_decode"] = True
+        try:
+            result = fn(model, plan, **options)
+        except ValueError as exc:
+            if audit is not None:
+                audit[0].append(dict(plan=vars(plan), reason=str(exc)))
+            raise
+        if review:
+            approximate = fn(model, plan, **dict(options, exact_decode=False))
+            window = options.get("sliding_window", model.window)
+            if window is None:
+                window = model.window
+            prompt = options.get("prompt", 512)
+            segments = []
+            for i, gap in enumerate(result.decode_intervals, 1):
+                length = prompt + i
+                page = (length - 1) // options.get("block", 1)
+                key = (
+                    bool(window and length >= window),
+                    page if options.get("attention_backend") == "paged" else None,
+                )
+                if not segments or key != segments[-1]["key"]:
+                    segments.append(dict(key=key, start=i, steps=0, ms=0.0))
+                segments[-1]["steps"] += 1
+                segments[-1]["ms"] += gap
+            info = dict(
+                midpoint_ms=approximate.tpot_ms,
+                exact_ms=result.tpot_ms,
+                segments=segments,
+                relative_error=approximate.tpot_ms / result.tpot_ms - 1 if result.tpot_ms else None,
+            )
+            result = replace(result, extensions={**result.extensions, "decode_review": info})
+            if audit is not None:
+                log, limits = audit
+                reason = "oom" if not result.fits else "accepted"
+                for k, v in [
+                    ("max_ttft_ms", result.ttft_ms),
+                    ("max_tpot_ms", result.tpot_ms),
+                    ("max_mixed_ms", result.mixed_max_ms),
+                ]:
+                    if limits.get(k) is not None and (v or 0) > limits[k] and result.fits:
+                        reason = k
+                        break
+                log.append(dict(plan=vars(plan), reason=reason, **info))
         if slo is None:
             return result
         if static:
@@ -81,6 +129,11 @@ def extended_predict(fn):
 def extended_search(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
+        log = kwargs.pop("candidate_log", None)
+        if log is not None:
+            if not isinstance(log, list):
+                raise ValueError("candidate_log must be a list")
+            kwargs.update(review_decode=True, _candidate_log=(log, dict(kwargs)))
         rows = fn(*args, **kwargs)
         if kwargs.get("token_slo") is not None:
             rows = [r for r in rows if getattr(r, "extensions", getattr(r, "metrics", {}))["tokens"]["met"]]

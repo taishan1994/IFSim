@@ -1479,11 +1479,11 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
                                                                      kv_splits=splits, dsa_fusion=fusion,
                                                                      dsa_fusion_mode=mode, moe=cfg, serving=serving, cuda=cuda, ep_policy=ep_policy))
             except Incompatible:
-                if kwargs.get("requests") is not None or cfg is not None:
+                if kwargs.get("review_decode") or kwargs.get("requests") is not None or cfg is not None:
                     continue
                 break
             if not r.fits:
-                if cfg is not None or kwargs.get("max_num_batched_tokens", DEFAULT_MAX_NUM_BATCHED_TOKENS):
+                if kwargs.get("review_decode") or cfg is not None or kwargs.get("max_num_batched_tokens", DEFAULT_MAX_NUM_BATCHED_TOKENS):
                     continue
                 break
             if kwargs.get("target_ttft_ms") is not None and not r.ttft_slo["met"]:
