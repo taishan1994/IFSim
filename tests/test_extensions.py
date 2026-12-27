@@ -496,16 +496,16 @@ class ExtensionTests(unittest.TestCase):
             }
         }
         for opt in [
-            dict(requests=[Request("a", 8, 3)]),
-            dict(pd=PDConfig(prefill_device="h100", trace=True)),
-            dict(
-                traffic=TrafficConfig(
+            {"requests": [Request("a", 8, 3)]},
+            {"pd": PDConfig(prefill_device="h100", trace=True)},
+            {
+                "traffic": TrafficConfig(
                     qps=100, duration_ms=10, warmup_ms=0, arrivals="regular"
                 )
-            ),
+            },
         ]:
 
-            def run(exp):
+            def run(exp, opt=opt):
                 return predict(M, prompt=8, output=3, experiment=exp, **opt)
 
             x, y = run(None), run(dag)
@@ -555,16 +555,16 @@ class ExtensionTests(unittest.TestCase):
         self.assertIsNone(run([1, 2], 1, 1).tpot_ms)
 
     def test_architecture_stages(self):
-        layers = [dict(attention="gqa", ffn="dense")] * 2
-        opts = dict(
-            prompt=32,
-            output=4,
-            prefill_chunk_size=8,
-            quant="nvfp4",
-            device=DEVICES["b200"],
-            kv_dtype="fp8",
-            exact_decode=True,
-        )
+        layers = [{"attention": "gqa", "ffn": "dense"}] * 2
+        opts = {
+            "prompt": 32,
+            "output": 4,
+            "prefill_chunk_size": 8,
+            "quant": "nvfp4",
+            "device": DEVICES["b200"],
+            "kv_dtype": "fp8",
+            "exact_decode": True,
+        }
         p = Plan(pp=2, tp=2)
         base = predict(M, p, **opts)
         exp = {"architecture": {"layers": layers}}
@@ -572,11 +572,11 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(base.stages, other.stages)
         self.assertAlmostEqual(base.ttft_ms, other.ttft_ms)
         self.assertAlmostEqual(base.tpot_ms, other.tpot_ms)
-        layers[1] = dict(
-            attention="gqa",
-            ffn="moe",
-            experts={"top": 1, "experts": 4, "expert_dim": 128},
-        )
+        layers[1] = {
+            "attention": "gqa",
+            "ffn": "moe",
+            "experts": {"top": 1, "experts": 4, "expert_dim": 128},
+        }
         r = predict(M, replace(p, ep=2), experiment=exp, **opts)
         info = r.extensions["architecture"]["layers"]
         self.assertEqual([x["stage"] for x in info], [0, 1])
@@ -597,16 +597,18 @@ class ExtensionTests(unittest.TestCase):
         )
 
     def test_assumption_inputs(self):
-        trace = dict(
-            history=[[1, 2, 3, 4], [1, 2, 5, 6]], current=[1, 2, 3, 4, 5, 6], capacity=2
-        )
-        pair = dict(target=[0.25, 0.75], draft=[0.75, 0.25])
-        exp = dict(
-            assumptions=dict(cache=trace, distributions=[pair, pair]),
-            speculation={"k": 2},
-            pipeline={"batches": [1, 1]},
-        )
-        opts = dict(prompt=6, output=7, block=2, experiment=exp)
+        trace = {
+            "history": [[1, 2, 3, 4], [1, 2, 5, 6]],
+            "current": [1, 2, 3, 4, 5, 6],
+            "capacity": 2,
+        }
+        pair = {"target": [0.25, 0.75], "draft": [0.75, 0.25]}
+        exp = {
+            "assumptions": {"cache": trace, "distributions": [pair, pair]},
+            "speculation": {"k": 2},
+            "pipeline": {"batches": [1, 1]},
+        }
+        opts = {"prompt": 6, "output": 7, "block": 2, "experiment": exp}
         p = Plan(batch=2, pp=2)
         r = predict(M, p, **opts)
         a = r.extensions["assumptions"]

@@ -2,6 +2,7 @@
 
 from collections import OrderedDict
 from math import fsum, isclose, isfinite
+
 from ..core import dimensions
 
 
@@ -44,12 +45,12 @@ def reuse(history, current, capacity, block, available):
         if key not in cache:
             break
         hit += block
-    return dict(
-        cached_tokens=hit,
-        hit_rate=hit / len(current),
-        resident_blocks=len(cache),
-        capacity=capacity,
-    )
+    return {
+        "cached_tokens": hit,
+        "hit_rate": hit / len(current),
+        "resident_blocks": len(cache),
+        "capacity": capacity,
+    }
 
 
 def resolve(options, experiment, distributions=None, cache=None):
