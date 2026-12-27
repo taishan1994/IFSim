@@ -9,6 +9,7 @@ STUDIES = {
     "transactions": "hardware.transactions",
     "buffering": "hardware.buffering",
     "branches": "model.branches",
+    "events": "execution_engine.events",
     "capabilities": "planner.studies",
 }
 

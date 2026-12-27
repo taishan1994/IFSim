@@ -215,3 +215,25 @@ class Theory(unittest.TestCase):
             )
         self.assertGreater(r.stages[1].cache, b.stages[1].cache)
         self.assertEqual(r.stages[0].cache, b.stages[0].cache)
+
+    def test_v2_4_0(self):
+        for cuda in [None, dict(kernel_trace=True, arbitration="kernel")]:
+            r = s.predict(M, prompt=8, output=2, cuda=cuda, theory=dict(events={}))
+            self.assertAlmostEqual(r.extensions["theory"]["events"]["ms"], r.ttft_ms)
+        for pipe in [None, {"pipeline": dict(streaming=True, microbatch_size=1)}]:
+            r = s.predict(
+                M,
+                s.Plan(pp=2),
+                requests=[s.Request("x", 4, 3)],
+                experiment=pipe,
+                theory={"events": {}},
+            )
+            self.assertAlmostEqual(r.metrics["theory"]["events"]["ms"], r.elapsed_ms)
+        nodes = [
+            dict(id=k, ms=2, load=dict(hbm=1), release=i) for i, k in enumerate("ab")
+        ]
+        r = s.predict(M, theory=dict(events=dict(nodes=nodes))).extensions["theory"][
+            "events"
+        ]
+        self.assertEqual(r["critical_ms"], 4)
+        self.assertEqual(r["resource_bound_ms"], 4)

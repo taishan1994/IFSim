@@ -37,3 +37,7 @@
 ## v2.3.1 视觉、LoRA 与 Draft 分阶段驻留
 
 `experiment={'multimodal':{'vision':vision,'adapters':adapters,'draft':{'model':small,'stage':1}}}` 支持静态 PP。视觉权重和投影放在首级，合并后的图像 token 只插入一次。LoRA 默认随层分配，指定 stage 时集中放置。共享库存同阶段去重。可选同卡 Draft 每个目标步串行执行一次辅助前向，独立计 KV、共享临时区取最大；不含接受率收益，避免与投机计价重复配置。限定 EP1、本地注意力。
+
+## v2.4.0 统一事件与关键路径回放
+
+`theory={'events':{'phase':'prefill'}}` 默认使用 CUDA program 或静态分项，连续回放按轮内算子比例分配轮时长，流式 PP 保留阶段起止约束。已争用的时间只回放一次。也可指定 source 为 branches、fusion，或传 nodes 与 extra。节点用 id、ms、release、deps、stream、load 表示。逐资源最大最小公平分配，关键路径包含释放等待与争用，resource_bound_ms 为各资源累计服务需求最大值。反事实争用实验应传独占服务时间。
