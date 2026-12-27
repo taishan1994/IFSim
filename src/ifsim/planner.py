@@ -1297,6 +1297,15 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     for stage, _, op in cost["_program"]:
                         row[stage] += op.ms
                     rows.append(row)
+                if _streaming and serving.contention != "none":
+                    traffic = []
+                    for rank in range(p.ep):
+                        per_stage = [[0., 0., 0.] for _ in range(p.pp)]
+                        for stage, _, kernel in costs[rank]["_program"]:
+                            for i, volume in enumerate((kernel.hbm, kernel.local, kernel.remote)):
+                                per_stage[stage][i] += volume
+                        traffic.append(per_stage)
+                    result["_stage_traffic"] = traffic
                 result["_profile"] = list(map(max, zip(*rows)))
                 if split and not _streaming:
                     return round_pipeline(result, parts, _microbatch, cuda,
@@ -1588,7 +1597,7 @@ def search(model: Model, cards: int, *, batches=(1, 2, 4, 8, 16, 32, 64),
         configs_in = [ServingConfig(**x) if isinstance(x, dict) else x or ServingConfig()
                       for x in serving_options]
         serving_options = [replace(x, **{field: v}) for x in configs_in for v in dict.fromkeys(choices)]
-    if any(x is not None for x in (copy_overlaps, inflight_limits, contention_modes)):
+    if any(x is not None for x in (copy_overlaps, inflight_limits, contention_modes)) and not (kwargs.get("experiment") or {}).get("pipeline", {}).get("streaming"):
         # No DMA means the overlap setting cannot change the schedule.
         serving_options = list(dict.fromkeys(
             replace(x, copy_overlap=0, max_inflight=1, contention="none") if x.dp_migration == "off" else x for x in serving_options))

@@ -215,3 +215,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.20 多 DMA 引擎共享导入和迁移队列
 
 不排空 PP 下通过 `cuda={"dma_engines":2,"copy_streams":2}` 和 `serving={"max_inflight":2,"dp_migration":"balance","copy_overlap":1}` 配置全局复制资源。max_inflight 限制已接纳未完成的迁移，外部导入与迁移共享引擎和流。每次选择最早可用的流和引擎，开始时间取提交、流释放与引擎释放三者最大值。复制结束前两端预留页，下一笔均衡决策按迁移后的预测负载评估。metrics.pipeline.dma 记录实际峰值、区间并集和队列等待，metrics.dp 仅统计跨副本迁移。
+
+## v1.20.21 外部 KV、运行中迁移与 PP 计算共享带宽
+
+在 streaming 模式设置 `serving={"contention":"full","max_inflight":2,"copy_overlap":1}`。none 不仲裁，hbm 仅仲裁 HBM，full 还包含逐方向链路与拓扑端口。迁移分阶段读、传输、写入，外部导入按源和目标 GPU 流量分摊，计算按各 EP rank 每个 PP 段的内核字节和独占时间折算平均带宽占比。使用先接纳先预留的策略。对资源 r，已有占比 u、新任务独占需求 d，推进速度取 min(1,minᵣ((1−uᵣ)/dᵣ))，在预约边界重新计算。仅提交选中的候选。导入完成后首段才启动，copy_overlap 控制迁移对新发射的门控，不免除带宽竞争。segments 给出分段占用，pipeline.compute_stall_ms 与 pipeline.dma.resource_wait_ms 分别统计阶段和 DMA 的累计等待，不能直接当成端到端增量。

@@ -1309,3 +1309,48 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(
             sum(j["migrations"] for j in r.requests), r.metrics["migration"]["count"]
         )
+
+    def test_streaming_resource_limits(self):
+        req = [Request(str(i), 8, 10 if i % 2 == 0 else 1) for i in range(8)]
+        opts = {
+            "requests": req,
+            "experiment": {"pipeline": {"streaming": True, "microbatch_size": 4}},
+            "serving": {
+                "max_inflight": 2,
+                "dp_migration": "balance",
+                "copy_overlap": 1,
+                "contention": "full",
+            },
+            "cuda": {"copy_streams": 2, "dma_engines": 2},
+            "kv_source": Plan(),
+            "cached_tokens": 4,
+        }
+        x = predict(M, Plan(dp=2, pp=2, batch=4), **opts)
+        p = x.metrics["pipeline"]
+        self.assertGreater(p["dma"]["resource_wait_ms"], 0)
+        self.assertGreater(p["compute_stall_ms"], 0)
+        records = (
+            p["copies"]
+            + [r["reshard"] for r in x.timeline if "reshard" in r]
+            + [e for r in x.timeline for e in r["pipeline"]["events"]]
+        )
+        spans = [s for e in records for s in e["segments"]]
+        for t in {s["start"] for s in spans}:
+            loads = {}
+            for s in spans:
+                if s["start"] <= t < s["end"]:
+                    for k, v in s["load"].items():
+                        loads[k] = loads.get(k, 0) + v
+            self.assertLessEqual(max(loads.values(), default=0), 1 + 1e-9)
+        self.assertTrue(
+            search(
+                M,
+                4,
+                batches=[4],
+                pp_sizes=[2],
+                dp_sizes=[2],
+                dma_engine_counts=[1, 2],
+                contention_modes=["none", "full"],
+                **opts,
+            )
+        )

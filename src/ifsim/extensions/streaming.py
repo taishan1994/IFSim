@@ -32,6 +32,7 @@ def replay(
     transfer,
     import_cost,
     background,
+    fabric,
 ):
     def pages(j):
         n = j.planned_context
@@ -63,10 +64,11 @@ def replay(
     from .dma import Engines
 
     copying = []
-    dma = Engines(cuda, serving)
+    dma = Engines(cuda, serving, fabric)
     prices = {}
     now = 0.0
     while waiting or active:
+        dma.reserved = [x for x in dma.reserved if x["end"] > now]
         while inflight and inflight[0][0] <= now:
             finish, chosen, record = inflight.pop(0)
             for job, lane in chosen:
@@ -258,26 +260,30 @@ def replay(
                     if imported:
                         cost["reshard"] = dma.preview(now, imported, d)
                         cost["ops_ms"]["kv_reshard"] = imported["ms"]
-                        profile[0] += cost["reshard"]["end_ms"] - now
+
                     if cuda:
                         price_round(cuda, cost, parts, seen[d])
                         if pools and not pools[d].price(cost):
                             continue
                         profile[0] += cost["cuda"]["overhead_ms"]
                     cost.pop("_program")
-                    t = now
+                    t = cost["reshard"]["end_ms"] if imported else now
+                    traffic = cost.pop("_stage_traffic", [])
                     events = []
                     for stage, duration in enumerate(profile):
                         start = max(t, clock[stage])
+                        end, spans = dma.stage(d, stage, start, duration, traffic)
                         events.append(
                             {
                                 "stage": stage,
                                 "start_ms": start,
-                                "end_ms": start + duration,
+                                "end_ms": end,
+                                "segments": spans,
+                                "resource_wait_ms": max(0, end - start - duration),
                                 "wait_ms": start - t,
                             }
                         )
-                        t = start + duration
+                        t = end
                     score = (t - now) / sum(l.query for _, l in chosen)
                     candidates.append(
                         (score, t, cap, chosen, cost, events, sum(profile))
@@ -293,6 +299,8 @@ def replay(
                     pools[d].commit(cost.pop("_pool_pending"))
             if "reshard" in cost:
                 dma.commit(cost["reshard"])
+            for event in events:
+                dma.reserved.extend(event["segments"])
             if bg[d]:
                 background.commit(d, t, bg[d])
                 cost["background"] = bg[d]

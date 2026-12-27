@@ -611,10 +611,8 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     streaming_moves = []
     if streaming:
         from .extensions.streaming import replay
-        if serving.contention != "none":
-            raise ValueError("streaming PP uses a single copy engine without bandwidth arbitration")
         streaming_moves = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
-               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background)
+               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background, fabric)
     elif distributed:
         from .dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,
@@ -684,6 +682,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
     if streaming:
         from .extensions.dma import summary
         metrics["pipeline"]["copies"] = streaming_moves
+        metrics["pipeline"]["compute_stall_ms"] = sum(e["resource_wait_ms"] for r in timeline for e in r["pipeline"]["events"])
         metrics["pipeline"]["dma"] = summary(streaming_moves + [r["reshard"] for r in timeline if "reshard" in r])
         moves.extend(e for e in streaming_moves if e["src_replica"] == e["dst_replica"])
     if plan.dp > 1 or dp_report is not None:
