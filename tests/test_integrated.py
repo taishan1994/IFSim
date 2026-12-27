@@ -1490,3 +1490,69 @@ class RunnableExample(unittest.TestCase):
             ["accepted", "accepted", "rejected", "rejected"],
         )
         self.assertTrue(data["pricing"]["phases"]["decode"]["reconciled"])
+
+
+class CardTimes(unittest.TestCase):
+    def test_overlapping_microbatches(self):
+        from ifsim.serving.activity import busy
+
+        self.assertEqual(busy([(0, 2), (1, 4), (6, 7), (1, 3)]), 5)
+        for spec in (
+            None,
+            dict(k=2, heads=2, acceptance=1),
+            dict(k=2, draft=M, draft_pool=dict(workers=2, tp=2), acceptance=1),
+        ):
+            log = []
+            exp = dict(pipeline=dict(streaming=True, microbatch_size=1))
+            if spec:
+                exp.update(speculation=spec)
+            n = 6 if spec and "draft_pool" in spec else 2
+            w = dict(idle=10, busy=100, loading=30)
+            x = s.search(
+                M,
+                n,
+                integrated=True,
+                prompt=16,
+                output=4,
+                batches=[3],
+                experiment=exp,
+                capacity=dict(
+                    plans=[dict(pp=2)], multiple=2, watts=w, hourly=2, log=log
+                ),
+            )[0]
+            a = log[0]["runs"][0]
+            t = a["card_ms"]
+            self.assertAlmostEqual(n * x.elapsed_ms, sum(t.values()))
+            self.assertAlmostEqual(a["cost"], 2 * n * x.elapsed_ms / 3.6e6)
+            self.assertAlmostEqual(a["joules"], sum(t[k] * w[k] for k in w) / 1000)
+            self.assertAlmostEqual(t["busy"], sum(a["busy_by_role"].values()))
+            if n == 6:
+                amount = 2 * sum(
+                    e["compute_ms"]
+                    for r in x.timeline
+                    for e in r.get("draft", {}).get("workers", [])
+                )
+                self.assertGreater(amount, 0)
+                self.assertAlmostEqual(a["busy_by_role"]["draft_pool"], amount)
+            elif spec:
+                self.assertGreater(a["busy_by_role"]["colocated_draft"], 0)
+            else:
+                self.assertLess(
+                    t["busy"], 2 * sum(r["end_ms"] - r["start_ms"] for r in x.timeline)
+                )
+
+    def test_open_card_ms(self):
+        exp = dict(
+            speculation=dict(k=2, acceptance=1, draft=M, draft_pool=dict(workers=2))
+        )
+        x = price(
+            traffic=Fleet.cfg,
+            experiment=exp,
+            integrated=True,
+            theory=dict(verification=dict(strict=True)),
+        )
+        self.assertEqual(
+            x.metrics["theory"]["verification"]["checks"]["integrated.card_ms"],
+            "checked",
+        )
+        self.assertGreater(x.metrics["runs"][0]["busy_by_role"]["draft_pool"], 0)

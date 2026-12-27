@@ -300,9 +300,6 @@ class Fleet(Replay):
                     )
                 for e in row["pipeline"]["events"]:
                     a, b = e["start_ms"], e["end_ms"]
-                    self.busy_card_ms += (
-                        (b - a) * self.plan.cards / self.plan.dp / self.plan.pp
-                    )
                     self.busy += (
                         max(0, min(b, hi) - max(a, lo)) / self.plan.dp / self.plan.pp
                     )
@@ -331,14 +328,13 @@ class Fleet(Replay):
             if t < hi:
                 self.qmax = max(self.qmax, level)
         self.card_ms += self.extra_cards * self.now
-        if x:
-            spec = x.metrics.get("speculation")
-            if spec:
-                self.busy_card_ms += min(
-                    max(0, self.card_ms - self.loading_card_ms - self.busy_card_ms),
-                    spec["draft_ms"] * (self.extra_cards or self.plan.tp),
-                )
+        from .activity import activity, states
+
+        by_role = activity(x, self.plan, self.draft_tp) if x else {}
+        self.busy_card_ms = sum(by_role.values())
+        states(self.card_ms, self.busy_card_ms, self.loading_card_ms)
         result = self.summary()
+        result["busy_by_role"] = by_role
         if self.prefix:
             result["prefix"] = self.prefix.report(
                 [r for r in self.reports if lo <= r["arrival_ms"] < hi]
@@ -422,6 +418,7 @@ def simulate(model, plan, options, experiment, policy):
             arrivals = list(cfg.generate(seed, prompt, output))
             fleet = Fleet(cfg, plan, model, weights, shard, opts, seed, arrivals)
             fleet.extra_cards = extra
+            fleet.draft_tp = ((spec or {}).get("draft_pool") or {}).get("tp", 1)
             if policy.prefix:
                 from .hot_prefix import PrefixPool
 

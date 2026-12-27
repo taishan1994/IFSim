@@ -9,6 +9,7 @@ from ifsim.distributed.plan import Plan
 from ifsim.serving.continuous import Request, distribution
 from ifsim.serving.traffic import TrafficConfig
 from ifsim.serving.schedule import Incompatible
+from ifsim.serving.activity import activity, states
 
 
 def integrate(states, watts, hourly):
@@ -110,10 +111,11 @@ def capacity(
                                 rate=a["good_qps"],
                                 risk=1 - a["success_rate"],
                                 stable=a["sustainable"],
-                                states=dict(
-                                    busy=busy,
-                                    loading=loading,
-                                    idle=max(0, total - busy - loading),
+                                states=states(total, busy, loading),
+                                **(
+                                    {"busy_by_role": a["busy_by_role"]}
+                                    if "busy_by_role" in a
+                                    else {}
                                 ),
                             )
                         )
@@ -128,18 +130,16 @@ def capacity(
                     for a in x.requests
                 )
                 total = (cards if inventory else p.cards + extra) * x.elapsed_ms
-                busy = (
-                    sum(a["end_ms"] - a["start_ms"] for a in x.timeline)
-                    * p.cards
-                    / p.dp
-                )
+                by_role = activity(x, p, (spec.get("draft_pool") or {}).get("tp", 1))
+                busy = sum(by_role.values())
                 runs.append(
                     dict(
                         good=good,
                         rate=1000 * good / x.elapsed_ms,
                         risk=1 - good / count,
                         stable=x.fits,
-                        states=dict(busy=busy, idle=max(0, total - busy), loading=0),
+                        busy_by_role=by_role,
+                        states=states(total, busy),
                     )
                 )
                 info.update(

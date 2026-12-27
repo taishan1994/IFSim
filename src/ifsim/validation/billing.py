@@ -159,6 +159,17 @@ def reconcile(x, options):
     check("clocks", all(map(tokens, rows)) if rows else None)
     if hasattr(x, "traffic") and "runs" in metrics:
         c = x.traffic
+        runs = metrics["runs"]
+        if runs and all("busy_by_role" in r for r in runs):
+            check(
+                "card_ms",
+                all(
+                    same(sum(r["busy_by_role"].values()), r["busy_card_ms"])
+                    and r["busy_card_ms"] + r["loading_card_ms"]
+                    <= r["card_ms"] + max(1e-8, r["card_ms"] * 1e-9)
+                    for r in runs
+                ),
+            )
         if (
             rows
             or getattr(x, "tasks", None)
