@@ -5,7 +5,7 @@ from math import ceil, isfinite
 from .blocks import Op, swiglu
 from .config import WIDTH
 from .core import Work, dimensions
-from .execution import Scenario, kernel_cost
+from ifsim.hardware.execution import Scenario, kernel_cost
 from .precision import quantized_linear
 
 PLACEMENTS = ("contiguous", "striped")

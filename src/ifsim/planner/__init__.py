@@ -24,11 +24,11 @@ from ..context import context_ops, split_dense, validate_context
 from ..cuda import CudaConfig, Program, ordered, signature, submission
 from ..fabric import Fabric
 from ..graph_pool import GraphPool
-from ..residency import attention_grid
+from ifsim.hardware.residency import attention_grid
 from ..serving import ServingConfig
 from ..config import DEVICES, WIDTH, Device, Model, Plan
 from ..core import Work, dimensions
-from ..execution import Scenario, kernel_cost, resolve_execution
+from ifsim.hardware.execution import Scenario, kernel_cost, resolve_execution
 from ..kernels import rmsnorm, p2p
 from ..theory import Topology
 from ..schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS, Incompatible, Round, schedule
@@ -304,7 +304,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     pooled = cuda and cuda.cuda_graph and cuda.graph_pool != "off"
     if sm and performance_model == "ideal":
         performance_model = "hardware_aware"
-    profile, factors = resolve_execution(device, performance_model, execution_profile, scenario)
+    from ..hardware import Resources
+    resources = Resources.resolve(device, performance_model, execution_profile, scenario)
+    profile, factors = resources.profile, resources.scenario
     if sm and sm.sm_preemption != "off" and sm.preempt_sms > profile.sms:
         raise Incompatible("preempt_sms exceeds available SMs")
     attn = AttentionConfig(attention_backend, attention_q_tile, attention_kv_tile,
@@ -486,10 +488,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     if any(not isinstance(key, str) or not key for key in overrides):
         raise ValueError("expected string override names")
     used = set()
-    tensor, base = device.hardware(dtype), device.hardware()
+    tensor, base = resources.compute(dtype), resources.compute()
     w, kv = WIDTH[dtype], kv_width(m, kv_dtype, kv_group_size)
     cost_for = lru_cache(maxsize=None)(quantized_linear)
-    compute_hw = lru_cache(maxsize=None)(device.hardware)
+    compute_hw = lru_cache(maxsize=None)(resources.compute)
     if custom:
         if prefix and any(z.window for z in shapes):
             raise Incompatible("shared prefix with windowed layers")
@@ -1205,7 +1207,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         return size if start <= sm.preempt_layer < start+layout[index][1] else 0
 
     if requests is not None:
-        pools = ([GraphPool(cuda, p.pp, p.ep, device.gib*GIB) for _ in range(p.dp)] if pooled else None)
+        pools = ([GraphPool(cuda, p.pp, p.ep, resources.capacity) for _ in range(p.dp)] if pooled else None)
 
         def evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm):
             t = sources[rank]
@@ -1256,7 +1258,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             if work["checkpoint_bytes"]:
                 local = [replace(x, checkpoint=checkpoint_at(i, work["checkpoint_bytes"])) for i, x in enumerate(local)]
             peak = max(local, key=lambda x: x.total)
-            if peak.total > device.gib*GIB:
+            if peak.total > resources.capacity:
                 return None
             return dict(ms=sum(times.values()), tokens=t, logits_rows=segment.logits_rows,
                         peak_bytes=peak.total, peak_stage=vars(peak), ops_ms=dict(times),
@@ -1386,7 +1388,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 pool = pools[replica].reserved[dst*p.pp+len(peaks)] if pooled else 0
                 peaks.append(Memory(weights, cache, 0, reserve*GIB, graph_pool=pool))
             peak = max(peaks, key=lambda x: x.total)
-            if peak.total > device.gib*GIB:
+            if peak.total > resources.capacity:
                 return None
             # The destination preserves TP/CP/PCP ownership. DCP reuses TP.
             src_gpu = (job.replica*p.pp*p.ep+job.source)*lanes
@@ -1516,7 +1518,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     mixed_max = max(mixed, default=None)
     bg_tokens = decode_batch*active_steps*p.dp*p.ep
     combined = tps*(1+bg_tokens/(p.requests*output))
-    return Prediction(p, tuple(stages), all(s.total <= device.gib*GIB for s in stages),
+    return Prediction(p, tuple(stages), all(s.total <= resources.capacity for s in stages),
                       ttft, step if output > 1 else None, tps, dict(pre), dict(dec),
                       dict(pre_work), dict(dec_work), tuple(params), tuple(metadata),
                       tuple(reports), mixed_mean, mixed_max, combined, prefill_chunk_size, bg_tokens, execution, decode_intervals=tuple(intervals),

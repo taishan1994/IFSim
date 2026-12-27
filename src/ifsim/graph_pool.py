@@ -1,7 +1,7 @@
 """Per-replica graph workspace reservations. Probes never mutate committed state."""
 from dataclasses import replace
 
-from .residency import align
+from ifsim.hardware.residency import align
 
 
 class GraphPool:

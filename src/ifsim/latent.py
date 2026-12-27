@@ -3,7 +3,7 @@ from math import ceil
 
 from .attention import AttentionConfig, split_reduction
 from .core import Work, dimensions
-from .execution import Scenario, _cost
+from ifsim.hardware.execution import Scenario, _cost
 from .sparse import causal_count, gather, page_count, positions, rank_slice, sparse_groups
 from .schedule import Incompatible
 

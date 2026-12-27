@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from math import ceil, isfinite
 
 from .core import Work, dimensions
-from .execution import Scenario, _cost
+from ifsim.hardware.execution import Scenario, _cost
 from .sparse import FUSION_MODES, LAYOUTS, SORTS
 from .schedule import Incompatible
 

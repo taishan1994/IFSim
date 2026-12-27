@@ -5,7 +5,7 @@ from .attention import _floor_sum, local_splits, nested_workspace, split_reducti
 from .blocks import kv_heads
 from .context_layout import layout
 from .core import Work
-from .execution import _cost
+from ifsim.hardware.execution import _cost
 from .schedule import Incompatible
 
 

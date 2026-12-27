@@ -114,3 +114,7 @@ V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共
 新增算子时，在 `kernels.py` 返回 Work，导出到 `__init__.py`，再添加同名文档页和导航。文档构建会从示例提取字面参数，调用当前函数并嵌入结果和源码。
 
 [核心实现](https://github.com/taishan1994/IFSim/blob/main/src/ifsim/core.py) · [AISim SOL 定义](https://github.com/ai-dynamo/aisim/blob/949b38b8/crates/core/src/perfmodel/operators/base.rs#L54)
+
+## v1.21.0 Hardware 统一资源接口
+
+`Resources.resolve(device, mode, profile, scenario)` 将设备、执行配置和效率假设绑定为一个只读对象。`capacity` 用字节，`compute(dtype)` 用每秒运算量和字节数，`estimate(work)` 返回微秒。理想模式使用 Work.on，硬件感知模式使用 Tile、Wave、L2、共享内存和驻留模型。Planner 的算力和显存检查统一使用此接口。

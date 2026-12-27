@@ -2,7 +2,7 @@
 from math import ceil
 
 from .core import Work
-from .execution import _cost
+from ifsim.hardware.execution import _cost
 from .latent import sort_work
 from .schedule import Incompatible
 from .sparse import gather, local_runs, positions, rank_slice, sparse_groups, GroupCosts

@@ -8,13 +8,13 @@ from .moe import MoEConfig, PLACEMENTS
 from .attention import BACKENDS
 from .context_layout import ALGORITHMS
 from .config import DEVICES, WIDTH, Device, Model, Plan
-from .execution import PROFILES, Scenario
+from ifsim.hardware.execution import PROFILES, Scenario
 from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS
 from .planner import GIB, predict, search
 from .pd import ROUTES
 from .analysis import analyze, max_batch
 from .theory import Topology
-from .systems import ALIASES, SYSTEMS
+from ifsim.hardware.systems import ALIASES, SYSTEMS
 from .precision import PRESETS, policy
 
 

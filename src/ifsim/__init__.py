@@ -1,14 +1,14 @@
 from .moe import MoEConfig, expert_routes
 from .latent import latent_cost
 from .attention import AttentionConfig, AttentionCost, attention_cost
-from .execution import ExecutionProfile, Tile, Scenario, PROFILES, gemm_candidates
+from ifsim.hardware.execution import ExecutionProfile, Tile, Scenario, PROFILES, gemm_candidates
 from .cuda import CudaConfig
 from .serving import ServingConfig
 from .continuous import Request, ContinuousResult
 from .mpc import MPCConfig
 from .traffic import RolePool, PDScaling, TrafficConfig, Tenant, Length, TrafficResult
 from .stochastic import AgentConfig, Step, Tool
-from .systems import SYSTEMS, System
+from ifsim.hardware.systems import SYSTEMS, System
 from .precision import PRESETS, Quantization, quantize, dequantize, quantized_linear
 from .core import H100, Hardware, Work, Estimate, serial_seconds
 from .config import DEVICES, WIDTH, Device, Model, Plan
