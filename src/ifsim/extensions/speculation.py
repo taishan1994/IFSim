@@ -208,7 +208,7 @@ def combined(r, m, o, pipeline, speculation):
         if "acceptance" in speculation or "accepted" in speculation:
             raise ValueError("independent paths replace shared acceptance")
         return independent(r, m, o, pipeline["batches"], **speculation)
-    from .pipeline import apply as flow
+    from ifsim.execution_engine.pipeline import apply as flow
 
     first = flow(r, m, dict(o, output=1), **pipeline).extensions["pipeline"]
     batches = pipeline["batches"]

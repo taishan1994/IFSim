@@ -4,7 +4,7 @@ from bisect import insort
 from dataclasses import replace
 from math import ceil, inf
 
-from ..cuda import price_round
+from ifsim.execution_engine.cuda import price_round
 from ..schedule import Incompatible
 
 

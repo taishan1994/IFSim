@@ -9,8 +9,8 @@ from math import ceil, inf, isfinite
 from .config import DEVICES, Device, Plan
 from .continuous import Lane, Request, distribution
 from .core import dimensions, positive
-from .cuda import CudaConfig, price_round
-from .graph_pool import GraphPool
+from ifsim.execution_engine.cuda import CudaConfig, price_round
+from ifsim.execution_engine.graph_pool import GraphPool
 from .pd_resources import RoundClock, arbitrate
 from .reshard import reshard_kv
 from .prefix_cache import PrefixCacheConfig, PrefixStore

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from math import ceil, isfinite
 from statistics import fmean
 
-from .cuda import commands, price_round, record
+from ifsim.execution_engine.cuda import commands, price_round, record
 from .serving import ServingConfig, rebalance
 from .config import Plan
 from .ep_schedule import assign, joint_round

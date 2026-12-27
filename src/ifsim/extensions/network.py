@@ -5,7 +5,7 @@ from math import isfinite
 
 from ..core import dimensions, positive
 from .engine import charge
-from .graph import schedule
+from ifsim.execution_engine.graph import schedule
 
 
 def route(links, flows):

@@ -82,3 +82,27 @@ class Architecture(unittest.TestCase):
         )
         self.assertEqual(output, (3, 5))
         self.assertGreater(estimate["us"], 0)
+
+    def test_kernel_dag(self):
+        from ifsim.execution_engine.graph import schedule
+        from ifsim.execution_engine.arbitration import rates
+
+        self.assertEqual(rates([{"link": 1}, {"link": 1}]), [0.5, 0.5])
+        report = schedule(
+            [
+                dict(id="a", ms=2),
+                dict(id="b", ms=1),
+                dict(id="join", ms=3, deps=["a", "b"]),
+            ]
+        )
+        self.assertEqual(report["critical_path"], ["a", "join"])
+        x = sim.predict(
+            model,
+            prompt=8,
+            output=2,
+            cuda={"kernel_trace": True, "arbitration": "kernel"},
+        )
+        for row in x.execution["submissions"]:
+            self.assertAlmostEqual(
+                row["dag"]["ms"], sum(k["isolated_ms"] for k in row["program"])
+            )

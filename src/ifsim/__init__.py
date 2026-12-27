@@ -2,7 +2,7 @@ from ifsim.operators.moe import MoEConfig, expert_routes
 from ifsim.operators.latent import latent_cost
 from ifsim.operators.attention import AttentionConfig, AttentionCost, attention_cost
 from ifsim.hardware.execution import ExecutionProfile, Tile, Scenario, PROFILES, gemm_candidates
-from .cuda import CudaConfig
+from ifsim.execution_engine.cuda import CudaConfig
 from .serving import ServingConfig
 from .continuous import Request, ContinuousResult
 from .mpc import MPCConfig

@@ -2,7 +2,7 @@
 from collections import Counter
 from dataclasses import replace
 
-from .cuda import CopyQueues
+from ifsim.execution_engine.cuda import CopyQueues
 from .fabric import EPS, KernelRound, Flight, RoundTask, advance
 from .schedule import Incompatible
 

@@ -158,7 +158,7 @@ def independent(
         from math import ceil
 
         from ..continuous import Lane
-        from ..cuda import CudaConfig, price_round
+        from ifsim.execution_engine.cuda import CudaConfig, price_round
 
         b = len(shapes)
         h, q = shapes[0]

@@ -4,7 +4,7 @@ from dataclasses import asdict, replace
 
 from .blocks import layer, kv_heads, layer_groups
 from ifsim.hardware.execution import ExecutionProfile, Scenario, resolve_execution
-from .cuda import CudaConfig
+from ifsim.execution_engine.cuda import CudaConfig
 from .serving import ServingConfig
 from .continuous import ContinuousResult
 from .config import Plan, WIDTH, DEVICES

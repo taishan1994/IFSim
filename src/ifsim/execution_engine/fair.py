@@ -5,24 +5,10 @@ from math import inf
 from ..distributed.dma import Engines
 
 
+from .arbitration import rates as allocate
+
 def rates(loads, capacity):
-    x = [0.0] * len(loads)
-    active = set(range(len(x)))
-    while active:
-        limits = {}
-        for k in {k for i in active for k in loads[i]}:
-            demand = sum(loads[i].get(k, 0) for i in active)
-            if demand:
-                used = sum(v * load.get(k, 0) for v, load in zip(x, loads))
-                limits[k] = max(0, capacity.get(k, 1) - used) / demand
-        step = min([1 - max(x[i] for i in active), *limits.values()])
-        blocked = {k for k, v in limits.items() if v <= step}
-        for i in active:
-            x[i] += step
-        active = {
-            i for i in active if x[i] < 1 - 1e-12 and not blocked.intersection(loads[i])
-        }
-    return x
+    return allocate(loads,capacity)
 
 
 class Fair(Engines):
