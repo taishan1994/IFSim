@@ -100,10 +100,25 @@ class Buffering:
 
 
 @dataclass(frozen=True)
+class EventSchedule:
+    streams: int = 4
+    hbm_reserved: float = 0
+    compute_reserved: float = 0
+
+    def __post_init__(self):
+        dimensions(streams=self.streams)
+        for v in (self.hbm_reserved, self.compute_reserved):
+            nonnegative(reserved=v)
+            if v >= 1:
+                raise ValueError("reserved fraction must be below one")
+
+
+@dataclass(frozen=True)
 class Integration:
     auto: bool = True
     kernel_us: float = 0
     trace: bool = False
+    events: object = None
     buffering: object = None
     transactions: object = None
     fusion: object = None
@@ -112,6 +127,7 @@ class Integration:
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
         nonnegative(kernel_us=self.kernel_us)
+        section(self, "events", EventSchedule, self.auto)
         section(self, "buffering", Buffering, self.auto)
         section(self, "transactions", Transactions, self.auto)
         section(self, "fusion", Fusion, self.auto)

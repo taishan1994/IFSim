@@ -33,3 +33,9 @@ print(x.ttft_ms, x.tpot_ms, x.output_tps)
 自动读取硬件感知模式选中的 K Tile、缓冲级数、驻留和共享内存。理想模式采用 K=32、双缓冲、M/N 各至多 64 的分析假设。`integrated={'buffering':{'buffers':2,'latency_us':0.02,'issue_gops':100000,'bank_conflict':2}}` 可改写。硬件模式请用 execution_profile 选 K，避免 Tile 与驻留不一致。
 
 设 B=ceil(K/tile_k)。将矩阵读取服务和算力工作各分成 B 个等量段，掩码尾部已包含在原始工作量或硬件填充中。单缓冲取 B(L+C)，多缓冲取 L+C+(B−1)max(L,C)，再加一次输出写回与已有 CTA 延迟。L 为单段读时加搬运延迟，C 为算力、片上访存、指令发射各自耗时最大值除 B。可选 loader_fraction 将吞吐按角色拆分，bank_conflict 作用于有共享内存估算的硬件 profile。此式替代原矩阵时长，不叠加旧 Roofline 时间。超过共享内存预算的布局会被拒绝。
+
+## v2.8.5 从逐层依赖自动生成并发事件
+
+从已有算子序列识别 GDN 的 QKV、Z、A、B 投影，以及 MLA 的低秩投影与 DSA 索引投影。q_up 与 index_query 都等待 q_down。其他边界保持原有依赖。按流内顺序、依赖和剩余服务量推进到下一次完成，不手填并行收益。每个事件按独占服务量除以时长形成资源负载，满带宽的并发访存不会凭流数加速。
+
+`integrated={'events':{'streams':4,'hbm_reserved':0.2,'compute_reserved':0},'trace':True}`。预约比例只描述外部任务，默认零。每个汇合区间耗时按 HBM 服务下界和剩余时间分摊回各算子，供逐层和 PP 汇总；这是一条等价串行账单。实际分支区间查看 fork_start_ms、fork_end_ms 和 fork_ms，均相对于本次分叉。切成 streams=1 可做串行对照。

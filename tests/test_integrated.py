@@ -233,3 +233,53 @@ class Buffering(unittest.TestCase):
         )
         self.assertGreater(r["summary"]["pipeline_steps"], 0)
         self.assertAlmostEqual(sum(k["ms"] for k in r["kernels"]), r["summary"]["ms"])
+
+
+class Branches(unittest.TestCase):
+    def test_projection_schedule(self):
+        for name in ("qwen3.8-27b", "deepseek-v32"):
+            m = s.Model.from_hf("examples/" + name)
+
+            def run(n):
+                return s.predict(
+                    m,
+                    prompt=32,
+                    output=2,
+                    integrated=dict(
+                        auto=False, kernel_us=0.2, trace=True, events={"streams": n}
+                    ),
+                )
+
+            a, b = run(1), run(4)
+            self.assertLess(b.ttft_ms, a.ttft_ms)
+            self.assertLess(b.tpot_ms, a.tpot_ms)
+            self.assertAlmostEqual(
+                a.ttft_ms - b.ttft_ms, b.prefill_work["integrated_parallel_saved_ms"]
+            )
+            path = b.execution["integrated_trace"][0]["kernels"]
+            group = [
+                x
+                for x in path
+                if x.get("fork") == next(y["fork"] for y in path if "fork" in y)
+            ]
+            self.assertAlmostEqual(sum(x["ms"] for x in group), group[0]["fork_ms"])
+            self.assertAlmostEqual(
+                max(x["fork_end_ms"] for x in group), group[0]["fork_ms"]
+            )
+            if m.latent:
+                ops = {x["name"]: x for x in group}
+                for op in ("q_up", "index_query"):
+                    self.assertGreaterEqual(
+                        ops[op]["fork_start_ms"], ops["q_down"]["fork_end_ms"]
+                    )
+
+    def test_reservation(self):
+        a = price()
+        cfg = dict(auto=False, events=dict(hbm_reserved=0.5))
+        b = price(integrated=cfg)
+        self.assertGreater(b.tpot_ms, a.tpot_ms * 1.9)
+        self.assertAlmostEqual(
+            b.tpot_ms - a.tpot_ms, b.decode_work["integrated_reservation_ms"]
+        )
+        with self.assertRaises(ValueError):
+            price(integrated=dict(events=dict(hbm_reserved=1)))

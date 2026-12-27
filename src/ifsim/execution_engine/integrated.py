@@ -108,6 +108,10 @@ def lower(program, graph, plan, resources, policy, times, work, *, topology, pha
             delta = policy.kernel_us / 1000
             step.op = step.op._replace(ms=step.op.ms + delta)
             stats["setup_ms"] += delta
+    if policy.events:
+        from .branches import arbitrate
+
+        arbitrate(steps, policy.events, stats, policy)
     # Preserve split intra/inter names and CUDA submission ownership.
     settled = Counter()
     local = 0.0
