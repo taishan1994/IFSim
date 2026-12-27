@@ -383,3 +383,15 @@ class Theory(unittest.TestCase):
         self.assertAlmostEqual(
             r.extensions["theory"]["host"]["requests"][1]["queue_ms"], 0.1
         )
+
+    def test_v2_7_0(self):
+        log = []
+        opts = dict(batches=[1, 2], prompt=16, output=4)
+        a = s.search(M, 2, refinement=dict(log=log), **opts)
+        b = s.search(M, 2, exact_decode=True, **opts)
+        self.assertEqual({x.plan for x in a}, {x.plan for x in b})
+        self.assertAlmostEqual(a[0].output_tps, b[0].output_tps)
+        self.assertTrue(a[0].extensions["refinement"]["exhaustive"])
+        z = s.search(M, 2, refinement={"top": 1}, **opts)
+        self.assertGreater(z[0].extensions["refinement"]["pending"], 0)
+        self.assertFalse(s.search(M, 2, max_ttft_ms=1e-12, refinement={}, **opts))

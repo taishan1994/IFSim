@@ -292,6 +292,9 @@ def extended_search(fn):
             rows = wrapped(*args, **kwargs)
             model = args[0] if args else kwargs["model"]
             return [attach(row, model, kwargs, theory) for row in rows]
+        if "refinement" in kwargs:
+            from .refine import refine
+            return refine(*args,**kwargs)
         robust = kwargs.pop("frontier", None)
         if robust is not None:
             from ifsim.planner.frontier import frontier

@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-27 · v2.7.0（开发中）
+
+- **解析剪枝与逐步复核**。`search(m, 4, batches=[1,2], refinement={'variants':[{'dtype':'bf16'},{'dtype':'fp8'}],'top':4,'log':log})` 用卡数、分片约束、Embedding 加预留显存下界剪枝，静态中点计价排序，入围方案逐位置回放再做 SLO 筛选。
+- 更新 docs/theory-v2.md 和专项用例，专项与全量 unittest 回归通过。
+
 ## 2026-12-27 · v2.6.2（开发中）
 
 - **CPU 排队与客户端延迟**。`theory={'host':{'workers':2,'tokenize_us':1,'schedule_us':5,'sample_us':2,'detokenize_us':1,'bytes_per_token':4,'mbps':100}}` 按网络到达顺序排 CPU，连续请求用 CPU 完成时刻重新执行 Planner，静态同步批等待最后一条输入。
