@@ -53,3 +53,7 @@
 ## v2.5.1 跨池链路与计算联合仲裁
 
 `theory` 同时配置 collective 和 `mesh={'per_node':4,'nic_gbs':100,'flows':[{'id':'kv','kind':'pd','src':0,'dst':5,'bytes':4096}]}`，将通信轮次和附加流放在同一时间线上，不再加上 collective.ms。默认区分发、收端和节点上下行。可用 links 映射 GB/s，path 指定有序链路名，compute 传共享资源事件。默认直通同时占用路径，store_forward=True 逐跳完整转发。EP、CP、PP、Draft、卸载等流由调用方指定端点、字节数、依赖和启动时间。
+
+## v2.6.0 逐层模型贯通开放流量与 PD
+
+`experiment={'architecture':{'layers':specs}}` 可结合 traffic、pd、prefix_cache 和 agent 的现有合法配置。静态权重探查与每个 Worker 共用层描述，PD 重分片、前缀块容量及弹性迁移按层选择潜在 KV、普通 KV 或循环状态。两端须使用同一模型及 KV 精度，不假设不同格式可直接复用。测试覆盖多分支 Agent 与共享缓存。

@@ -283,7 +283,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     if cfg.concurrency and cfg.concurrency > len(trace):
         raise ValueError("concurrency exceeds request_count")
     p_plan = cfg.prefill_plan
-    if not model.experts and max(p_plan.ep, plan.ep) > 1:
+    from ifsim.model.architecture import serving_layers
+    custom=serving_layers(model,plan,options)
+    has_state=any(tag=="linear_attention" for _,tag in custom) if custom else model.gdn_layers
+    if not custom and not model.experts and max(p_plan.ep, plan.ep) > 1:
         raise Incompatible("EP requires a routed model")
     pooled = bool(service and service.cfg.role_pool)
     np, nd = cfg.prefill_instances, cfg.decode_instances
@@ -323,11 +326,11 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     cap = min(prefill_chunk_size or model.context, budget)
     slots = min(plan.batch, budget)
     source_slots = cfg.source_slots or max(2, p.plan.batch)
-    window = model.window or model.context
+    window = max((z.window or z.context) for z,_ in custom) if custom else model.window or model.context
 
     @lru_cache(maxsize=1024)
     def transfer(start, end, final, pr, dr, layer):
-        return reshard_kv(model, p.plan, d.plan, end, row_start=start, include_state=final, layer=layer,
+        return reshard_kv(model, p.plan, d.plan, end, custom=custom, row_start=start, include_state=final, layer=layer,
                           kv_dtype=options.get("kv_dtype", "bf16"), kv_group_size=options.get("kv_group_size"),
                           device=src, block=block, startup_us=cfg.startup_us, routes=[(pr, dr, 1)])
 
@@ -698,7 +701,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                         remaining -= 1
                 for n, j in enumerate(prompts):
                     q = min(cap, j.req.prompt-j.history, remaining//(len(prompts)-n))
-                    if store and any(store.limit) and model.gdn_layers and j.history < len(store.paths[j.req.id])*store.width:
+                    if store and any(store.limit) and has_state and j.history < len(store.paths[j.req.id])*store.width:
                         q = min(q, store.width-j.history % store.width)
                     remaining -= q
                     batch.append(j)

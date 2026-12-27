@@ -33,6 +33,11 @@ def apply(r, m, o, layers=None):
     return r
 
 
+def serving_layers(model,plan,options):
+    specs=options.get("_layers")
+    return compile_layers(model,plan,specs) if specs is not None else None
+
+
 def compile_layers(m, p, layers):
     if len(layers) != m.layers:
         raise ValueError("expected one specification per layer")

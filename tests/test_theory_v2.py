@@ -311,3 +311,21 @@ class Theory(unittest.TestCase):
             M, theory=dict(collective=dict(size=1024, ranks=4), mesh={})
         ).extensions["theory"]
         self.assertAlmostEqual(x["mesh"]["ms"], x["collective"]["ms"])
+
+    def test_v2_6_0(self):
+        from test_open_pd import opts, args, cfg, cache, pd
+
+        for o in [
+            dict(traffic=cfg),
+            opts,
+            args,
+            dict(pd=pd, prefix_cache=cache),
+            dict(prefix_cache=cache),
+        ]:
+            x = s.predict(M, experiment={"architecture": {"layers": layers()}}, **o)
+            y = s.predict(M, **o)
+            self.assertGreater(x.requests[0]["ttft_ms"], y.requests[0]["ttft_ms"])
+        spec = layers()
+        spec[0]["geometry"]["window"] = 8
+        z = s.predict(M, experiment={"architecture": {"layers": spec}}, **opts)
+        self.assertEqual(z.metrics["runs"][0]["pd_bytes"], 20 * 40 * 128)

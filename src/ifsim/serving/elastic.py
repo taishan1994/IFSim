@@ -281,12 +281,14 @@ class Gateway:
             target = min(targets, key=lambda k: len(live[k]))
             length = job.req.prompt + job.generated - 1
             length = min(length, self.store.model.window or length)
+            from ifsim.model.architecture import serving_layers
             info = reshard_kv(
                 self.store.model,
                 unit.plan,
                 unit.plan,
                 length,
                 device=unit.device,
+                custom=serving_layers(self.store.model,unit.plan,self.options),
                 kv_dtype=self.options.get("kv_dtype", "bf16"),
                 kv_group_size=self.options.get("kv_group_size"),
                 routes=[(job.dr, job.dr, 1)],

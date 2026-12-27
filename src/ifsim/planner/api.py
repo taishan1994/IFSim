@@ -37,14 +37,10 @@ def extended_predict(fn):
             config = experiment.pop("architecture")
             if (
                 set(config) != {"layers"}
-                or options.get("requests") is None
-                or any(
-                    options.get(k) is not None
-                    for k in ("traffic", "pd", "agent", "prefix_cache")
-                )
+                or not config["layers"]
             ):
                 raise ValueError(
-                    "dynamic architecture requires a continuous trace and explicit layers"
+                    "dynamic architecture requires explicit layers"
                 )
             options["_layers"] = config["layers"]
             experiment = experiment or None

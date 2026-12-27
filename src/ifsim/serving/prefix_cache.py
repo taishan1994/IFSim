@@ -121,7 +121,8 @@ class PrefixStore:
             raise Incompatible("cache block_tokens must align with the physical KV page span and fit context")
         if model.window and self.width > model.window:
             raise Incompatible("cache block exceeds sliding window")
-        volume = reshard_kv(model, plan, plan, self.width, device=device,
+        from ifsim.model.architecture import serving_layers
+        volume = reshard_kv(model, plan, plan, self.width, device=device, custom=serving_layers(model,plan,options),
                             kv_dtype=options.get("kv_dtype", "bf16"),
                             kv_group_size=options.get("kv_group_size"), routes=[(0, 0, 1)])
         self.size, self.local = volume["bytes"], volume["max_receive_bytes"]
