@@ -12,8 +12,8 @@ from ifsim.hardware.systems import SYSTEMS, System
 from ifsim.operators.precision import PRESETS, Quantization, quantize, dequantize, quantized_linear
 from .core import H100, Hardware, Work, Estimate, serial_seconds
 from .config import DEVICES, WIDTH, Device, Model, Plan
-from .reshard import reshard_kv
-from .cache_fabric import CacheTopology
+from ifsim.distributed.reshard import reshard_kv
+from ifsim.distributed.cache_fabric import CacheTopology
 from .prefix_cache import PrefixCacheConfig, RadixTree
 from .pd import PDConfig, PDResult
 from .elastic import OpenPDResult

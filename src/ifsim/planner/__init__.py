@@ -13,16 +13,16 @@ from ifsim.operators.attention import AttentionConfig, attention_cost, local_spl
 from ifsim.operators.hybrid_kernels import causal_conv1d, chunk_gated_delta_rule
 from ..operators.blocks import Op, kv_heads, layer, packed_layer, lm_head, vocab_parallel_embedding
 from ..continuous import simulate
-from ..reshard import reshard_kv
+from ifsim.distributed.reshard import reshard_kv
 from ..prefix_cache import search_cache
 from ..stochastic import simulate as simulate_agent
 from ..traffic import simulate as simulate_traffic, search_traffic
 from ..pd import ROUND_ENGINE, KERNEL_ENGINE, run_pd, search_pd
-from ..context_kv import sharded_ops
-from ..context_layout import ALGORITHMS, hidden_ms
-from ..context import context_ops, split_dense, validate_context
+from ifsim.distributed.context_kv import sharded_ops
+from ifsim.distributed.context_layout import ALGORITHMS, hidden_ms
+from ifsim.distributed.context import context_ops, split_dense, validate_context
 from ifsim.execution_engine.cuda import CudaConfig, Program, ordered, signature, submission
-from ..fabric import Fabric
+from ifsim.distributed.fabric import Fabric
 from ifsim.execution_engine.graph_pool import GraphPool
 from ifsim.hardware.residency import attention_grid
 from ..serving import ServingConfig
@@ -68,18 +68,7 @@ class Prediction:
         return max(self.stages, key=lambda s: s.total)
 
 
-def validate(m, p):
-    if m.layer_types and (m.key_heads % p.tp or m.value_heads % p.tp):
-        raise Incompatible("TP must split GDN key and value heads evenly")
-    if p.pp > m.layers or m.heads % p.tp:
-        raise Incompatible("PP exceeds layers or TP cannot split attention heads")
-    if not m.latent and max(p.tp, m.kv_heads) % min(p.tp, m.kv_heads):
-        raise Incompatible("KV heads cannot be split or replicated evenly")
-    if (not m.experts and p.ep > 1) or m.experts % p.ep:
-        raise Incompatible("Experts cannot be split across EP ranks")
-    dense = m.intermediate if not m.experts or m.dense_first or m.frequency > 1 else 0
-    if any(d % p.tp for d in (dense, m.expert_dim, m.shared_dim)):
-        raise Incompatible("TP must divide FFN dimensions")
+from ..distributed.plan import validate
 
 
 def cache_conversion(op, m, p, seq, decode, group, history=0):
@@ -369,15 +358,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise Incompatible("background decode exceeds context")
     overlap_steps = max(0, active_steps-len(rounds))
     if topology:
-        group = p.tp*p.prefill_ranks
-        tp_stride, cp_stride = topology.strides(p)
+        placement = topology.placement(p)
+        cp_stride = placement["cp_stride"]
         if cp:
-            execution["context"].update(rank_order=topology.rank_order, tp_stride=tp_stride,
-                                        cp_stride=cp_stride, per_node=topology.per_node)
-        for span in (tp_stride*p.dcp, tp_stride*p.tp, cp_stride*p.cp, group, group*p.ep, group*p.ep*p.pp):
-            g = topology.per_node
-            if (span > g and span % g) or (span < g and p.cards > g and g % span):
-                raise Incompatible("topology requires aligned TP/EP/PP groups")
+            execution["context"].update(placement)
     vocab = ceil(m.vocab/p.tp)
     edge = vocab*m.hidden
     from ..model.graph import compile_model

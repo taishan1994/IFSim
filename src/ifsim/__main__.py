@@ -6,7 +6,7 @@ import json
 from ifsim.operators.sparse import FUSION_MODES, LAYOUTS, SORTS
 from ifsim.operators.moe import MoEConfig, PLACEMENTS
 from ifsim.operators.attention import BACKENDS
-from .context_layout import ALGORITHMS
+from ifsim.distributed.context_layout import ALGORITHMS
 from .config import DEVICES, WIDTH, Device, Model, Plan
 from ifsim.hardware.execution import PROFILES, Scenario
 from .schedule import DEFAULT_MAX_NUM_BATCHED_TOKENS

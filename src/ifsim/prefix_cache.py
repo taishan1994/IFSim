@@ -5,8 +5,8 @@ from itertools import product
 from math import isfinite
 
 from .core import dimensions, positive
-from .cache_fabric import CacheTopology
-from .reshard import reshard_kv
+from ifsim.distributed.cache_fabric import CacheTopology
+from ifsim.distributed.reshard import reshard_kv
 from .schedule import Incompatible
 
 

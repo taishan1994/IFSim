@@ -130,3 +130,7 @@ V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共
 ## v1.24.0 Model 统一层描述与图生成
 
 `model.graph.compile_model(model, plan)` 按模型顺序生成层节点和前后依赖。每个节点记录模型形状、路由属性、PP 级和计价模板。不同量化覆盖、抢占点、自定义几何单独分组。相同模板仅计价一次，再按真实顺序展开。五层 PP2 切分为 3+2。模型层负责 Dense、MoE、混合、视觉和投机策略，底层乘法与访存交给 Operators。
+
+## v1.25.0 Distributed 布局与物理网络
+
+`distributed.plan.Plan` 定义 TP、PP、DP、EP、CP、PCP 和 DCP。`Topology.placement(plan)` 在生成通信成本前统一校验跨节点对齐，返回物理步长。`traffic` 划分机内与跨机字节。物理 Fabric、分布式稀疏计算、分片 KV、重分片及缓存网络共处 Distributed。示例中 TP2、CP2、PP2 在每节点 4 卡时，一级流水传输的全部 32 字节跨节点。

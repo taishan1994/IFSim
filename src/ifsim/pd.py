@@ -12,11 +12,11 @@ from .core import dimensions, positive
 from ifsim.execution_engine.cuda import CudaConfig, price_round
 from ifsim.execution_engine.graph_pool import GraphPool
 from .pd_resources import RoundClock, arbitrate
-from .reshard import reshard_kv
+from ifsim.distributed.reshard import reshard_kv
 from .prefix_cache import PrefixCacheConfig, PrefixStore
 from .joint_cache import JointStore
 from .agent import AgentGraph
-from .cache_fabric import CacheFabric
+from ifsim.distributed.cache_fabric import CacheFabric
 from .schedule import Incompatible
 from .theory import Topology
 

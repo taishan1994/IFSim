@@ -4,7 +4,7 @@ from math import ceil
 from ..operators.attention import local_splits,nested_workspace
 from ..operators.blocks import kv_heads
 from ..operators.sparse import causal_count
-from ..context import split_dense
+from ifsim.distributed.context import split_dense
 
 GIB = 2**30
 

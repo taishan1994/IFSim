@@ -117,3 +117,18 @@ class Architecture(unittest.TestCase):
         self.assertEqual(g.layers[3].stage, 1)
         self.assertEqual(g.keys[1][1], "1")
         self.assertEqual(len(g.groups), 2)
+
+    def test_physical_layout(self):
+        from ifsim.distributed.plan import Plan
+        from ifsim.distributed.topology import Topology
+        from ifsim.distributed.fabric import Fabric
+        import ifsim.fabric as legacy
+
+        self.assertIs(Plan, sim.Plan)
+        self.assertIs(legacy.Fabric, Fabric)
+        p = Plan(tp=2, cp=2, pp=2)
+        topology = Topology(4, 200, 50)
+        self.assertEqual(topology.placement(p)["cp_stride"], 2)
+        self.assertEqual(topology.traffic(p, "pipeline", 32, 1), (0, 32))
+        with self.assertRaises(ValueError):
+            Topology(3, 200, 50).placement(p)

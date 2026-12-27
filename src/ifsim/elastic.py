@@ -11,7 +11,7 @@ from .continuous import Request, distribution
 from .joint_cache import unfinished
 from .pd import EPS, PDConfig, run_pd
 from .prefix_cache import Entry, PrefixCacheConfig
-from .reshard import reshard_kv
+from ifsim.distributed.reshard import reshard_kv
 from .schedule import Incompatible
 from .stochastic import AgentConfig
 from .traffic import PDScaling, Replay, TrafficConfig, meets_limits, search_limits

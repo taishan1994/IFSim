@@ -6,7 +6,7 @@ from math import ceil, inf
 
 from .continuous import Lane
 from .prefix_cache import TIERS, Entry, PrefixStore
-from .reshard import reshard_kv
+from ifsim.distributed.reshard import reshard_kv
 
 
 def unfinished(tasks):
