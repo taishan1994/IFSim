@@ -77,9 +77,13 @@ def extended_predict(fn):
 
             size = experiment["pipeline"]["microbatch_size"]
             dimensions(microbatch_size=size)
-            if plan.ep != 1 or options.get("cuda") or options.get("moe"):
+            cuda = options.get("cuda")
+            if cuda and any(
+                (cuda if isinstance(cuda, dict) else vars(cuda)).get(k)
+                for k in ("kernel_trace", "copy_streams", "dma_engines")
+            ):
                 raise ValueError(
-                    "continuous pipeline requires EP=1 without CUDA or expert arbitration"
+                    "pipeline uses stage events instead of serial kernel replay"
                 )
             options["_microbatch"] = size
             experiment = None

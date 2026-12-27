@@ -1111,7 +1111,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 choices.append("handoff")
             return {"_layouts": {a: fixed_round(parts, step, a) for a in choices}}
 
-        def fixed_round(parts, step, algorithm):
+        def fixed_round(parts, step, algorithm, split=True):
             # Each source prices its own attention and dense work. Every path
             # includes the same group-wide MoE barriers; charge that path once.
             sources = tuple(sum(x.query for x in lanes) for lanes, _, _ in parts)
@@ -1126,11 +1126,6 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                     from .extensions.graph import price_round_graph
                     price_round_graph(cost, lanes, _round_graph)
                 costs[rank] = cost
-            if _microbatch:
-                from .extensions.pipeline import round_pipeline
-                return round_pipeline(costs[0], parts[0], _microbatch, p.pp,
-                                      lambda group: evaluate_rank(0, group, pages, paused,
-                                          (sum(x.query for x in group),), step, None, algorithm))
             critical = max(costs, key=lambda i: costs[i]["ms"])
             result = dict(costs[critical])
             if pooled:
@@ -1152,6 +1147,18 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                                       rank_workspace=[costs[i]["work"]["moe_workspace_bytes"] for i in range(p.ep)],
                                       rank_assignments=received, imbalance=max(received)*p.ep/sum(received),
                                       hot_fraction=fraction, hot_offset=offset, stages=stages))
+            if _microbatch:
+                from .extensions.pipeline import round_pipeline
+                rows = []
+                for cost in costs.values():
+                    row = [0.] * p.pp
+                    for stage, _, op in cost["_program"]:
+                        row[stage] += op.ms
+                    rows.append(row)
+                result["_profile"] = list(map(max, zip(*rows)))
+                if split:
+                    return round_pipeline(result, parts, _microbatch, cuda,
+                                          lambda group: fixed_round(group, step, algorithm, False))
             return result
 
         if requests is ROUND_ENGINE or requests is KERNEL_ENGINE:

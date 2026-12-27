@@ -140,32 +140,48 @@ def apply(r, m, o, batches, prefill=None, decode=None):
     return replace(out, decode_intervals=tuple(gaps))
 
 
-def round_pipeline(full, part, size, stages, price):
-    """Keep the scheduler's full-round reservation and commit barrier."""
+def round_pipeline(full, parts, size, cuda, price):
+    """A microbatch comprises up to size lanes per EP source."""
     from collections import Counter
-    from math import isclose
 
-    lanes = part[0]
-    profiles, groups = [], []
+    profiles, groups, program, experts = [], [], [], []
     times, work = Counter(), Counter()
-    for offset in range(0, len(lanes), size):
-        group = lanes[offset : offset + size]
-        item = full if len(group) == len(lanes) else price(group)
+    width = max(len(a) for a, _, _ in parts)
+    for offset in range(0, width, size):
+        batch = [
+            (
+                a[offset : offset + size],
+                pages,
+                paused + len(a) - len(a[offset : offset + size]),
+            )
+            for a, pages, paused in parts
+        ]
+        item = full if width <= size else price(batch)
         if item is None:
             return None
-        row = [0.0] * stages
-        for stage, _, op in item["_program"]:
-            row[stage] += op.ms
-        if not isclose(sum(row), item["ms"], abs_tol=1e-9):
-            raise ValueError("stage trace differs from microbatch cost")
+        row = item["_profile"]
         profiles.append([row])
-        groups.append([x.id for x in group])
+        program.extend(item["_program"])
+        groups.append([x.id for a, _, _ in batch for x in a])
         times.update(item["ops_ms"])
         work.update(item["work"])
+        if "ep" in item:
+            experts.append(item["ep"])
         if item["peak_bytes"] > full["peak_bytes"]:
             full.update(peak_bytes=item["peak_bytes"], peak_stage=item["peak_stage"])
-    full.pop("_program")
+    full.pop("_profile")
+    if cuda:
+        full["_program"] = program
+    else:
+        full.pop("_program")
     report = simulate(profiles, 1)
-    report.update(groups=groups, serial_ms=sum(times.values()))
+    report.update(
+        groups=groups,
+        serial_ms=sum(sum(x[0]) for x in profiles),
+        expert_groups=experts,
+        release_ms={
+            key: t[0] for group, t in zip(groups, report["token_ms"]) for key in group
+        },
+    )
     full.update(ms=report["ms"], pipeline=report, ops_ms=dict(times), work=dict(work))
     return full

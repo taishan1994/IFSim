@@ -515,3 +515,20 @@ class ExtensionTests(unittest.TestCase):
         self.assertTrue(
             search(M, 1, batches=[1], requests=[Request("a", 8, 3)], experiment=dag)
         )
+
+    def test_ep_micro_release(self):
+        m = replace(M, experts=4, top=1, expert_dim=64)
+        req = [Request(str(i), 8, 2) for i in range(5)]
+        r = predict(
+            m,
+            Plan(batch=3, ep=2, pp=2),
+            requests=req,
+            experiment={"pipeline": {"microbatch_size": 1}},
+            cuda={"cuda_graph": True},
+        )
+        a = r.timeline[0]
+        self.assertGreater(len(a["pipeline"]["expert_groups"]), 1)
+        self.assertLess(min(x["token_ms"][0] for x in r.requests), a["end_ms"])
+        self.assertAlmostEqual(max(x["token_ms"][0] for x in r.requests), a["end_ms"])
+        self.assertEqual(r.metrics["ep"]["assignments"], 5 * 9 * 2)
+        self.assertTrue(all(x["token_ms"][1] > x["token_ms"][0] for x in r.requests))

@@ -19,7 +19,7 @@ print(r.extensions["tokens"])
 | 静态、连续批处理、PD、开放流量 | `token_slo` | 静态看 extensions，动态看 metrics，逐种子模式另看 by_seed |
 | 静态与开放流量搜索 | `frontier` | 同一部署在各情景下的结果和支配关系 |
 
-静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 各有独立时钟，需各自单独运行。开放流量和 PD 使用各自的事件模型，不接受任意静态实验图。
+静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 各有独立时钟，需各自单独运行。开放流量和 PD 支持分阶段依赖图，见 v1.20.2。
 
 在已安装当前版本的环境里，从仓库根目录运行以下命令。
 
@@ -70,7 +70,7 @@ ifsim search examples/qwen3-8b --device b200 --cards 1 --batches 1 2 4 --prompt 
 
 Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"prefill":[2,3,5]}}` 首轮历时 25 ms。省略时间数组则按每种微批重新调用 Planner，从内核轨迹按阶段累计含传输的服务时间。阶段 FIFO，前一 token 离开末段后下一步才进入首段。输出气泡、排队、各微批 token 时间及按层负载最小化的建议分界。建议不自动改动权重放置，显存沿用原整批预算。TTFT 为末微批首轮完成，token_slo 按实际微批展开。
 
-连续批处理按轮重算各微批的真实形状。每个微批在某阶段的开始时间取上一阶段完成时间与该阶段可用时间中的较大值。调度器使用末微批完成时间决定下一轮补位和超时，轮内统一提交 token。ops_ms 为串行工作量，ms 为流水耗时。保留整轮显存预算。支持 TP 与 PP，要求 EP=1 且关闭额外 CUDA 和专家仲裁。
+连续批处理按轮重算各微批的真实形状。每个微批在某阶段的开始时间取上一阶段完成时间与该阶段可用时间中的较大值。调度器使用末微批完成时间决定下一轮补位和超时，从 v1.20.3 起逐微批提交 token。ops_ms 为串行工作量，ms 为流水耗时。保留整轮显存预算。支持 TP、PP 与 EP，具体限制见 v1.20.3。
 
 ```python
 from ifsim import Request
@@ -115,3 +115,7 @@ print(r.timeline[0]["pipeline"])
 ## v1.20.2 动态批次执行依赖图
 
 在 requests、PD、Prefix、Agent 和开放流量共用的轮次计费入口传入 `experiment={"graph":{"prefill":[{"id":"dma","ms":1}],"decode":[],"mixed":[]}}`。各 EP rank 先按真实 lane 形状计价，再把命中的 operator 总时长替换为共享资源 DAG 的完工时间，最后取最慢 rank。未配置的阶段保留原时钟，混合轮不重复套用纯 P 或 D。显式 ms 是新增事件。连续批次 timeline 和启用 trace 的 PD 事件含 graph，ops_ms.graph_delta 为净增量。逐层 PD 的 DMA 仲裁按调整后的轮长等比例映射原内核边界，未推导单个辅助节点的 HBM 字节。
+
+## v1.20.3 连续流水逐微批提交与 EP 屏障
+
+`experiment={"pipeline":{"microbatch_size":1}}` 配合 requests 使用。每个微批从各 EP 源最多取指定条数，保留整轮 KV 页，重新分配专家并按阶段取各 rank 最大耗时。设阶段服务时间为 t，完成时刻 F(i,s)=max(F(i−1,s),F(i,s−1))+t(i,s)。请求实际发出时间为整轮结束减去末微批和该微批的完工差，TTFT、ITL 与违约记录均使用该时间。timeline 内 pipeline.release_ms 是相对流水起点的偏移，expert_groups 给出分组路由。下一轮调度仍在流水排空后执行。支持整轮 CUDA Graph 提交，关闭串行 kernel_trace、copy_streams 与 dma_engines。

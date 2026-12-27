@@ -569,15 +569,19 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
             j.high = max(j.high, j.context)
             j.replay += lane.replay
             if lane.emit:
-                if target is not None and j.times and end-j.times[-1] > target+1e-9:
-                    details["missed_intervals_ms"][j.request.id] = end-j.times[-1]
-                if ttft is not None and not j.times and end-j.request.arrival_ms > ttft+1e-9:
-                    details["missed_ttft_ms"][j.request.id] = end-j.request.arrival_ms
+                stamp = end
+                if "pipeline" in cost:
+                    flow = cost["pipeline"]
+                    stamp -= flow["ms"] - flow["release_ms"][lane.id]
+                if target is not None and j.times and stamp-j.times[-1] > target+1e-9:
+                    details["missed_intervals_ms"][j.request.id] = stamp-j.times[-1]
+                if ttft is not None and not j.times and stamp-j.request.arrival_ms > ttft+1e-9:
+                    details["missed_ttft_ms"][j.request.id] = stamp-j.request.arrival_ms
                     deadline = j.request.arrival_ms+ttft
                     phase = ("queue" if j.first_start >= deadline else
                              "prior_rounds" if now >= deadline else "final_chunk")
                     details["ttft_miss_phase"][j.request.id] = phase
-                j.times.append(end)
+                j.times.append(stamp)
                 if len(j.times) == j.request.output:
                     finished.append(j.request.id)
                     if serving.estimator == "online":
