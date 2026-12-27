@@ -17,3 +17,7 @@
 ## v2.1.0 张量布局与算子资源清单
 
 `theory={'tensors':{'seq':32}}` 展开本地 Transformer 层的逻辑工作量，decode 的 seq 为含当前位置的长度。矩阵分列 payload、scales、zeros、活动副本与转换临时区；按未分配 CP 的输入长度列账，不替代分布式总耗时。可附 `specs={'a':{'shape':[3,4],'stride':[8,1]}}` 和 `kernels=[{'inputs':['a'],'outputs':['b','c']}]`，需定义全部张量。跨度按最大元素偏移加一，分配按 alignment 向上取整，同址别名不重复计费。
+
+## v2.1.1 融合与重计算搜索
+
+`theory` 同时传 `tensors` 和 `fusion={'max_group':3,'launch_us':1}`，按连续区间动态规划最小串行时间。每个 kernel 可指定 flops、scalar_ops、registers、smem、barrier。每组耗时为启动加算力、标量与带宽时间的最大值。中间值只有消费者都在组内且无别名或 retain 时才扣读写；额外消费者按 recompute_flops 计费。限于用户提供的合法融合链和 BF16 峰值，寄存器及共享内存按组相加。

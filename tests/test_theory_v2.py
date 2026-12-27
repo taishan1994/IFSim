@@ -111,3 +111,19 @@ class Theory(unittest.TestCase):
                 theory={"tensors": {}},
             )
             self.assertTrue(r.extensions["theory"]["tensors"]["operators"])
+
+    def test_v2_1_1(self):
+        for pair in [("add", "rmsnorm"), ("dequant", "gemm"), ("gate_up", "silu_mul")]:
+            t = dict(
+                specs={k: dict(shape=(32,)) for k in "abc"},
+                kernels=[
+                    dict(name=name, inputs=[a], outputs=[b], registers=32)
+                    for name, a, b in zip(pair, "ab", "bc")
+                ],
+            )
+            for cap, expected in [(32, 0), (64, 128)]:
+                r = s.predict(
+                    M, theory=dict(tensors=t, fusion=dict(registers=cap, launch_us=1))
+                ).extensions["theory"]["fusion"]
+                self.assertEqual(r["saved_bytes"], expected)
+                self.assertLessEqual(r["ms"], r["serial_ms"])
