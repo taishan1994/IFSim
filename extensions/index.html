@@ -737,6 +737,60 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v12020-dma" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.20 多 DMA 引擎共享导入和迁移队列
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12021-kv-pp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.21 外部 KV、运行中迁移与 PP 计算共享带宽
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12022" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.22 未知输出长度的逐页预留与按需扩展
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12023" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.23 逐请求投机的多种子重复仿真
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12024" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.24 逐请求投机与动态流水共用事件时钟
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12025" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.25 动态多种子联合仿真与搜索
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3152,6 +3206,60 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v12020-dma" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.20 多 DMA 引擎共享导入和迁移队列
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12021-kv-pp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.21 外部 KV、运行中迁移与 PP 计算共享带宽
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12022" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.22 未知输出长度的逐页预留与按需扩展
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12023" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.23 逐请求投机的多种子重复仿真
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12024" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.24 逐请求投机与动态流水共用事件时钟
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12025" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.25 动态多种子联合仿真与搜索
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3327,9 +3435,9 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <h2 id="v12012-cp">v1.20.12 不排空流水的在线预测与 CP 选择<a class="headerlink" href="#v12012-cp" title="Permanent link">&para;</a></h2>
 <p>在 requests 下设置 <code>experiment={"pipeline":{"microbatch_size":1,"streaming":True}}</code>，可同时使用 <code>serving={"estimator":"online","initial_output":2}</code>、<code>cp_algorithm="auto"</code> 和 <code>cp_chunk_sizes=[4,8]</code>。各 DP 副本仅使用已完成请求的长度，对仍长于已输出数量的样本取指定分位数。无样本时按先验长度逐段扩展。固定预测使用 fixed，oracle 保留已知长度对照。真实终点仅用于提交后的停止判断。每个候选按阶段可用时刻推进，比较 (末段完成−当前时刻)/本次输入行数，只有胜出方案提交 Graph 池变化。timeline 的 history_count、predicted_outputs 和 chunk_decision.trials 便于复核。</p>
 <h2 id="v12013">v1.20.13 不排空流水的安全抢占与重计算<a class="headerlink" href="#v12013" title="Permanent link">&para;</a></h2>
-<p><code>preemption="recompute"</code> 时，在每个完成或到达事件后重算预测页数 ceil(min(窗口,输入+预测输出−1)/每页逻辑行数)。同一 rank 超额时从尚未提交下一步的请求中选择牺牲者，保留输出时间和历史最高位置，清空私有上下文，重入队后以常规分块算子恢复历史。<code>scheduling_policy="priority"</code> 允许高优先级请求在安全点替换较低优先级请求。在途微批直到末段完成都持有页面。timeline.preempted 区分 capacity 和 priority，recomputed_tokens 只统计已做过的行。单请求预测预留超过物理上限时保守判为不可行。</p>
+<p><code>preemption="recompute"</code> 时，在每个完成或到达事件后重算预测页数 ceil(min(窗口,输入+预测输出−1)/每页逻辑行数)。同一 rank 超额时从尚未提交下一步的请求中选择牺牲者，保留输出时间和历史最高位置，清空私有上下文，重入队后以常规分块算子恢复历史。<code>scheduling_policy="priority"</code> 允许高优先级请求在安全点替换较低优先级请求。在途微批直到末段完成都持有页面。timeline.preempted 区分 capacity 和 priority，recomputed_tokens 只统计已做过的行。默认按整段预测预留，v1.20.22 起可指定 kv_lookahead 按需扩展。</p>
 <h2 id="v12014-ep-dp">v1.20.14 不排空流水中的跨 EP 与 DP 迁移<a class="headerlink" href="#v12014-ep-dp" title="Permanent link">&para;</a></h2>
-<p><code>serving={"estimator":"online","dp_migration":"cost_aware","migration":"balance","copy_overlap":0.5}</code> 分别要求 DP、EP 至少为 2，可与自动 CP、抢占和分块同时启用。以剩余预测行数 W 估算负载，移动 w 行的降幅为 min(w,W源−W目标−w)。balance 选择最大正降幅，cost_aware 再乘上源端最近一次每行服务时间并减去复制成本，要求收益超过 min_gain_ms。传输按各阶段有效 KV、状态、页表、链路及 HBM 计价。只迁移无在途计算的请求，源端保持所有权，目标预留页和槽位，复制完成才换卡。metrics.pipeline.copies 列出逐笔事件。使用单个串行复制引擎，copy_overlap 是允许首段继续发射的理论比例，已有后级计算继续运行，不模拟多 DMA 并发争用。</p>
+<p><code>serving={"estimator":"online","dp_migration":"cost_aware","migration":"balance","copy_overlap":0.5}</code> 分别要求 DP、EP 至少为 2，可与自动 CP、抢占和分块同时启用。以剩余预测行数 W 估算负载，移动 w 行的降幅为 min(w,W源−W目标−w)。balance 选择最大正降幅，cost_aware 再乘上源端最近一次每行服务时间并减去复制成本，要求收益超过 min_gain_ms。传输按各阶段有效 KV、状态、页表、链路及 HBM 计价。只迁移无在途计算的请求，源端保持所有权，目标预留页和槽位，复制完成才换卡。metrics.pipeline.copies 列出逐笔事件。copy_overlap 是允许首段继续发射的理论比例，已有后级计算继续运行。v1.20.20 起支持多 DMA，资源争用见 v1.20.21。</p>
 <h2 id="v12015">v1.20.15 投机微批内逐请求接受、回滚与退出<a class="headerlink" href="#v12015" title="Permanent link">&para;</a></h2>
 <p><code>experiment={"pipeline":{"batches":[2,1]},"speculation":{"k":2,"seed":7,"request_paths":[{"acceptance":0},{"acceptance":1},{"accepted":[1,2,1]}]}}</code> 适用于本地 batch=3、输出 8。也可省略 pipeline，默认全批一组。按原始请求顺序分配独立随机流或确定性轨迹。每轮仅合并仍活跃请求的 Draft 和 Verify，相同形状复用静态计费，异形行走 Planner 的 packed 算子。每个 Verify 查询都计算 logits，序列本地注意力按各自历史计算。末段串行回滚总拒绝行数 × rollback_us。一次 Verify 可给不同请求提交不同数量的 token，完成即从下一轮退出。speculation.paths、pipeline.token_ms 和 token_slo 均按请求统计。各微批仍各自占用 PP 流水。示例三条路径分别执行 7、3、3 轮，第一组共用 7 次 Verify。</p>
 <h2 id="v12016-continuous-batching">v1.20.16 逐层架构接入 Continuous Batching<a class="headerlink" href="#v12016-continuous-batching" title="Permanent link">&para;</a></h2>
@@ -3337,10 +3445,40 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <h2 id="v12017-prefill-decode">v1.20.17 逐层 Prefill 与背景 Decode 联合计费<a class="headerlink" href="#v12017-prefill-decode" title="Permanent link">&para;</a></h2>
 <p>静态自定义层可设置 <code>prompt=32,output=5,prefill_chunk_size=8,decode_batch=3,decode_history=64,decode_steps=6</code>。前四轮中，按前景局部行数加背景行数合并投影与 FFN，注意力和 GDN 仍按序列历史单独执行。余下两轮与前景 Decode 继续合批，随后移除背景。每层 mixed_chunks 列出各 Prefill 块的局部行数、背景行数及历史。背景总输出为实际活动轮数 × decode_batch × DP × EP，KV 按最后活动位置预留，状态按同时存活的最大值计算，权重不因背景分支重复驻留。</p>
 <h2 id="v12018-kv-dma">v1.20.18 异构逐层 KV 导入与流水 DMA<a class="headerlink" href="#v12018-kv-dma" title="Permanent link">&para;</a></h2>
-<p>指定 <code>kv_source=Plan(tp=2),cached_tokens=8,block=4</code>，目标可采用另一组 TP、CP、PP。按每层源和目的阶段、KV head 或潜变量、有效窗口和位置余数构造传输。GDN 按两侧 TP 的最小公倍数分片状态，目标每个 CP 副本保留一份。所有层先汇总到 GPU 对，再按最忙发送和接收端估算读、链路、写和启动耗时。目的页表对同一阶段只计最长有效范围。静态模式只在首块导入前景 KV，背景 Decode 已驻留。连续模式按首次消费外部前缀的请求组导入，抢占丢弃后重建需要重新导入。streaming 模式导入与运行中迁移共享串行 DMA 队列，导入位于首段计算之前，reshard.queue_ms 记录排队。</p>
+<p>指定 <code>kv_source=Plan(tp=2),cached_tokens=8,block=4</code>，目标可采用另一组 TP、CP、PP。按每层源和目的阶段、KV head 或潜变量、有效窗口和位置余数构造传输。GDN 按两侧 TP 的最小公倍数分片状态，目标每个 CP 副本保留一份。所有层先汇总到 GPU 对，再按最忙发送和接收端估算读、链路、写和启动耗时。目的页表对同一阶段只计最长有效范围。静态模式只在首块导入前景 KV，背景 Decode 已驻留。连续模式按首次消费外部前缀的请求组导入，抢占丢弃后重建需要重新导入。streaming 模式导入与运行中迁移共享 DMA 引擎和流队列，导入位于首段计算之前，reshard.queue_ms 记录排队。</p>
 <h2 id="v12019-kv">v1.20.19 连续前景、常驻背景与外部 KV 同时执行<a class="headerlink" href="#v12019-kv" title="Permanent link">&para;</a></h2>
 <p>在自定义层 requests 调用中同时使用 <code>decode_batch=1, decode_history=4, decode_steps=3, kv_source=Plan(tp=2), cached_tokens=4</code>。各 DP 副本各 EP 源保留指定数量的常驻 Decode 序列，背景占用 token 预算及 KV 页，外部导入只计前景。上一背景 token 尚未离开末段时允许仅发射前景批次，并保留背景状态。decode_steps 是各副本背景提交上限，省略时跟随前景直到结束。metrics.background 独立列出生成量、各副本步数和合并吞吐，TTFT 和 TPOT 只统计前景。</p>
 <p>在项目根目录运行 <code>python examples/streaming_joint.py</code>。两层合成模型使用 CP2、PP2、DP2、每个 rank 14 页、在线预测、自动 CP、优先级抢占、跨副本迁移和私有图池。五个前景请求合计输出 19 个 token，背景输出 6 个。两次抢占导致重算 10 行，因此外部前缀共导入 7 次，合计 43,008 字节。运行中另有两次迁移，合计 13,312 字节。测试逐事件检查 DMA 区间互斥和页数上限。示例后半段单独演示逐请求投机。</p>
+<h2 id="v12020-dma">v1.20.20 多 DMA 引擎共享导入和迁移队列<a class="headerlink" href="#v12020-dma" title="Permanent link">&para;</a></h2>
+<p>不排空 PP 下通过 <code>cuda={"dma_engines":2,"copy_streams":2}</code> 和 <code>serving={"max_inflight":2,"dp_migration":"balance","copy_overlap":1}</code> 配置全局复制资源。max_inflight 限制已接纳未完成的迁移，外部导入与迁移共享引擎和流。每次选择最早可用的流和引擎，开始时间取提交、流释放与引擎释放三者最大值。复制结束前两端预留页，下一笔均衡决策按迁移后的预测负载评估。metrics.pipeline.dma 记录实际峰值、区间并集和队列等待，metrics.dp 仅统计跨副本迁移。</p>
+<h2 id="v12021-kv-pp">v1.20.21 外部 KV、运行中迁移与 PP 计算共享带宽<a class="headerlink" href="#v12021-kv-pp" title="Permanent link">&para;</a></h2>
+<p>在 streaming 模式设置 <code>serving={"contention":"full","max_inflight":2,"copy_overlap":1}</code>。none 不仲裁，hbm 仅仲裁 HBM，full 还包含逐方向链路与拓扑端口。迁移分阶段读、传输、写入，外部导入按源和目标 GPU 流量分摊，计算按各 EP rank 每个 PP 段的内核字节和独占时间折算平均带宽占比。使用先接纳先预留的策略。对资源 r，已有占比 u、新任务独占需求 d，推进速度取 min(1,minᵣ((1−uᵣ)/dᵣ))，在预约边界重新计算。仅提交选中的候选。导入完成后首段才启动，copy_overlap 控制迁移对新发射的门控，不免除带宽竞争。segments 给出分段占用，pipeline.compute_stall_ms 与 pipeline.dma.resource_wait_ms 分别统计阶段和 DMA 的累计等待，不能直接当成端到端增量。</p>
+<h2 id="v12022">v1.20.22 未知输出长度的逐页预留与按需扩展<a class="headerlink" href="#v12022" title="Permanent link">&para;</a></h2>
+<p>在 streaming 流水中使用 <code>serving={"estimator":"online","initial_output":128,"kv_lookahead":0}</code>。未指定 kv_lookahead 时保留完整预测预留。0 表示按需，正整数表示最多前瞻多少行。准入时按历史和下一行检查页，选定实际输入块后按 ceil(min(窗口,历史+查询行数)/逻辑页跨度) 扩展，各请求必要页先于可选前瞻。若可选页使硬件容量检查失败则尝试只用必要页。提交后固定到末段完成，再按实际提交量重算，结束释放。timeline.allocation 包含 minimum、reserved 和各请求 pins。预测仍参与负载均衡。实际必要容量不足时允许在安全点抢占，单请求必要页都不够则判不可行。</p>
+<h2 id="v12023">v1.20.23 逐请求投机的多种子重复仿真<a class="headerlink" href="#v12023" title="Permanent link">&para;</a></h2>
+<p><code>experiment={"speculation":{"k":3,"acceptance":0.6,"seeds":[2,5,7,11,19]}}</code> 为每个请求单独抽样。也可用 request_paths 指定各自条件概率。seeds 要求互异整数，不能同时给 seed。对每个候选用同一组种子重跑完整路径。总体吞吐取总 token / 总秒数，TTFT 和 TPOT 分别取各次均值，Token SLO 每个种子都必须通过。extensions.monte_carlo.runs 逐次报告，stats 是种子间统计，ci95 按整条仿真有放回抽样 1000 次取均值或总体吞吐的百分位区间。单种子不估区间。trace_seed 指明最接近平均时长的代表轨迹，其事件和算子分解只对应该次。区间仅反映给定假设下的抽样波动。</p>
+<h2 id="v12024">v1.20.24 逐请求投机与动态流水共用事件时钟<a class="headerlink" href="#v12024" title="Permanent link">&para;</a></h2>
+<p>给 <code>predict</code> 或 <code>search</code> 的 requests 增加 <code>experiment={"speculation":{"k":3,"acceptance":0.7,"heads":2,"seed":7}}</code>。默认启用 streaming，微批上限为 plan.batch。单级 PP 也走相同的 Continuous Batching 事件循环。可用 request_paths 替换 acceptance，按原始输入顺序传列表，或按请求 ID 传字典。每项给出条件概率 acceptance（标量或 k 项），也可给逐次验证的 accepted 个数序列。只有选中的验证消耗独立随机流，普通 Decode 不消耗轨迹。</p>
+<ol>
+<li>Prefill 结束发首个 token。末级 PP 以 heads 个并行 BF16 预测头分轮提出最多 k 个候选。设 H 为隐藏维，V 为本 TP 分片词表，R 为一次预测的总行数，A 为活跃头数。每个 EP rank 的耗时为 <code>max(2RHV/F, 2(AHV+R(H+V))/BW)</code> 秒，取最慢 rank 后加入 DMA 仲裁。常驻权重为每卡末级 <code>2 × heads × H × V</code> 字节。draft 事件不推迟已经发出的 token。</li>
+<li>请求等待自己的 draft 完成，和已就绪的 Prefill、Decode 重新合批。验证行数 Q 受上下文、预算和可用页限制，按带历史的因果块计算 Q 行注意力和 logits。候选不可行时尝试普通 Decode。动态投机默认按需申请 KV。oracle 可提前缩短尾轮，在线预测只在提交时裁剪真实输出。</li>
+<li>连续接受 a 个时，提交 C=min(1+a, 剩余输出)，仅推进 C 行历史。末级增加 <code>(Q-C) × rollback_us</code> 微秒，C 个 token 共用完成时间。页保留到事件完成。以 8 入 9 出、k=3 为例，全接受的验证历史依次为 8、12，全拒绝走 8 至 14 再普通解码一次。</li>
+</ol>
+<p>动态路径采用线性预测头，不包含独立 Draft 模型、树形验证和采样通信。时间线中 emit 大于 1 表示需要投影的行数，实际输出看 speculation 中的 committed。</p>
+<h2 id="v12025">v1.20.25 动态多种子联合仿真与搜索<a class="headerlink" href="#v12025" title="Permanent link">&para;</a></h2>
+<p>在项目根目录运行 <code>python examples/streaming_speculation.py</code>。核心配置如下，命令行也可以用 --experiment 传入同样的 JSON，用 --kv-lookahead 2 指定预留行数。</p>
+<div class="highlight"><pre><span></span><code><span class="n">experiment</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"pipeline"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"microbatch_size"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"streaming"</span><span class="p">:</span> <span class="kc">True</span><span class="p">},</span>
+    <span class="s2">"speculation"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"heads"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"k"</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">"acceptance"</span><span class="p">:</span> <span class="p">[</span><span class="mf">0.8</span><span class="p">,</span> <span class="mf">0.7</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">],</span>
+                    <span class="s2">"seeds"</span><span class="p">:</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">11</span><span class="p">,</span> <span class="mi">19</span><span class="p">]}</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>示例仅用两层合成模型演示事件顺序。DP2、PP2、外部前缀 4 行，4 个长请求各生成 15 个 token、4 个短请求各生成 1 个，再动态到达 1 个生成 7 个。每次重新初始化队列、KV、预测历史、随机流、DMA 和阶段时钟。5 次共输出 355 个 token，合并吞吐等于 355000 除以五次耗时毫秒之和。平均耗时约 0.004412 ms。代表种子 5 有 3 个在途微批、2 个同时忙碌的 DMA 引擎，迁移 6 次，共 25344 字节。此数字不能外推到生产模型。</p>
+<ul>
+<li>metrics.monte_carlo.runs 可逐种子查看峰值、草稿时间、丢弃行数、抢占、重算和 DMA。timeline、requests、背景及迁移明细来自最接近平均耗时的 trace_seed。顶层 elapsed_ms 为均值，peak_bytes 为最坏值。</li>
+<li>TTFT 汇总 45 个样本，TPOT 约束逐一检查 310 个相邻 token 间隔，包括同次提交的零间隔。joint_slo.failed_requests 逐项保留种子与 ID。search 的 target_ttft_ms、target_tpot_ms 和 token_slo 要求所有种子达标。只有首 token 时 TPOT 为空。</li>
+<li>置信区间按完整种子重采样。五个种子只适合功能复查。评估尾部风险应增加种子，并独立改变到达轨迹。本接口只随机化接受路径，输入请求保持固定。</li>
+</ul>
 
 
 
