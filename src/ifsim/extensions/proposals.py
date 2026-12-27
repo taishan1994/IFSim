@@ -14,6 +14,7 @@ class Proposals:
         serving,
         k,
         heads=1,
+        draft=None,
         seed=0,
         acceptance=None,
         accepted=None,
@@ -25,6 +26,7 @@ class Proposals:
         if sum(x is not None for x in (acceptance, accepted, request_paths)) != 1:
             raise ValueError("provide exactly one acceptance model")
         self.heads, self.k, self.plan, self.model = heads, k, plan, model
+        self.independent = draft
         self.oracle = serving.estimator == "oracle"
         self.rollback = rollback_us / 1000
         self.seed = seed
@@ -70,6 +72,8 @@ class Proposals:
             if not lane.emit or lane.id in record["finished"]:
                 continue
             n = min(self.k, budget - 1, self.model.context - j.context - 1)
+            if self.independent:
+                n = min(n, self.independent.limit - j.context - 1)
             if self.oracle:
                 n = min(n, j.request.output - len(j.times) - 1)
             if n > 0:
@@ -81,6 +85,24 @@ class Proposals:
         v = ceil(self.model.vocab / p.tp)
         hw = dma.fabric.hw
         start = t = max(clock[-1], record["end_ms"])
+        depths = {key: self.depth[key] for g in ranks for key in g}
+        if self.independent:
+            t, passes = self.independent.run(
+                ranks, {l.id: j for j, l in chosen}, depths, d, p.pp - 1, dma, start
+            )
+        else:
+            t, passes = self.linear(p, ranks, h, v, hw, dma, d, start)
+        record["draft"] = {
+            "start_ms": start,
+            "end_ms": t,
+            "depths": depths,
+            "passes": passes,
+        }
+        self.draft_ms += t - start
+        clock[-1] = t
+        self.ready.update(dict.fromkeys(depths, t))
+
+    def linear(self, p, ranks, h, v, hw, dma, d, t):
         passes = []
         for offset in range(
             0, max(self.depth[key] for g in ranks for key in g), self.heads
@@ -103,16 +125,7 @@ class Proposals:
                 {"start_ms": t, "end_ms": end, "service_ms": service, "segments": spans}
             )
             t = end
-        depths = {key: self.depth[key] for g in ranks for key in g}
-        record["draft"] = {
-            "start_ms": start,
-            "end_ms": t,
-            "depths": depths,
-            "passes": passes,
-        }
-        self.draft_ms += t - start
-        clock[-1] = t
-        self.ready.update(dict.fromkeys(depths, t))
+        return t, passes
 
     def expand(self, lane, width):
         depth = min(self.depth.get(lane.id, 0), width - 1)
@@ -152,6 +165,7 @@ class Proposals:
 
     def report(self):
         return {
+            "draft_reserved_bytes": self.independent.memory if self.independent else 0,
             "seed": self.seed,
             "paths": self.paths,
             "draft_ms": self.draft_ms,

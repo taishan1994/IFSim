@@ -255,3 +255,9 @@ experiment = {
 - metrics.monte_carlo.runs 可逐种子查看峰值、草稿时间、丢弃行数、抢占、重算和 DMA。timeline、requests、背景及迁移明细来自最接近平均耗时的 trace_seed。顶层 elapsed_ms 为均值，peak_bytes 为最坏值。
 - TTFT 汇总 45 个样本，TPOT 约束逐一检查 310 个相邻 token 间隔，包括同次提交的零间隔。joint_slo.failed_requests 逐项保留种子与 ID。search 的 target_ttft_ms、target_tpot_ms 和 token_slo 要求所有种子达标。只有首 token 时 TPOT 为空。
 - 置信区间按完整种子重采样。五个种子只适合功能复查。评估尾部风险应增加种子，并独立改变到达轨迹。本接口只随机化接受路径，输入请求保持固定。
+
+## v1.20.26 独立 Draft 与动态 PP
+
+在 requests 的 speculation 中用 draft 替换 heads。draft 接受 Model 或对应参数字典，词表须匹配。例如 `{"k":3,"draft":Model(64,1,4,2,16,128,512,4096),"acceptance":0.7}` 适用于词表 512 的目标模型。每个末级 EP rank 在同一 TP 组驻留一个独立 BF16 模型，使用通用 Planner 的 packed 算子，按最慢 rank 推进每一步。目标模型的其他 PP 级可继续执行。
+
+设目标已提交历史 H，Draft 可复用位置 D。第一步按 H+1−min(H,D) 行补齐历史并读取最新 token，其后每步读一行。首次不共享目标的外部 KV。迁移或抢占后按新位置重建。8 入、k=3 的第一次提议读取 9、1、1 行，全接受后下一步读 2 行，全拒绝后读 1 行。时间线 draft.passes.rows 可审计。按每个槽位两模型较短上下文上限为 Draft 保守预留 KV 和完整提示词工作区，连同权重计入末级常驻字节，见 draft_reserved_bytes。未模拟独立物理设备。

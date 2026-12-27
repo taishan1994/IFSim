@@ -1517,3 +1517,25 @@ class ExtensionTests(unittest.TestCase):
         self.assertIsNone(x.tpot_ms)
         self.assertEqual(x.metrics["speculation"]["draft_ms"], 0)
         self.assertNotIn("tpot_ms", x.metrics["monte_carlo"]["ci95"])
+
+    def test_dynamic_independent_draft(self):
+        draft = Model(64, 1, 4, 2, 16, 128, 512, 4096)
+        spec = {
+            "draft": draft,
+            "k": 3,
+            "request_paths": [{"acceptance": 1}, {"acceptance": 0}],
+        }
+        opts = {
+            "requests": [Request("a", 8, 9), Request("b", 8, 9)],
+            "experiment": {"speculation": spec},
+        }
+        x = predict(M, Plan(batch=2, pp=2), **opts)
+        first, second = x.timeline[:2]
+        self.assertEqual(first["draft"]["passes"][0]["rows"], {"a": 9, "b": 9})
+        self.assertEqual(second["draft"]["passes"][0]["rows"], {"a": 2, "b": 1})
+        self.assertGreaterEqual(second["start_ms"], first["draft"]["end_ms"])
+        self.assertGreater(x.metrics["speculation"]["draft_reserved_bytes"], 0)
+        self.assertTrue(search(M, 2, pp_sizes=[2], batches=[2], **opts))
+        spec["draft"] = dict(vars(draft), vocab=128)
+        with self.assertRaisesRegex(ValueError, "vocabulary"):
+            predict(M, Plan(), **opts)

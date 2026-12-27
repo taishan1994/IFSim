@@ -327,6 +327,9 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise ValueError("attention_saturation_ctas requires a tiled attention backend")
     if cuda and (cuda.copy_streams or cuda.dma_engines) and requests is None:
         raise ValueError("copy streams and DMA queues require requests")
+    if _speculation and "draft" in _speculation:
+        from .extensions.draft import Draft
+        _speculation = dict(_speculation, draft=Draft(_speculation["draft"], plan, device, model, block, requests))
     if isinstance(serving, dict):
         serving = ServingConfig(**serving)
     if serving is not None and (requests is None or not isinstance(serving, ServingConfig)):
@@ -1153,7 +1156,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         metadata.append(dict(summary))
         weight_bytes = summary["payload"]+summary["scales"]+summary["zeros"]
         if last and _speculation is not None:
-            weight_bytes += 2*m.hidden*ceil(m.vocab/p.tp)*_speculation.get("heads", 1)
+            weight_bytes += (_speculation["draft"].memory if "draft" in _speculation else
+                             2*m.hidden*ceil(m.vocab/p.tp)*_speculation.get("heads", 1))
         layout.append((weight_bytes, depth, routed, gdn_count, last))
         stages.append(memory(m, p, prompt, output, weight_bytes, kv, reserve, depth, routed,
                              summary["scratch"], block, prefix, rounds, gdn_count,

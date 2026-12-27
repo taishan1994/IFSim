@@ -101,6 +101,7 @@ def extended_predict(fn):
                 - {
                     "k",
                     "heads",
+                    "draft",
                     "seed",
                     "accepted",
                     "request_paths",
@@ -114,6 +115,8 @@ def extended_predict(fn):
             from ..core import dimensions as check
 
             check(k=spec["k"], heads=spec.get("heads", 1))
+            if "draft" in spec and "heads" in spec:
+                raise ValueError("choose draft or heads")
             options["_speculation"] = spec
             pipe = {
                 "microbatch_size": plan.batch,
