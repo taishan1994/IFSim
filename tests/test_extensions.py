@@ -1791,3 +1791,36 @@ class ExtensionTests(unittest.TestCase):
             self.assertGreaterEqual(
                 r.get("draft", {}).get("start_ms", r["end_ms"]), r["end_ms"]
             )
+
+    def test_mc_random_volume(self):
+        opts = {
+            "requests": [Request("t", 8, 2)],
+            "experiment": {
+                "arrivals": {"qps": 500},
+                "workload": {
+                    "count": {"uniform": [2, 6]},
+                    "prompt": {"minimum": 4, "maximum": 16},
+                    "output": [1, 4, 7],
+                },
+                "speculation": {"k": 2, "acceptance": 0.6, "seeds": [2, 5, 7, 11]},
+            },
+        }
+        x = predict(M, Plan(batch=2), **opts)
+        mc = x.metrics["monte_carlo"]
+        runs = mc["runs"]
+        self.assertGreater(len({v["request_count"] for v in runs}), 1)
+        self.assertGreater(len({v["output_tokens"] for v in runs}), 1)
+        ms = sum(v["elapsed_ms"] for v in runs)
+        self.assertAlmostEqual(
+            x.output_tps, 1000 * sum(v["output_tokens"] for v in runs) / ms
+        )
+        self.assertAlmostEqual(
+            mc["qps"], 1000 * sum(v["request_count"] for v in runs) / ms
+        )
+        self.assertEqual(
+            mc, search(M, 1, batches=[2], **opts)[0].metrics["monte_carlo"]
+        )
+        opts["experiment"]["workload"]["output"] = 1
+        y = predict(M, Plan(batch=2), **opts)
+        self.assertIsNone(y.tpot_ms)
+        self.assertNotIn("tpot_ms", y.metrics["monte_carlo"]["ci95"])

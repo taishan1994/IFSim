@@ -46,6 +46,59 @@ def resample(trace, config, seed):
     return rows
 
 
+def workload_rows(trace, config, seed):
+    from ..continuous import Request
+    from ..core import dimensions
+    from ..traffic import Length
+
+    if (
+        not trace
+        or not isinstance(config, dict)
+        or set(config) - {"count", "prompt", "output"}
+    ):
+        raise ValueError(
+            "expected request templates and count/prompt/output distributions"
+        )
+
+    def draw(key, default, index=0):
+        law = config.get(key, default)
+        rng = Random(f"workload/{seed}/{key}/{index}")
+        if isinstance(law, dict):
+            if set(law) == {"uniform"}:
+                lo, hi = law["uniform"]
+                dimensions(minimum=lo, maximum=hi)
+                return rng.randint(lo, hi)
+            if set(law) - {"minimum", "maximum", "alpha"} or not {
+                "minimum",
+                "maximum",
+            } <= set(law):
+                raise ValueError("invalid Pareto distribution")
+            return Length(**law).sample(rng)
+        if isinstance(law, (tuple, list)):
+            if not law:
+                raise ValueError("empty empirical distribution")
+            for v in law:
+                dimensions(value=v)
+            return rng.choice(law)
+        dimensions(value=law)
+        return law
+
+    templates = [Request(**r) if isinstance(r, dict) else r for r in trace]
+    rows = []
+    for i in range(draw("count", len(trace))):
+        r = templates[i % len(trace)]
+        key = r.id if i < len(trace) else f"{r.id}/{i}"
+        rows.append(
+            replace(
+                r,
+                id=key,
+                prompt=draw("prompt", r.prompt, i),
+                output=draw("output", r.output, i),
+            )
+        )
+    return rows
+
+
 def ensemble(predict, model, plan, options, experiment):
     spec = dict(experiment["speculation"])
     seeds = spec.pop("seeds")
@@ -60,6 +113,13 @@ def ensemble(predict, model, plan, options, experiment):
     dynamic = options.get("requests") is not None
     experiment = dict(experiment)
     arrivals = experiment.pop("arrivals", None)
+    workload = experiment.pop("workload", None)
+    if workload is not None and (
+        not dynamic or ("count" in workload and "request_paths" in spec)
+    ):
+        raise ValueError(
+            "random workload needs requests and random counts require a shared acceptance model"
+        )
     if arrivals is not None and (not dynamic or options.get("closed_loop")):
         raise ValueError("random arrivals require open requests")
     if not dynamic and "request_paths" not in spec:
@@ -72,8 +132,10 @@ def ensemble(predict, model, plan, options, experiment):
             options, experiment=dict(experiment, speculation=dict(spec, seed=seed))
         )
         opts["token_slo"] = options.get("token_slo") or {}
+        if workload is not None:
+            opts["requests"] = workload_rows(options["requests"], workload, seed)
         if arrivals is not None:
-            opts["requests"] = resample(options["requests"], arrivals, seed)
+            opts["requests"] = resample(opts["requests"], arrivals, seed)
         runs.append(predict(model, plan, **opts))
 
     def report(r):
@@ -98,6 +160,10 @@ def ensemble(predict, model, plan, options, experiment):
     if dynamic:
         for item, run in zip(data, runs):
             item.update(
+                request_count=len(run.requests),
+                lengths={r["id"]: [r["prompt"], r["output"]] for r in run.requests},
+                input_tokens=sum(r["prompt"] for r in run.requests),
+                output_tokens=sum(r["output"] for r in run.requests),
                 arrival_ms={r["id"]: r["arrival_ms"] for r in run.requests},
                 queue_ms=run.metrics["queue_ms"]["mean"],
                 p99_latency_ms=run.metrics["latency_ms"]["p99"],
@@ -114,30 +180,45 @@ def ensemble(predict, model, plan, options, experiment):
         for key in ("elapsed_ms", "ttft_ms", "tpot_ms", "output_tps")
     }
     if dynamic:
-        for key in ("queue_ms", "p99_latency_ms"):
+        for key in (
+            "queue_ms",
+            "p99_latency_ms",
+            "request_count",
+            "input_tokens",
+            "output_tokens",
+        ):
             stats[key] = distribution(x[key] for x in data)
     duration = stats["elapsed_ms"]["mean"]
-    volume = span(runs[0]) * runs[0].output_tps
-    rate = volume / duration
+
+    def pooled(items):
+        return sum(
+            1000 * x["output_tokens"] if dynamic else x["output_tps"] * x["elapsed_ms"]
+            for x in items
+        ) / sum(x["elapsed_ms"] for x in items)
+
+    rate = pooled(data)
     ci = {}
     if len(runs) > 1:
         rng = Random(0)
         for key, dist in stats.items():
             if not dist:
                 continue
-            samples = [x["elapsed_ms" if key == "output_tps" else key] for x in data]
-            means = [fmean(rng.choices(samples, k=len(samples))) for _ in range(1000)]
-            values = (
-                sorted(volume / v for v in means)
-                if key == "output_tps"
-                else sorted(means)
-            )
+            if key == "output_tps":
+                values = sorted(
+                    pooled(rng.choices(data, k=len(data))) for _ in range(1000)
+                )
+            else:
+                samples = [x[key] for x in data if x[key] is not None]
+                values = sorted(
+                    fmean(rng.choices(samples, k=len(samples))) for _ in range(1000)
+                )
             ci[key] = [values[24], values[974]]
     rep = min(range(len(runs)), key=lambda i: abs(span(runs[i]) - duration))
     r = runs[rep]
     result = dict(report(r))
     result["monte_carlo"] = {
         "arrivals": arrivals,
+        "workload": workload,
         "runs": data,
         "stats": stats,
         "ci95": ci,
@@ -211,12 +292,20 @@ def ensemble(predict, model, plan, options, experiment):
             "tpot_ms",
             "itl_ms",
         ):
-            if result.get(key):
+            if key in result:
                 result[key] = (
                     result["tokens"]["itl_ms"]
                     if key == "itl_ms"
                     else distribution(row[key] for row in rows)
                 )
+        if workload is not None:
+            updates["ttft_ms"] = result["ttft_ms"]["mean"]
+            updates["tpot_ms"] = (result["tpot_ms"] or {}).get("mean")
+            total = sum(x["elapsed_ms"] for x in data)
+            result["monte_carlo"].update(
+                input_tps=1000 * sum(x["input_tokens"] for x in data) / total,
+                qps=1000 * len(rows) / total,
+            )
         return replace(
             r,
             **updates,
