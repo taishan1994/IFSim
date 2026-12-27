@@ -1725,3 +1725,69 @@ class ExtensionTests(unittest.TestCase):
         self.assertGreater(r["ops_ms"]["tree_attention"], 0)
         self.assertEqual(r["reserved"], dense.timeline[1]["reserved"])
         self.assertTrue(search(M, 2, pp_sizes=[2], batches=[1], **opts))
+
+    def test_compute_dma_joint(self):
+        from types import SimpleNamespace
+
+        from ifsim.extensions.fair import Joint
+
+        dma = Joint(None, SimpleNamespace(contention="full", max_inflight=2), None)
+        dma.phases = lambda e: [(e["ms"], {"hbm": 1})]
+        stage = {
+            "stage": 0,
+            "start_ms": 0,
+            "end_ms": 4,
+            "segments": [{"load": {"hbm": 1}}],
+        }
+        end = []
+        dma.enqueue(0, [stage], 0, end.append)
+        self.assertEqual(dma.advance(0, 1), 1)
+        copy = dma.preview(1, {"ms": 1}, 0)
+        dma.commit(copy)
+        self.assertEqual(dma.advance(1, 10), 3)
+        self.assertEqual(dma.advance(3, 10), 5)
+        self.assertEqual(end, [5])
+        self.assertEqual(stage["resource_wait_ms"], 1)
+        self.assertEqual(copy["resource_wait_ms"], 1)
+        self.assertEqual([s["speed"] for s in stage["segments"]], [1, 0.5, 1])
+
+    def test_joint_stage_dependencies(self):
+        opts = {
+            "requests": [
+                Request(str(i), 12, 12 if i % 2 == 0 else 2) for i in range(12)
+            ],
+            "kv_source": Plan(),
+            "cached_tokens": 4,
+            "block": 2,
+            "cuda": {"copy_streams": 2, "dma_engines": 2},
+            "serving": {
+                "estimator": "online",
+                "initial_output": 8,
+                "kv_lookahead": 2,
+                "max_inflight": 2,
+                "dp_migration": "balance",
+                "copy_overlap": 1,
+                "contention": "full",
+                "dma_policy": "joint",
+            },
+            "experiment": {
+                "pipeline": {"microbatch_size": 2},
+                "speculation": {
+                    "draft": Model(64, 1, 4, 2, 16, 128, 512, 4096),
+                    "tree": [2, 4, 4],
+                    "k": 3,
+                    "acceptance": 0.7,
+                },
+            },
+        }
+        x = predict(M, Plan(dp=2, pp=2, batch=4), **opts)
+        self.assertGreater(x.metrics["pipeline"]["compute_stall_ms"], 0)
+        self.assertGreater(x.metrics["pipeline"]["dma"]["resource_wait_ms"], 0)
+        self.assertEqual(sum(len(r["token_ms"]) for r in x.requests), 84)
+        for r in x.timeline:
+            a, b = r["pipeline"]["events"]
+            self.assertLessEqual(a["end_ms"], b["start_ms"])
+            self.assertEqual(b["end_ms"], r["end_ms"])
+            self.assertGreaterEqual(
+                r.get("draft", {}).get("start_ms", r["end_ms"]), r["end_ms"]
+            )

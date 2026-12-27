@@ -77,16 +77,22 @@ def replay(
     from .dma import Engines
 
     copying = []
-    from .fair import Fair
+    from .fair import Fair, Joint
 
-    fair = serving.dma_policy == "fair"
-    dma = (Fair if fair else Engines)(cuda, serving, fabric)
+    joint = serving.dma_policy == "joint"
+    fair = joint or serving.dma_policy == "fair"
+    dma = (Joint if joint else Fair if fair else Engines)(cuda, serving, fabric)
     loaded = set()
     importing = []
     prices = {}
     now = 0.0
     while waiting or active:
         dma.reserved = [x for x in dma.reserved if x["end"] > now]
+        if joint:
+            inflight = sorted(
+                [(rec["end_ms"], chosen, rec) for _, chosen, rec in inflight],
+                key=lambda x: x[0],
+            )
         while inflight and inflight[0][0] <= now:
             finish, chosen, record = inflight.pop(0)
             for job, lane in chosen:
@@ -107,7 +113,13 @@ def replay(
                         insort(history[job.replica], len(job.times))
                         del active[lane.id]
             if spec:
-                spec.draft(chosen, record, free[record["replica"]], dma, budget)
+                spec.draft(
+                    chosen,
+                    record,
+                    [0] * plan.pp if joint else free[record["replica"]],
+                    dma,
+                    budget,
+                )
                 busy.update(spec.ready)
         if spec:
             for key, end in list(spec.ready.items()):
@@ -258,6 +270,8 @@ def replay(
         if copying:
             wake = min(wake, copying[0][1]["end_ms"])
         for d, clock in enumerate(free):
+            if joint and dma.occupied(d):
+                continue
             if clock[0] > now:
                 wake = min(wake, clock[0])
                 continue
@@ -432,7 +446,8 @@ def replay(
                 background.commit(d, t, bg[d])
                 cost["background"] = bg[d]
             held.update(cost["allocation"]["pins"])
-            clock[:] = [e["end_ms"] for e in events]
+            if not joint:
+                clock[:] = [e["end_ms"] for e in events]
             steps[d] += 1
             for j, _ in chosen:
                 prices[d, j.source] = service / sum(l.query for _, l in chosen)
@@ -472,10 +487,16 @@ def replay(
                 },
             )
             pending[d] = {}
+            if joint:
+                dma.pipeline(cost, now, background)
+                if bg[d] and bg[d]["rows"]:
+                    background.ready[d] = inf
+                t = inf
             timeline.append(cost)
             inflight.append((t, chosen, cost))
             inflight.sort(key=lambda x: x[0])
-            wake = min(wake, t, clock[0])
+            if not joint:
+                wake = min(wake, t, clock[0])
         if fair:
             wake = dma.advance(now, wake)
         if wake == inf:

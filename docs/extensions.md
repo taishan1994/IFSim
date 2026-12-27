@@ -306,3 +306,9 @@ experiment = {
 在动态 speculation 中指定 `verify_kernel="sparse"`。标准多头、GQA 和 Gated GQA 的验证查询按祖先链计算，普通 Prefill、Decode 继续使用原路径。设根层 w₀=1，共 Q 行，历史 H，窗口 W，局部头数 h、维度 D。可见对 P=Σwᵢmin(H+i+1,W)，祖先索引数 A=Σwᵢmin(i+1,W)。无限窗口取 W=∞。每层 QK 与 PV 共 4hDP FLOPs，额外索引读取 4(Q+1+A) 字节，A 次标量寻址。假定一个查询组只读一次共享 KV，投影、logits、暂存行和回滚保持原量。对应 timeline.work 的 tree_attention_flops、tree_attention_bytes 和 ops_ms.tree_attention。
 
 H=8、宽度 [2,4,4]、h=8、D=16 时由 154 对降至 121 对，每层少 16896 FLOPs，同时多读 180 字节索引，带宽受限时未必加速。此为融合 CSR 祖先索引的理想 Kernel，不覆盖跨 CP 分片、MLA 或 GDN 状态稀疏化。默认 dense。
+
+## v1.20.32 DMA 与计算共同参与动态公平仲裁
+
+streaming 下设置 `serving={"dma_policy":"joint","contention":"full","copy_overlap":1,"max_inflight":2}`。与 fair 的区别在于 PP 各级和共置 Draft 的计算事件也参与最大最小分配。每个副本每级只有一个活动任务，前级真正结束后才进入下一级队列。验证回滚占用末级时间但不占用链路。远端 Draft 使用独立池资源。
+
+阶段独占时长 T，某资源流量 B，峰值 R，对应归一化需求 min(1,B/(RT))。将所有计算及读、写、传输阶段的需求放入同一组约束，逐事件更新剩余服务量。4 ms 独占 HBM 的计算在第 1 ms 遇到 1 ms 的复制，两者速度同时降至 0.5，复制第 3 ms 完成，计算恢复全速并于第 5 ms 结束。pipeline.events.segments 中记录分段 speed 和 load。统计采用阶段平均需求，候选布局按独占时长试算，实际提交后动态推进。

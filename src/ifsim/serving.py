@@ -28,7 +28,7 @@ class ServingConfig:
         dimensions(initial_output=self.initial_output, max_inflight=self.max_inflight)
         if self.kv_lookahead is not None and (type(self.kv_lookahead) is not int or self.kv_lookahead<0):
             raise ValueError("kv_lookahead must be nonnegative")
-        if self.dma_policy not in ("fifo", "fair"):
+        if self.dma_policy not in ("fifo", "fair", "joint"):
             raise ValueError("invalid dma_policy")
         if self.contention not in ("none", "hbm", "full"):
             raise ValueError("contention must be none, hbm or full")

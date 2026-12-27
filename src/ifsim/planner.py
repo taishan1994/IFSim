@@ -334,7 +334,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         serving = ServingConfig(**serving)
     if serving is not None and (requests is None or not isinstance(serving, ServingConfig)):
         raise ValueError("serving requires requests and a ServingConfig")
-    if serving and serving.dma_policy == "fair" and (not _streaming or serving.contention == "none"):
+    if serving and serving.dma_policy in ("fair","joint") and (not _streaming or serving.contention == "none"):
         raise ValueError("fair DMA requires streaming and hbm or full contention")
     if serving and serving.kv_lookahead is not None and not _streaming:
         raise ValueError("kv_lookahead requires streaming pipeline")

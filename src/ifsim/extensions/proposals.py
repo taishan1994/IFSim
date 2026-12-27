@@ -144,6 +144,9 @@ class Proposals:
             "depths": depths,
             "passes": passes,
         }
+        if hasattr(dma, "local_draft"):
+            dma.local_draft(d, record, self, p.pp - 1)
+            return
         self.draft_ms += t - start
         clock[-1] = t
         self.ready.update(dict.fromkeys(depths, t))
