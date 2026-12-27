@@ -827,6 +827,66 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v12030-draft-gpu" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.30 独立 Draft GPU 池
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12031-kernel" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.31 树形稀疏验证 Kernel
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12032-dma" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.32 DMA 与计算共同参与动态公平仲裁
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12033" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.33 随机请求数与输入输出长度联合抽样
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12034" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.34 树宽与逐层接受率关联
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="v1.20.34 树宽与逐层接受率关联">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      六卡联合示例
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3332,6 +3392,66 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v12030-draft-gpu" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.30 独立 Draft GPU 池
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12031-kernel" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.31 树形稀疏验证 Kernel
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12032-dma" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.32 DMA 与计算共同参与动态公平仲裁
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12033" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.33 随机请求数与输入输出长度联合抽样
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12034" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.34 树宽与逐层接受率关联
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="v1.20.34 树宽与逐层接受率关联">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      六卡联合示例
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3573,6 +3693,23 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <p>沿用 requests 的顺序、ID、长度和优先级，在每次仿真前生成新时间戳。第一个请求从 0 ms 开始。poisson 的间隔为指数分布，均值 1000/qps 毫秒。burst 是每 B 个请求同时到达，批间均值为 1000B/qps。regular 采用等间隔。bootstrap 对原始排序后相邻时间差有放回抽样，不传 qps。省略 arrivals 保留原始到达轨迹。不能与 closed_loop 同用。</p>
 <p>到达流按种子隔离，接受流按种子和请求 ID 隔离。不同布局复用同一组到达，所有事件重新调度。runs 中的 arrival_ms、rounds、queue_ms 和 p99_latency_ms 分别给出时间戳、逐请求验证次数、平均排队和该次运行的尾延迟。ci95.p99_latency_ms 是各次 P99 均值的区间，合并样本的 P99 见 metrics.latency_ms.p99。</p>
 <p>示例使用 12 个合成请求，每轮输出 84 个 token，五轮验证次数分别为 31、36、37、30、32，DMA 峰值均为 2。示例采用高到达率以便让微型模型产生竞争。仿真固定请求个数和长度，包含尾部排空时间，结果不代表稳态可持续 QPS。</p>
+<h2 id="v12030-draft-gpu">v1.20.30 独立 Draft GPU 池<a class="headerlink" href="#v12030-draft-gpu" title="Permanent link">&para;</a></h2>
+<p>动态 speculation 同时传入 draft 和 <code>draft_pool={"workers":2,"tp":1,"device":"h100","link_gbps":50,"latency_us":5}</code>。search 从总卡数扣除 workers × tp 再枚举目标布局。predict 的 Plan 只描述目标，metrics.speculation.total_cards 包含两池。各 worker 独占一条双向串行通道，link_gbps 在这里按十进制 GB/s 计。单次往返毫秒数为 2L/1000+(输入字节+返回字节)/(带宽×10⁶)。每个 token ID 为 4 字节，首次发送历史，后续发送增量，重建后重新发送。</p>
+<p>按微批内已分配数量、空闲时间选 worker，后续请求保持亲和。各 worker 的排队、传输和独立模型算子按事件串联，返回前不能验证，其他 PP 微批可继续。timeline 中 draft.workers 列出传输和每轮生成。每个 worker 保守预留全部目标槽位的 Draft KV，容量按各自设备校验。目标峰值不包含远端常驻显存。</p>
+<h2 id="v12031-kernel">v1.20.31 树形稀疏验证 Kernel<a class="headerlink" href="#v12031-kernel" title="Permanent link">&para;</a></h2>
+<p>在动态 speculation 中指定 <code>verify_kernel="sparse"</code>。标准多头、GQA 和 Gated GQA 的验证查询按祖先链计算，普通 Prefill、Decode 继续使用原路径。设根层 w₀=1，共 Q 行，历史 H，窗口 W，局部头数 h、维度 D。可见对 P=Σwᵢmin(H+i+1,W)，祖先索引数 A=Σwᵢmin(i+1,W)。无限窗口取 W=∞。每层 QK 与 PV 共 4hDP FLOPs，额外索引读取 4(Q+1+A) 字节，A 次标量寻址。假定一个查询组只读一次共享 KV，投影、logits、暂存行和回滚保持原量。对应 timeline.work 的 tree_attention_flops、tree_attention_bytes 和 ops_ms.tree_attention。</p>
+<p>H=8、宽度 [2,4,4]、h=8、D=16 时由 154 对降至 121 对，每层少 16896 FLOPs，同时多读 180 字节索引，带宽受限时未必加速。此为融合 CSR 祖先索引的理想 Kernel，不覆盖跨 CP 分片、MLA 或 GDN 状态稀疏化。默认 dense。</p>
+<h2 id="v12032-dma">v1.20.32 DMA 与计算共同参与动态公平仲裁<a class="headerlink" href="#v12032-dma" title="Permanent link">&para;</a></h2>
+<p>streaming 下设置 <code>serving={"dma_policy":"joint","contention":"full","copy_overlap":1,"max_inflight":2}</code>。与 fair 的区别在于 PP 各级和共置 Draft 的计算事件也参与最大最小分配。每个副本每级只有一个活动任务，前级真正结束后才进入下一级队列。验证回滚占用末级时间但不占用链路。远端 Draft 使用独立池资源。</p>
+<p>阶段独占时长 T，某资源流量 B，峰值 R，对应归一化需求 min(1,B/(RT))。将所有计算及读、写、传输阶段的需求放入同一组约束，逐事件更新剩余服务量。4 ms 独占 HBM 的计算在第 1 ms 遇到 1 ms 的复制，两者速度同时降至 0.5，复制第 3 ms 完成，计算恢复全速并于第 5 ms 结束。pipeline.events.segments 中记录分段 speed 和 load。统计采用阶段平均需求，候选布局按独占时长试算，实际提交后动态推进。</p>
+<h2 id="v12033">v1.20.33 随机请求数与输入输出长度联合抽样<a class="headerlink" href="#v12033" title="Permanent link">&para;</a></h2>
+<p>在 experiment 下加入 <code>workload={"count":{"uniform":[6,12]},"prompt":{"minimum":8,"maximum":32,"alpha":1.5},"output":[1,4,8,12]}</code>。三个字段分别支持固定正整数、闭区间均匀分布、截断 Pareto 和经验列表。列表有放回等概率抽样，重复值提高概率。Pareto 沿用 traffic.Length 的逆分布采样。模板按输入顺序循环使用，新增 ID 带序号。随机数量时使用共享接受模型。输入必须大于缓存前缀且总长度满足上下文，非法样本不静默裁剪。</p>
+<p>按种子、字段、序号隔离抽样，再按 arrivals 生成到达，提交整个事件循环。每轮在 runs.lengths 保存实际长度。总输出吞吐=1000Σ输出/Σ耗时毫秒，input_tps 和 qps 同理。TTFT 按请求汇总，TPOT 排除仅生成首 token 的请求。吞吐区间按整轮同时重采样输出和时间，其他区间对应各轮统计量的均值。未设置 workload 时保持原始请求。</p>
+<h2 id="v12034">v1.20.34 树宽与逐层接受率关联<a class="headerlink" href="#v12034" title="Permanent link">&para;</a></h2>
+<p>在动态 speculation 中启用 <code>width_model={"correlation":0.25}</code>，此时 acceptance 表示单个候选的成功概率。省略 width_model 时沿用原来的逐层概率。确定性 accepted 轨迹不经过概率变换。</p>
+<p>设上一层总节点数 m，当前层宽度 w。假定后继均匀分配且当前路径的父节点等概率，令 b=⌊w/m⌋，r=w mod m。对有 n 个候选的父节点，概率 ρ 时所有候选共享同一伯努利结果，否则独立。于是 F(0)=0，n&gt;0 时 F(n)=ρp+(1−ρ)[1−(1−p)ⁿ]。该层条件接受率 a=(1−r/m)F(b)+(r/m)F(b+1)。每轮期望提交量为 1+Σᵢ∏ⱼ₌₁ⁱaⱼ，上限按实际验证深度和剩余输出裁剪。见 paths 中 conditional 与 expected_commit。宽度 [2,4,4]、p=0.5、ρ=0 时为 [0.75,0.75,0.5]。这是覆盖概率假设，不能从模型参数推断真实命中率。</p>
+<h3 id="_3">六卡联合示例<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h3>
+<p>运行 <code>python examples/pooled_tree.py</code>。四卡目标池（DP2、PP2）搭配两卡独立 Draft，启用 sparse、joint、外部 KV、动态预留、突发到达和随机长度。五个种子分别产生 11、8、8、10、8 个请求，共 570 个输入和 310 个输出 token，验证轮数分别为 20、11、25、21、16。采用微型模型验证计费和依赖，不作为硬件性能基准。</p>
 
 
 
