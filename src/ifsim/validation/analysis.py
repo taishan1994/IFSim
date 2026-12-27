@@ -56,11 +56,22 @@ def _inventory(m, p, options):
     idle = experts = 0
     for i, (z, tag) in enumerate(compiled):
         count = 0
+        projections = []
         for op in layer(z, Plan(), tag or bool(z.experts), 1, False, 2, 2,
                         detailed=bool(m.layer_types or options.get("detailed"))):
             if op.weights:
                 groups[f"{i}.{op.name}"] += op.weights
                 count += op.weights
+        for op in layer(z, replace(p,batch=1),tag or bool(z.experts),1,False,2,2,
+                        detailed=bool(m.layer_types or options.get("detailed"))):
+            if op.shape:
+                _,k,n,*_ = op.shape
+                overrides=options.get('quant_overrides') or {}
+                dtype=options.get('dtype','bf16')
+                q=overrides.get(f'{i}.{op.name}',overrides.get(op.name,options.get('quant') or dtype))
+                spec=policy(q)
+                hw=options.get('device',DEVICES['h100']).hardware(spec.compute)
+                projections.append(dict(name=op.name,k=k,n=n,critical_rows=tensor_crossover(k,n,spec,hw)))
         if z.experts:
             one = 3*z.hidden*z.expert_dim
             idle += one*(z.experts-z.top)
@@ -68,7 +79,7 @@ def _inventory(m, p, options):
         width = kv_width(z, options.get("kv_dtype", "bf16"), options.get("kv_group_size"))
         n = z.latent+z.rope+z.index_dim if z.latent else 2*kv_heads(z, p)*z.dim
         kv = 0 if tag == "linear_attention" else width*n*p.batch/p.kv_ranks
-        rows.append(dict(layer=i, attention=specs[i]["attention"], logical=count,
+        rows.append(dict(layer=i, attention=specs[i]["attention"], logical=count,projections=projections,
                          kv_bytes_per_position=kv, experts=z.experts, window=z.window))
     total = sum(groups.values())
     active = total-idle-(0 if m.tied else (m.vocab-1)*m.hidden)
@@ -86,7 +97,7 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
     if options.get("traffic") is not None or options.get("requests") is not None or options.get("pd") is not None or options.get("prefix_cache") is not None:
         if overlap_fraction:
             raise ValueError("continuous replay uses serial kernel timing")
-        return dict(prediction=asdict(result), parameters=inventory)
+        return dict(prediction=asdict(result), parameters=inventory, **({'layers':layers} if layers else {}))
     device = options.get("device", DEVICES["h100"])
     dtype = options.get("dtype", "bf16")
     w = WIDTH[dtype]

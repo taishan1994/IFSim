@@ -22,6 +22,7 @@ def refine(
     from ifsim.planner import predict
 
     dimensions(cards=cards)
+    theory = options.pop("theory", None)
     cfg = dict(refinement)
     log = cfg.pop("log", [])
     limit = cfg.pop("top", None)
@@ -128,6 +129,10 @@ def refine(
             exact_tps=x.output_tps,
         )
         if not reason:
+            if theory is not None:
+                from .studies import attach
+
+                attach(x, model, dict(o, exact_decode=True), theory)
             winners.append((score(x, o), x, row))
     pending = sum(r["status"] == "pending" for r in log[start:])
     for _, x, row in winners:

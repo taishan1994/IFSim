@@ -73,3 +73,7 @@
 ## v2.7.1 状态能耗、成本与容量联合搜索
 
 `search(m,1,batches=[1,2],max_ttft_ms=2000,max_tpot_ms=30,capacity={'watts':{'idle':80,'loading':200,'busy':600},'hourly':3,'log':log})` 默认每档 10 倍并发请求，闭环按逐请求平均 TPOT 筛选。传 traffic 与 capacity.qps 列表改为开放到达，限制最大间隔，要求每种子满足稳定性与 risk 上限。holdout 可添加独立种子作可行性复核。能量按各状态卡毫秒乘功率除千，成本按卡小时；固定库存默认开启，含预热排空，未提供功率不报能耗。按最差种子每达标请求费用和能耗执行预算，objective 可选 capacity、goodput、energy、cost。仅对枚举布局和负载网格报告最优。
+
+## v2.8.0 跨模块守恒、版本差异和交互分析
+
+`theory={'interactions':{'axes':{'batch':[1,2],'output':[2,8]}},'verification':{'strict':True}}` 逐组合复算，返回全网格以及每对轴的首两级差分 f11 − f10 − f01 + f00，其余轴固定首级。verification 可传 baseline 指标字典计算新值减旧值。检查关键路径、依赖、瞬时容量、服务量积分、传输、权重、融合、回收、请求与吞吐分母。strict 遇到失败抛错；跳过项不代表通过。A 表示结构量，B 为硬件条件界，C 为给定策略仿真，D 为随机假设。完整运行见[示例](https://github.com/taishan1994/IFSim/blob/main/examples/theory_v2.py)。

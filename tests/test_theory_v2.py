@@ -415,3 +415,62 @@ class Theory(unittest.TestCase):
         )[0]
         self.assertEqual(y.metrics["capacity"]["qps"], 1500)
         self.assertTrue(y.metrics["capacity"]["runs"][-1]["holdout"])
+
+    def test_v2_8_0(self):
+        from ifsim.validation.verification import verify, verification
+        from dataclasses import replace
+
+        nodes = [dict(id="a", ms=2, load={"sm": 1}), dict(id="b", ms=1, deps=["a"])]
+        config = dict(
+            events=dict(nodes=nodes),
+            arena=dict(allocations=[dict(start="a", end="b", bytes=17)]),
+            collective=dict(size=1024, ranks=2),
+            mesh={},
+            interactions=dict(axes=dict(batch=[1, 2], output=[2, 3])),
+            verification=dict(strict=True, baseline={"output_tps": 1}),
+        )
+        x = s.predict(M, theory=config)
+        t = x.extensions["theory"]
+        self.assertFalse(t["verification"]["failed"])
+        self.assertAlmostEqual(
+            t["verification"]["delta"]["output_tps"], x.output_tps - 1
+        )
+        v = [
+            s.predict(M, s.Plan(batch=b), output=n).output_tps
+            for b in (1, 2)
+            for n in (2, 3)
+        ]
+        self.assertAlmostEqual(
+            t["interactions"]["pairs"][0]["interaction"], v[3] - v[1] - v[2] + v[0]
+        )
+        t["mesh"]["transfers"].append(t["mesh"]["transfers"][0])
+        t["events"]["events"]["b"]["start_ms"] = 0
+        t["events"]["segments"][0]["load"]["sm"] = 1.5
+        t["arena"]["gpus"][0]["trace"][-1]["used"] += 17
+        checks = verify(t)
+        for k in [
+            "events.dependencies",
+            "events.capacity",
+            "unique_transfers",
+            "link_bytes",
+            "release/0",
+        ]:
+            self.assertEqual(checks[k], "failed")
+        self.assertIn(
+            "denominator", verification(replace(x, output_tps=42), M, {}, {})["failed"]
+        )
+        for attr in ("capacity", "refinement"):
+            y = s.search(
+                M,
+                1,
+                batches=[1],
+                prompt=8,
+                output=3,
+                theory=dict(verification={"strict": True}),
+                **{attr: {}},
+            )[0]
+            self.assertFalse(
+                (y.extensions if hasattr(y, "extensions") else y.metrics)["theory"][
+                    "verification"
+                ]["failed"]
+            )

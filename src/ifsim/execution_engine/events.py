@@ -1,6 +1,6 @@
 """One replay graph with dependency, release and fair-resource constraints."""
 
-from .graph import schedule
+from .graph import replay_schedule
 from collections import Counter
 from math import isclose
 
@@ -9,6 +9,12 @@ def replay(nodes):
     expanded = []
     work = Counter()
     ids = set()
+    clocks = {}
+    previous = 0
+    for t in sorted(set(n.get("release", 0) for n in nodes if n.get("release", 0) > 0)):
+        clocks[t] = f"@release/{len(clocks)}"
+        expanded.append(dict(id=clocks[t], ms=t - previous, stream="@clock"))
+        previous = t
     for n in nodes:
         key = n["id"]
         if key in ids:
@@ -19,13 +25,13 @@ def replay(nodes):
             raise ValueError("negative release")
         deps = list(n.get("deps", ()))
         if release:
-            clock = f"@release/{key}"
-            expanded.append(dict(id=clock, ms=release))
-            deps.append(clock)
+            deps.append(clocks[release])
         expanded.append(dict(n, deps=deps))
         for k, v in n.get("load", {}).items():
             work[k] += v * n["ms"]
-    r = schedule(expanded)
+    segments = []
+    r = replay_schedule(expanded, segments)
+    r["segments"] = segments
     ledger = {n["id"]: n for n in nodes}
     for key, e in r["events"].items():
         if key in ledger:

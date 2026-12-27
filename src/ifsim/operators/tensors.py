@@ -89,7 +89,12 @@ def tensors(
     dimensions(seq=seq)
     p = result.plan
     ls = ((options.get("experiment") or {}).get("architecture") or {}).get("layers")
-    graph = compile_model(model, p, depths=options.get('pp_depths'), custom=compile_layers(model, p, ls) if ls else None)
+    graph = compile_model(
+        model,
+        p,
+        depths=options.get("pp_depths"),
+        custom=compile_layers(model, p, ls) if ls else None,
+    )
     dtype = options.get("dtype", "bf16")
     override = options.get("quant_overrides") or {}
     rows = []
@@ -106,7 +111,8 @@ def tensors(
             kv,
             options.get("routing", "maximum"),
             history=history,
-            detailed=True,
+            detailed=bool(options.get("detailed") or model.layer_types),
+            fused=options.get("fused_swiglu", True),
         )
         for i, op in enumerate(ops):
             name = f"{node.index}.{op.name}"

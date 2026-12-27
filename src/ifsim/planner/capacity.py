@@ -36,6 +36,7 @@ def capacity(
 ):
     from ifsim.planner import predict
 
+    theory = options.pop("theory", None)
     cfg = dict(capacity)
     watts = cfg.pop("watts", None)
     hourly = cfg.pop("hourly", None)
@@ -172,6 +173,15 @@ def capacity(
             continue
         info.update(reason="accepted")
         x.metrics["capacity"] = info
+        if theory is not None:
+            from .studies import attach
+
+            actual = (
+                dict(opts, traffic=x.traffic)
+                if traffic
+                else dict(opts, requests=trace, closed_loop=True)
+            )
+            attach(x, model, actual, theory)
         score = dict(
             cost=cost,
             energy=energy,

@@ -22,7 +22,7 @@ def audit(result):
         checked += 1
         times = request["token_ms"]
         if (
-            len(times) != request["output"]
+            not times or len(times) != request["output"]
             or not all(map(isfinite,times))
             or times != sorted(times)
             or times[0] < request["arrival_ms"]

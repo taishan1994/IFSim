@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-27 · v2.8.0（开发中）
+
+- **跨模块守恒、版本差异和交互分析**。`theory={'interactions':{'axes':{'batch':[1,2],'output':[2,8]}},'verification':{'strict':True}}` 逐组合复算，返回全网格以及每对轴的首两级差分 f11 − f10 − f01 + f00，其余轴固定首级。
+- 更新 docs/theory-v2.md 和专项用例，专项与全量 unittest 回归通过。
+
 ## 2026-12-27 · v2.7.1（开发中）
 
 - **状态能耗、成本与容量联合搜索**。`search(m,1,batches=[1,2],max_ttft_ms=2000,max_tpot_ms=30,capacity={'watts':{'idle':80,'loading':200,'busy':600},'hourly':3,'log':log})` 默认每档 10 倍并发请求，闭环按逐请求平均 TPOT 筛选。

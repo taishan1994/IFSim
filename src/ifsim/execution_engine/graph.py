@@ -15,6 +15,10 @@ def serial_graph(program):
 
 
 def schedule(nodes):
+    return replay_schedule(nodes)
+
+
+def replay_schedule(nodes, segments=None):
     pending = {}
     edges = defaultdict(list)
     tails = {}
@@ -47,6 +51,11 @@ def schedule(nodes):
         keys = list(ready)
         speeds = rates([loads[k] for k in keys])
         dt = min(left[k] / v for k, v in zip(keys, speeds))
+        if segments is not None:
+            load=Counter()
+            for k,v in zip(keys,speeds):
+                for res,x in loads[k].items():load[res]+=x*v
+            segments.append(dict(start=now,end=now+dt,load=dict(load)))
         now += dt
         finished = []
         for k, v in zip(keys, speeds):
