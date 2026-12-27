@@ -330,6 +330,7 @@ class Replay:
         self.ttft = options["target_ttft_ms"] or inf
         self.gap = options["target_tpot_ms"] or inf
         self.window = unit.cache_window
+        self.busy_card_ms=self.loading_card_ms=0.
         self.rounds = self.loaded = self.card_ms = self.busy = self.peak_queue = self.peak_workers = 0
         self.queue_area = [0.0, 0.0]
         self.backlog = [0, 0]
@@ -543,6 +544,8 @@ class Replay:
             if dt < 0 or not isfinite(dt):
                 raise RuntimeError("invalid traffic event time")
             self.card_ms += dt * len(self.workers) * self.plan.cards
+            self.busy_card_ms+=dt*sum(w.finish<inf for w in self.workers)*self.plan.cards
+            self.loading_card_ms+=dt*sum(w.finish==inf and w.ready_at>self.now or w.remaining>0 for w in self.workers)*self.plan.cards
             if c.warmup_ms <= self.now < c.horizon:
                 self.queue_area[int(self.now >= mid)] += waiting * dt
                 self.qmax = max(self.qmax, waiting)
@@ -623,6 +626,7 @@ class Replay:
             "max_queue_before_dispatch": self.peak_queue,
             "busy_instances": self.busy / c.duration_ms,
             "card_ms": self.card_ms,
+            **(dict(busy_card_ms=self.busy_card_ms, loading_card_ms=self.loading_card_ms) if hasattr(self,"busy_card_ms") else {}),
             "cost": self.card_ms * c.gpu_hourly / 3600000,
             "rounds": self.rounds,
             "end_ms": self.now,

@@ -1,0 +1,182 @@
+"""Finite-grid sustainable arrival rates or fixed-concurrency admission."""
+
+from dataclasses import replace
+from math import isfinite
+from itertools import product
+from ifsim.hardware.core import dimensions
+from ifsim.distributed.plan import Plan
+from ifsim.serving.continuous import Request, distribution
+from ifsim.serving.traffic import TrafficConfig
+from ifsim.serving.schedule import Incompatible
+
+
+def integrate(states, watts, hourly):
+    if any(
+        not isfinite(v) or v < 0 for v in (*states.values(), *watts.values(), hourly)
+    ):
+        raise ValueError("invalid power, time or hourly price")
+    return dict(
+        card_ms=states,
+        joules=sum(watts[k] * v for k, v in states.items()) / 1000,
+        cost=sum(states.values()) * hourly / 3600000,
+    )
+
+
+def capacity(
+    model,
+    cards,
+    *,
+    capacity,
+    batches=(1, 2, 4, 8, 16, 32, 64),
+    traffic=None,
+    max_ttft_ms=None,
+    max_tpot_ms=None,
+    objective="capacity",
+    **options,
+):
+    from ifsim.planner import predict
+
+    cfg = dict(capacity)
+    watts = cfg.pop("watts", None)
+    hourly = cfg.pop("hourly", None)
+    risk = cfg.pop("risk", 0)
+    log = cfg.pop("log", [])
+    plans = cfg.pop("plans", [Plan(tp=cards)])
+    hold = tuple(cfg.pop("holdout", ()))
+    inventory = cfg.pop("inventory", True)
+    multiple = cfg.pop("multiple", 10)
+    variants = cfg.pop("variants", [{}])
+    energy_budget = cfg.pop("joules_per_good", None)
+    cost_budget = cfg.pop("cost_per_good", None)
+    dimensions(cards=cards, multiple=multiple)
+    if isinstance(traffic, dict):
+        traffic = TrafficConfig(**traffic)
+    rates = cfg.pop("qps", [traffic.qps]) if traffic else [None]
+    if (
+        cfg
+        or not 0 <= risk <= 1
+        or objective not in ("capacity", "cost", "energy", "goodput")
+        or hold
+        and (not traffic or set(hold) & set(traffic.seeds))
+        or not watts
+        and (energy_budget is not None or objective == "energy")
+    ):
+        raise ValueError("invalid capacity axes, energy assumption or holdout")
+    if any(
+        options.get(k) is not None for k in ("pd", "agent", "prefix_cache", "requests")
+    ):
+        raise ValueError("capacity requires fixed concurrency or standalone traffic")
+    rows = []
+    for plan, b, qps, v in product(plans, batches, rates, variants):
+        p = replace(Plan(**plan) if isinstance(plan, dict) else plan, batch=b)
+        opts = {**options, **v}
+        info = dict(batch=b, qps=qps, plan=vars(p).copy(), variant=repr(v))
+        log.append(info)
+        if p.cards * (traffic.max_replicas if traffic else 1) > cards:
+            info.update(reason="inventory")
+            continue
+        runs = []
+        try:
+            if traffic:
+                for seeds in (traffic.seeds, hold):
+                    if not seeds:
+                        continue
+                    t = replace(traffic, qps=qps, seeds=seeds)
+                    r = predict(
+                        model,
+                        p,
+                        traffic=t,
+                        target_ttft_ms=max_ttft_ms,
+                        target_tpot_ms=max_tpot_ms,
+                        **opts,
+                    )
+                    if seeds == traffic.seeds:
+                        x = r
+                    for a in r.metrics["runs"]:
+                        total = cards * a["end_ms"] if inventory else a["card_ms"]
+                        busy = a["busy_card_ms"]
+                        loading = a["loading_card_ms"]
+                        runs.append(
+                            dict(
+                                seed=a["seed"],
+                                holdout=seeds == hold,
+                                good=a["good"],
+                                rate=a["good_qps"],
+                                risk=1 - a["success_rate"],
+                                stable=a["sustainable"],
+                                states=dict(
+                                    busy=busy,
+                                    loading=loading,
+                                    idle=max(0, total - busy - loading),
+                                ),
+                            )
+                        )
+            else:
+                count = multiple * p.requests
+                prompt, out = opts.get("prompt", 512), opts.get("output", 128)
+                trace = [Request(str(i), prompt, out) for i in range(count)]
+                x = predict(model, p, requests=trace, closed_loop=True, **opts)
+                good = sum(
+                    (max_ttft_ms is None or a["ttft_ms"] <= max_ttft_ms)
+                    and (max_tpot_ms is None or (a["tpot_ms"] or 0) <= max_tpot_ms)
+                    for a in x.requests
+                )
+                total = (cards if inventory else p.cards) * x.elapsed_ms
+                busy = (
+                    sum(a["end_ms"] - a["start_ms"] for a in x.timeline)
+                    * p.cards
+                    / p.dp
+                )
+                runs.append(
+                    dict(
+                        good=good,
+                        rate=1000 * good / x.elapsed_ms,
+                        risk=1 - good / count,
+                        stable=x.fits,
+                        states=dict(busy=busy, idle=max(0, total - busy), loading=0),
+                    )
+                )
+                info.update(
+                    input_tps=1000 * prompt * count / x.elapsed_ms,
+                    output_tps=x.output_tps,
+                    max_itl_ms=(x.metrics.get("itl_ms") or {}).get("max"),
+                    ttft=distribution(a["ttft_ms"] for a in x.requests),
+                    tpot=distribution(a["tpot_ms"] for a in x.requests),
+                )
+        except Incompatible as e:
+            info.update(reason=str(e))
+            continue
+        price = hourly if hourly is not None else traffic.gpu_hourly if traffic else 0
+        for a in runs:
+            bill = integrate(
+                a.pop("states"), watts or dict(idle=0, busy=0, loading=0), price
+            )
+            if not watts:
+                bill["joules"] = None
+            a.update(bill)
+        info.update(
+            runs=runs, concurrency=p.requests, good_qps=min(a["rate"] for a in runs)
+        )
+        if any(
+            not a["stable"] or not a["good"] or a["risk"] > risk + 1e-12 for a in runs
+        ):
+            info.update(reason="slo_or_stability")
+            continue
+        cost = max(a["cost"] / a["good"] for a in runs)
+        energy = max(a["joules"] / a["good"] for a in runs) if watts else None
+        info.update(cost_per_good=cost, joules_per_good=energy)
+        if (energy_budget is not None and energy > energy_budget) or (
+            cost_budget is not None and cost > cost_budget
+        ):
+            info.update(reason="budget")
+            continue
+        info.update(reason="accepted")
+        x.metrics["capacity"] = info
+        score = dict(
+            cost=cost,
+            energy=energy,
+            capacity=-(qps or p.requests),
+            goodput=-info["good_qps"],
+        )[objective]
+        rows.append(((score, cost, -info["good_qps"]), x))
+    return [x for _, x in sorted(rows, key=lambda a: a[0])]

@@ -69,3 +69,7 @@
 ## v2.7.0 解析剪枝与逐步复核
 
 `search(m, 4, batches=[1,2], refinement={'variants':[{'dtype':'bf16'},{'dtype':'fp8'}],'top':4,'log':log})` 用卡数、分片约束、Embedding 加预留显存下界剪枝，静态中点计价排序，入围方案逐位置回放再做 SLO 筛选。可指定 plans 或并行轴。top 截断的候选标 pending，未截断时 exhaustive 仅针对指定静态离散集合。无可行解仍可从 log 查原因。支持 throughput、latency 和 concurrency 目标。
+
+## v2.7.1 状态能耗、成本与容量联合搜索
+
+`search(m,1,batches=[1,2],max_ttft_ms=2000,max_tpot_ms=30,capacity={'watts':{'idle':80,'loading':200,'busy':600},'hourly':3,'log':log})` 默认每档 10 倍并发请求，闭环按逐请求平均 TPOT 筛选。传 traffic 与 capacity.qps 列表改为开放到达，限制最大间隔，要求每种子满足稳定性与 risk 上限。holdout 可添加独立种子作可行性复核。能量按各状态卡毫秒乘功率除千，成本按卡小时；固定库存默认开启，含预热排空，未提供功率不报能耗。按最差种子每达标请求费用和能耗执行预算，objective 可选 capacity、goodput、energy、cost。仅对枚举布局和负载网格报告最优。

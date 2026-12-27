@@ -395,3 +395,23 @@ class Theory(unittest.TestCase):
         z = s.search(M, 2, refinement={"top": 1}, **opts)
         self.assertGreater(z[0].extensions["refinement"]["pending"], 0)
         self.assertFalse(s.search(M, 2, max_ttft_ms=1e-12, refinement={}, **opts))
+
+    def test_v2_7_1(self):
+        from ifsim.planner.capacity import integrate
+
+        w = dict(idle=10, busy=100, loading=50)
+        self.assertEqual(
+            integrate(dict(idle=100, busy=20, loading=10), w, 1)["joules"], 3.5
+        )
+        kw = dict(batches=[1, 2], prompt=8, output=3, max_ttft_ms=1, max_tpot_ms=1)
+        x = s.search(M, 1, capacity=dict(watts=w, hourly=2), **kw)[0]
+        self.assertEqual(len(x.requests), 20)
+        self.assertGreater(x.metrics["capacity"]["cost_per_good"], 0)
+        t = s.TrafficConfig(
+            qps=1000, arrivals="regular", duration_ms=20, warmup_ms=0, seeds=(1,)
+        )
+        y = s.search(
+            M, 1, traffic=t, capacity=dict(watts=w, qps=[1000, 1500], holdout=[2]), **kw
+        )[0]
+        self.assertEqual(y.metrics["capacity"]["qps"], 1500)
+        self.assertTrue(y.metrics["capacity"]["runs"][-1]["holdout"])
