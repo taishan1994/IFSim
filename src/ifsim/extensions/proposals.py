@@ -15,6 +15,7 @@ class Proposals:
         k,
         heads=1,
         draft=None,
+        tree=None,
         seed=0,
         acceptance=None,
         accepted=None,
@@ -26,6 +27,16 @@ class Proposals:
         if sum(x is not None for x in (acceptance, accepted, request_paths)) != 1:
             raise ValueError("provide exactly one acceptance model")
         self.heads, self.k, self.plan, self.model = heads, k, plan, model
+        from itertools import accumulate
+
+        self.tree = [1] * k if tree is None else tree
+        if (
+            not isinstance(self.tree, (list, tuple))
+            or len(self.tree) != k
+            or any(type(x) is not int or x < 1 for x in self.tree)
+        ):
+            raise ValueError("tree requires k positive level widths")
+        self.nodes = list(accumulate(self.tree, initial=1))
         self.independent = draft
         self.oracle = serving.estimator == "oracle"
         self.rollback = rollback_us / 1000
@@ -76,6 +87,11 @@ class Proposals:
                 n = min(n, self.independent.limit - j.context - 1)
             if self.oracle:
                 n = min(n, j.request.output - len(j.times) - 1)
+            limit = min(budget, self.model.context - j.context)
+            if self.independent:
+                limit = min(limit, self.independent.limit - j.context)
+            while n > 0 and self.nodes[n] > limit:
+                n -= 1
             if n > 0:
                 self.depth[lane.id] = n
                 ranks[j.source].append(lane.id)
@@ -88,7 +104,14 @@ class Proposals:
         depths = {key: self.depth[key] for g in ranks for key in g}
         if self.independent:
             t, passes = self.independent.run(
-                ranks, {l.id: j for j, l in chosen}, depths, d, p.pp - 1, dma, start
+                ranks,
+                {l.id: j for j, l in chosen},
+                depths,
+                d,
+                p.pp - 1,
+                dma,
+                start,
+                self.tree,
             )
         else:
             t, passes = self.linear(p, ranks, h, v, hw, dma, d, start)
@@ -113,7 +136,7 @@ class Proposals:
                 widths = [
                     max(0, min(self.heads, self.depth[key] - offset)) for key in group
                 ]
-                rows = sum(widths)
+                rows = sum(sum(self.tree[offset : offset + width]) for width in widths)
                 size = 2 * (max(widths, default=0) * h * v + rows * (h + v))
                 traffic.append([(0, 0, 0)] * (p.pp - 1) + [(size, 0, 0)])
                 service = max(
@@ -129,8 +152,12 @@ class Proposals:
 
     def expand(self, lane, width):
         depth = min(self.depth.get(lane.id, 0), width - 1)
+        while depth > 0 and self.nodes[depth] > width:
+            depth -= 1
         if lane.decode and depth > 0:
-            return replace(lane, query=1 + depth, decode=False, emit=1 + depth)
+            return replace(
+                lane, query=self.nodes[depth], decode=False, emit=self.nodes[depth]
+            )
         return lane
 
     def verify(self, chosen, cost):
@@ -139,7 +166,7 @@ class Proposals:
             if lane.emit <= 1:
                 continue
             key = lane.id
-            n = lane.query - 1
+            n = self.nodes.index(lane.query)
             counts, prob = self.dist[key]
             if counts is not None:
                 index = len(self.paths[key])
@@ -153,10 +180,14 @@ class Proposals:
             commit = min(1 + a, job.request.output - len(job.times))
             x = {
                 "history": lane.history,
-                "rows": n + 1,
+                "rows": lane.query,
+                "widths": self.tree[:n],
+                "visible_pairs": lane.query * lane.history
+                + 1
+                + sum((i + 2) * w for i, w in enumerate(self.tree[:n])),
                 "accepted": a,
                 "committed": commit,
-                "discarded": n + 1 - commit,
+                "discarded": lane.query - commit,
             }
             outcomes[key] = x
             self.paths[key].append(x)

@@ -1539,3 +1539,26 @@ class ExtensionTests(unittest.TestCase):
         spec["draft"] = dict(vars(draft), vocab=128)
         with self.assertRaisesRegex(ValueError, "vocabulary"):
             predict(M, Plan(), **opts)
+
+    def test_dynamic_tree(self):
+        spec = {
+            "draft": Model(64, 1, 4, 2, 16, 128, 512, 4096),
+            "k": 3,
+            "tree": [2, 4, 4],
+            "acceptance": 1,
+        }
+        opts = {"requests": [Request("a", 8, 9)], "experiment": {"speculation": spec}}
+        x = predict(M, Plan(pp=2), **opts)
+        self.assertEqual(
+            [v["rows"]["a"] for v in x.timeline[0]["draft"]["passes"]], [9, 2, 4]
+        )
+        path = x.metrics["speculation"]["paths"]["a"]
+        self.assertEqual([v["history"] for v in path], [8, 12])
+        self.assertEqual(path[0]["visible_pairs"], 121)
+        self.assertEqual(path[0]["discarded"], 7)
+        self.assertEqual(x.timeline[1]["logits_rows"], 11)
+        y = predict(M, Plan(pp=2), max_num_batched_tokens=6, **opts)
+        self.assertEqual(y.metrics["speculation"]["paths"]["a"][0]["widths"], [2])
+        spec["tree"] = [1, 0, 2]
+        with self.assertRaisesRegex(ValueError, "tree"):
+            predict(M, Plan(), **opts)

@@ -44,7 +44,7 @@ class Draft:
             raise Incompatible("independent draft exceeds reserved memory")
         return cost
 
-    def run(self, ranks, jobs, depths, d, stage, dma, start):
+    def run(self, ranks, jobs, depths, d, stage, dma, start, tree):
         t = start
         passes = []
         for level in range(max(depths.values())):
@@ -60,11 +60,12 @@ class Draft:
                     owner = (d, rank, j.preemptions, j.migrations)
                     old, valid = self.prefix.get(key, (None, 0))
                     h = min(valid, j.context) if old == owner else 0
+                    q = j.context + 1 - h
                     if level:
-                        h = j.context + level
-                    q = j.context + level + 1 - h
+                        h = j.context + 1 + sum(tree[: level - 1])
+                        q = tree[level - 1]
                     rows[key] = q
-                    lanes.append(Lane(key, h, q, q == 1, 1, 0))
+                    lanes.append(Lane(key, h, q, q == 1, q if level else 1, 0))
                     self.prefix[key] = (owner, j.context + level + 1)
                 size = link = 0
                 if lanes:

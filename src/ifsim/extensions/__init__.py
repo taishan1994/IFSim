@@ -102,6 +102,7 @@ def extended_predict(fn):
                     "k",
                     "heads",
                     "draft",
+                    "tree",
                     "seed",
                     "accepted",
                     "request_paths",
@@ -110,7 +111,7 @@ def extended_predict(fn):
                 }
             ):
                 raise ValueError(
-                    "dynamic speculation requires k and linear proposal heads"
+                    "dynamic speculation requires k and a supported proposal configuration"
                 )
             from ..core import dimensions as check
 
