@@ -155,3 +155,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.9 逐层架构与 CP、PCP、DCP
 
 `predict(m, Plan(cp=2,pp=2), experiment={"architecture":{"layers":layers}}, attention_backend="split_kv",kv_splits=2)`。按各层几何校验 KV 复制和 DCP 整除。GQA 用 Ring 或指定布局，MLA、DSA 和窗口层按位置分片，GDN 可用 handoff 逐段传状态。若有专家、潜变量、窗口或常规递归层，整段沿用原生保守策略复制稠密投影，否则按 CP×PCP 划分。KV 每卡块数为 ceil(有效上下文/(block×CP×DCP))，逐层累加，页表每阶段只计最大一份。layers 中 dense_ranks 和 kv_ranks 区分两种并行度。
+
+## v1.20.10 逐层 Grouped MoE 与 CP 联合计费
+
+对上文 layers 中的 moe 层设置 `experts={"experts":8,"top":2,"expert_dim":128}`，在 predict 或 search 同时指定 `moe={}`、`Plan(pp=2,ep=2,cp=2)` 或对应搜索轴。每层独立生成分组 GEMM、Dispatch 与 Combine 账本，定价缓存键包含该层几何、量化、路由与形状。常规 CP 的专家层按复制的稠密输入计价，单个 EP 组每个 Prefill chunk 的总分派数为本地 token × EP × 该层 top。分片 handoff 使用本地分片行数。各 rank 接收行数与分派数求和一致。每层 expert_chunks 记录分派、各卡接收量、工作区和不可隐藏的通信，expert_workspace_bytes 取该层最大临时需求。

@@ -795,3 +795,46 @@ class ExtensionTests(unittest.TestCase):
         b = predict(m, p, experiment={"architecture": {"layers": layers}}, **opts)
         self.assertEqual(a.stages, b.stages)
         self.assertAlmostEqual(a.tpot_ms, b.tpot_ms)
+
+    def test_layer_grouped(self):
+        p = Plan(pp=2, ep=2, cp=2)
+        opts = {
+            "prompt": 32,
+            "output": 4,
+            "prefill_chunk_size": 16,
+            "moe": {},
+            "device": DEVICES["b200"],
+            "quant": "nvfp4",
+        }
+        m = replace(M, experts=4, top=1, expert_dim=64)
+        a = predict(m, p, experiment={"architecture": {}}, **opts)
+        layers = a.extensions["architecture"]["layers"]
+        exp = {"architecture": {"layers": layers}}
+        b = predict(m, p, experiment=exp, **opts)
+        self.assertEqual(a.stages, b.stages)
+        self.assertAlmostEqual(a.ttft_ms, b.ttft_ms)
+        self.assertAlmostEqual(a.tpot_ms, b.tpot_ms)
+        layers[0]["experts"] = {"experts": 4, "top": 1, "expert_dim": 64}
+        layers[1]["experts"] = {"experts": 8, "top": 2, "expert_dim": 128}
+        c = predict(M, p, experiment=exp, **opts)
+        info = c.extensions["architecture"]["layers"]
+        self.assertGreater(
+            info[1]["expert_workspace_bytes"], info[0]["expert_workspace_bytes"]
+        )
+        self.assertEqual(c.prefill_work["moe_assignments"], 192)
+        for i, layer in enumerate(info, 1):
+            self.assertEqual(len(layer["expert_chunks"]), 2)
+            for chunk in layer["expert_chunks"]:
+                self.assertEqual(sum(chunk["rank_rows"]), 32 * i)
+        self.assertTrue(
+            search(
+                M,
+                8,
+                pp_sizes=[2],
+                ep_sizes=[2],
+                cp_sizes=[2],
+                batches=[1],
+                experiment=exp,
+                **opts,
+            )
+        )

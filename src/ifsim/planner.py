@@ -339,7 +339,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         moe = MoEConfig()
     if isinstance(moe, dict):
         moe = MoEConfig(**moe)
-    if moe is not None and (not isinstance(moe, MoEConfig) or not model.experts or routing != "maximum"):
+    if moe is not None and (not isinstance(moe, MoEConfig) or not any(z.experts for z in shapes) or routing != "maximum"):
         raise ValueError("grouped MoE requires a routed model, MoEConfig and no legacy routing override")
     if requests is None and (ep_policy != "least_loaded" or moe and (moe.hot_schedule or moe.hot_stride)):
         raise ValueError("EP request scheduling and dynamic hotspots require requests")
@@ -470,8 +470,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     cost_for = lru_cache(maxsize=None)(quantized_linear)
     compute_hw = lru_cache(maxsize=None)(device.hardware)
     if custom:
-        if requests is not None or moe or decode_batch or pooled or kv_source:
-            raise Incompatible("explicit layers need static execution without grouped experts or private pools")
+        if requests is not None or decode_batch or pooled or kv_source:
+            raise Incompatible("explicit layers need static execution without private pools")
         if prefix and any(z.window for z in shapes):
             raise Incompatible("shared prefix with windowed layers")
         for z, tag in custom:
@@ -518,7 +518,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     head_key = ("head", "")
 
     @lru_cache(maxsize=128)
-    def price_experts(tokens, gate, down, step, policy_sm):
+    def price_experts(m, tokens, gate, down, step, policy_sm):
         return grouped_cost(m, p, tokens, moe, device, dtype, dict(gate_up=gate, down=down),
                             profile, factors, topology, detailed, fused_swiglu, step, policy_sm)
 
@@ -749,13 +749,23 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                             q = overrides[candidate]
                 policies[name] = q
             stages, weights, scratch, workspace = price_experts(
-                sources or t, policies["gate_up"], policies["down"],
+                m, sources or t, policies["gate_up"], policies["down"],
                 step if moe.hot_schedule or moe.hot_stride else 0, policy_sm)
             if sources is not None:
                 workspace = stages[0][0]["rank_workspace"][source]
                 scratch = max(stage["rank_scratch"][source] for stage, _ in stages)
             if ep_stages is not None:
                 ep_stages.extend(dict(stage, layers=count) for stage, _ in stages)
+            if custom:
+                entry = audit[int(index)]
+                entry["expert_workspace_bytes"] = max(entry.get("expert_workspace_bytes", 0), workspace)
+                if not decode:
+                    entry.setdefault("expert_chunks", []).append({
+                        "assignments": t*p.ep*m.top,
+                        "rank_rows": [sum(stage["rank_rows"][i] for stage, _ in stages) for i in range(p.ep)],
+                        "workspace_bytes": workspace,
+                        "exposed_ms": sum(stage["exposed_dispatch_us"]+stage["exposed_combine_us"]
+                                          for stage, _ in stages)/1000})
             local = m.experts//p.ep
             resident["parameters"] += local*3*m.hidden*(m.expert_dim//p.tp)
             fields = ("payload", "scales", "zeros")
@@ -1106,6 +1116,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                              rounds, int(tag == "linear_attention"), audit[j]["state_bytes"],
                              logits, gather_logits, last, chunk, attention_config=attn, custom_tag=tag,
                              handoff=handoff, dense_split=shard_dense,
+                             moe_workspace=audit[j].get("expert_workspace_bytes", 0),
                              attention_workspace=pre_work["attention_workspace_bytes"])
                 if attn.paged and tag != "linear_attention":
                     entries = p.batch*ceil(min(prompt+output-1, z.window or z.context)/(block*p.kv_ranks))
