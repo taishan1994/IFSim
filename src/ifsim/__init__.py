@@ -18,6 +18,7 @@ from .prefix_cache import PrefixCacheConfig, RadixTree
 from .pd import PDConfig, PDResult
 from .elastic import OpenPDResult
 from .planner import Memory, Prediction, predict, search
+from .extensions.validation import crosscheck
 from .analysis import analyze, parameters, max_batch, scaling, sensitivity
 from .theory import (Topology, roofline, overlap, tiling, critical_rows, expert_coverage,
                      pages, pipeline, disaggregated, speculative)
@@ -41,7 +42,7 @@ from .kernels import (
     embedding, quantization, attention, topk, collective, p2p,
 )
 
-__all__ = [
+__all__ = ["crosscheck",
     "MPCConfig", "RolePool", "PDScaling", "OpenPDResult", "TrafficConfig", "Tenant", "Length", "TrafficResult",
     "AgentConfig", "Step", "Tool", "CacheTopology", "PrefixCacheConfig", "RadixTree",
     "PDConfig", "PDResult",

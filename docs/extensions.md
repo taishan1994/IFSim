@@ -25,3 +25,7 @@ print(r.extensions["tokens"])
 ## v1.15.11 逐步复核与搜索诊断
 
 静态 predict 指定 `review_decode=True`，或 search 传入 `candidate_log=[]` 并保留该列表。每个实际求值的候选在过滤前逐步计算，按滑窗和分页边界归集，另算中点相对误差。`decode_review` 记录各段及均值，日志标记基础时延、显存与配置错误。采用全量复算作为保守策略，复杂度随输出长度线性增加。
+
+## v1.15.12 跨入口对照
+
+`ifsim.crosscheck(m, prompt=32, output=4)` 以相同硬件、单请求、无前缀共享条件运行静态逐步、连续批处理和单 H。`snapshot` 记录配置与种子，`deltas_ms` 比较首 token 和步均值，`aligned` 同时检查输出间隔数与绝对误差。该基准用于同条件回归，真实异构部署无需强制对齐。

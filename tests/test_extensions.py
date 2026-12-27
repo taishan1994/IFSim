@@ -40,3 +40,11 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(len(log[0]["segments"]), 2)
         self.assertEqual(search(M, 1, batches=[1, 2], candidate_log=log, max_ttft_ms=1e-8, output=2), [])
         self.assertEqual(log[-1]["reason"], "max_ttft_ms")
+
+    def test_crosscheck(self):
+        from ifsim import crosscheck
+
+        for n in [1, 4]:
+            x = crosscheck(M, prompt=32, output=n)
+            self.assertTrue(x["aligned"], x["deltas_ms"])
+            self.assertEqual(x["rows"]["hybrid"]["intervals"], n - 1)
