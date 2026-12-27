@@ -72,6 +72,7 @@ nav:
       - TP / PP / DP / EP / CP: parallel.md
       - TTFT、TPOT 与吞吐: performance.md
       - 方案搜索与实战: search.md
+      - B200 并发搜索与 SLO 交互图: b200-slo.md
   - 请求调度:
       - 分块 Prefill 与混合批次: chunked.md
       - Continuous Batching 与抢占: continuous.md

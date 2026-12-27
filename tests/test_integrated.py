@@ -1556,3 +1556,62 @@ class CardTimes(unittest.TestCase):
             "checked",
         )
         self.assertGreater(x.metrics["runs"][0]["busy_by_role"]["draft_pool"], 0)
+
+
+class PublishedGrid(unittest.TestCase):
+    def test_grid_vs_model(self):
+        import csv
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        with (root / "docs/data/b200-slo.csv").open(encoding="utf8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 64)
+        model = s.Model.from_hf(root / "examples/qwen3.8-27b")
+        for q, c in (("bf16", 9), ("nvfp4", 28)):
+            points = [r for r in rows if r["quant"] == q]
+            self.assertEqual(
+                [int(r["concurrency"]) for r in points], list(range(1, 33))
+            )
+            for n, r in enumerate(points, 1):
+                self.assertEqual(int(r["requests"]), 10 * n)
+                self.assertEqual(
+                    r["status"] == "accepted",
+                    float(r["ttft_ms"]) <= 2000 and float(r["tpot_ms"]) <= 30,
+                )
+                self.assertAlmostEqual(
+                    float(r["input_tps"]), 8 * float(r["output_tps"]), delta=1e-6
+                )
+            valid = [r for r in points if r["status"] == "accepted"]
+            self.assertEqual(max(int(r["concurrency"]) for r in valid), c)
+            self.assertEqual(points[c]["reasons"], "base/max_ttft_ms")
+            self.assertEqual(
+                int(max(valid, key=lambda r: float(r["output_tps"]))["concurrency"]), c
+            )
+            x = s.predict(
+                model,
+                device=s.DEVICES["b200"],
+                prompt=8192,
+                output=1024,
+                prefill_chunk_size=8192,
+                max_num_batched_tokens=16384,
+                quant=q,
+                integrated=True,
+            )
+            self.assertAlmostEqual(float(points[0]["ttft_ms"]), x.ttft_ms, places=6)
+
+    def test_csv_export(self):
+        import csv, runpy, tempfile
+        from pathlib import Path
+
+        module = runpy.run_path(
+            str(Path(__file__).resolve().parents[1] / "examples/integrated.py")
+        )
+        data = module["demo"]()
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "candidates.csv"
+            module["export_csv"](dict(log=data["log"], multiple=2), dest)
+            with dest.open(encoding="utf8", newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([int(r["requests"]) for r in rows], [2, 4, 2, 4])
+            self.assertIn("max_ttft_ms", rows[-1]["reasons"])

@@ -1,6 +1,7 @@
 """Pure analytical examples. Install IFSim and run this file from the repository."""
 
 import argparse
+import csv
 import json
 from pathlib import Path
 
@@ -114,6 +115,44 @@ def sweep(quant, batches, legacy=False):
     )
 
 
+def export_csv(data, destination):
+    """A compact, ordered table for the SLO explorer. Keep rejected points."""
+    fields = (
+        "quant",
+        "concurrency",
+        "requests",
+        "ttft_ms",
+        "tpot_ms",
+        "input_tps",
+        "output_tps",
+        "peak_gib",
+        "status",
+        "reasons",
+    )
+    with destination.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
+        w.writeheader()
+        for row in sorted(
+            data["log"], key=lambda r: (r["variant"], r["plan"]["batch"])
+        ):
+            score = row["cases"]["base"][0]
+            c = row["plan"]["batch"]
+            detail = {k: round(score[k], 8) if k in score else "" for k in fields[3:7]}
+            w.writerow(
+                dict(
+                    quant=row["variant"],
+                    concurrency=c,
+                    requests=c * data["multiple"],
+                    **detail,
+                    peak_gib=round(score["peak_bytes"] / 2**30, 8)
+                    if "peak_bytes" in score
+                    else "",
+                    status=row["status"],
+                    reasons="|".join(row["reasons"]),
+                )
+            )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -133,7 +172,14 @@ def main():
         "--legacy", action="store_true", help="Include the original policy in the sweep"
     )
     parser.add_argument("--save", type=Path, help="File for the complete JSON results")
+    parser.add_argument(
+        "--csv", type=Path, help="Compact sweep results with rejection reasons"
+    )
     args = parser.parse_args()
+    if args.csv and (
+        not args.sweep or args.save and args.csv.resolve() == args.save.resolve()
+    ):
+        parser.error("--csv requires --sweep and a destination distinct from --save")
     if args.sweep:
         if args.through is not None and args.through < 1:
             parser.error("--through must be positive")
@@ -141,6 +187,8 @@ def main():
             list(range(1, args.through + 1)) if args.through else args.batches or [1, 2]
         )
         data = sweep(args.quant, batches, args.legacy)
+        if args.csv:
+            export_csv(data, args.csv)
     elif args.legacy or args.through is not None or args.batches:
         parser.error("batch and legacy options require --sweep")
     elif args.b200:

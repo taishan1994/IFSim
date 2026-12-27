@@ -27,7 +27,54 @@ def ranking(example, cards, **options):
     return "\n".join(lines)
 
 
+def slo_data(markdown):
+    """Embed numeric snapshots only. Never run a full capacity sweep at site build."""
+    from math import isclose, isfinite
+
+    root = Path(__file__).parent / "docs/data/b200-slo.csv"
+    data = {"bf16": [], "nvfp4": []}
+    with root.open(encoding="utf8", newline="") as f:
+        for row in csv.DictReader(f):
+            q = row["quant"]
+            n = int(row["concurrency"])
+            ttft, tpot, inputs, outputs, peak = (
+                float(row[key])
+                for key in ("ttft_ms", "tpot_ms", "input_tps", "output_tps", "peak_gib")
+            )
+            valid = (
+                n == len(data[q]) + 1
+                and int(row["requests"]) == 10 * n
+                and all(
+                    isfinite(x) and x > 0 for x in (ttft, tpot, inputs, outputs, peak)
+                )
+                and row["status"] in ("accepted", "rejected")
+                and (ttft <= 2000 and tpot <= 30) == (row["status"] == "accepted")
+                and isclose(inputs, 8 * outputs, abs_tol=1e-6)
+            )
+            if not valid:
+                raise ValueError("invalid theoretical grid row " + str(row))
+            data[q].append(
+                dict(c=n, ttft=ttft, tpot=tpot, input=inputs, output=outputs, peak=peak)
+            )
+    for fmt, points in data.items():
+        if len(points) != 32:
+            raise ValueError("expected 32 concurrency levels per format")
+        c = max(p["c"] for p in points if p["ttft"] <= 2000 and p["tpot"] <= 30)
+        if f"{fmt.upper()} 最多通过 {c} " not in markdown:
+            raise ValueError("update the SLO page summary for " + fmt)
+        for p in points[c - 1 : c + 1]:
+            text = (
+                f"|{fmt.upper()}|{p['c']}|{10 * p['c']}|{p['ttft']:.3f}|"
+                f"{p['tpot']:.3f}|{p['input']:.2f}|{p['output']:.2f}|"
+            )
+            if text not in markdown:
+                raise ValueError("update the SLO boundary table: " + text)
+    return json.dumps(data,separators=(",",":"),allow_nan=False)
+
+
 def on_page_markdown(markdown, page, **kwargs):
+    if page.file.src_uri == "b200-slo.md":
+        return markdown.replace("SLO_DATA",slo_data(markdown))
     if page.file.src_uri == "integrated.md":
         # Leave code literals intact when translating inline equations.
         return re.sub(r"```[\s\S]*?```|`[^`\n]*`|\$([^$\n]+)\$",
