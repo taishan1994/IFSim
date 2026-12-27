@@ -1625,3 +1625,54 @@ class ExtensionTests(unittest.TestCase):
                     next(r["start_ms"] for r in x.requests if r["id"] == key),
                     e["end_ms"],
                 )
+
+    def test_joint_arrival_paths(self):
+        trace = [Request(str(i), 8, 8, i * 0.001) for i in range(6)]
+        experiment = {
+            "arrivals": {"process": "burst", "burst_size": 2, "qps": 1000000},
+            "speculation": {
+                "draft": Model(64, 1, 4, 2, 16, 128, 512, 4096),
+                "k": 2,
+                "tree": [2, 3],
+                "acceptance": 0.55,
+                "seeds": [2, 5, 7],
+            },
+        }
+        opts = {
+            "requests": trace,
+            "experiment": experiment,
+            "kv_source": Plan(),
+            "cached_tokens": 4,
+            "serving": {"dma_policy": "fair", "contention": "full", "max_inflight": 2},
+        }
+        plan = Plan(pp=2, batch=2)
+        x = predict(M, plan, **opts)
+        runs = x.metrics["monte_carlo"]["runs"]
+        self.assertEqual(len({v["arrival_ms"]["2"] for v in runs}), 3)
+        self.assertTrue(
+            all(v["arrival_ms"]["0"] == v["arrival_ms"]["1"] == 0 for v in runs)
+        )
+        self.assertEqual(trace[1].arrival_ms, 0.001)
+        self.assertEqual(x.metrics["queue_ms"]["count"], 18)
+        self.assertEqual(runs, predict(M, plan, **opts).metrics["monte_carlo"]["runs"])
+        rows = search(M, 2, pp_sizes=[2], batches=[2], **opts)
+        self.assertTrue(rows)
+        self.assertAlmostEqual(x.output_tps, rows[0].output_tps)
+        experiment["speculation"]["acceptance"] = 0
+        y = predict(M, plan, **opts).metrics["monte_carlo"]["runs"]
+        self.assertEqual([v["arrival_ms"] for v in runs], [v["arrival_ms"] for v in y])
+        self.assertNotEqual([v["rounds"] for v in runs], [v["rounds"] for v in y])
+        with self.assertRaisesRegex(ValueError, "open requests"):
+            predict(M, plan, closed_loop=True, **opts)
+
+    def test_arrival_sampling(self):
+        from ifsim.extensions.ensemble import resample
+
+        trace = [Request(str(i), 4, 2, i * 2) for i in range(5)]
+        self.assertEqual(trace, resample(trace, {"process": "bootstrap"}, 4))
+        self.assertEqual(trace, resample(trace, {"process": "regular", "qps": 500}, 4))
+        x = resample(trace, {"qps": 500}, 4)
+        self.assertGreater(x[-1].arrival_ms, 0)
+        self.assertNotEqual(trace, x)
+        with self.assertRaises(ValueError):
+            resample(trace, {"qps": 0}, 4)

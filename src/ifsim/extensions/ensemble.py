@@ -1,10 +1,49 @@
 """Paired whole-trace Monte Carlo with deterministic seed bootstrap."""
 
+import itertools
 from dataclasses import replace
 from random import Random
 from statistics import fmean
 
 from ..continuous import distribution
+
+
+def resample(trace, config, seed):
+    from math import isfinite
+
+    from ..continuous import Request
+
+    if not isinstance(config, dict) or set(config) - {"process", "qps", "burst_size"}:
+        raise ValueError("invalid arrivals configuration")
+    process = config.get("process", "poisson")
+    group = config.get("burst_size", 1)
+    rate = config.get("qps")
+    if process not in ("poisson", "burst", "regular", "bootstrap"):
+        raise ValueError("unknown arrival process")
+    if type(group) is not int or group < 1 or (process != "burst" and group != 1):
+        raise ValueError("burst_size requires burst arrivals")
+    if process != "bootstrap" and (
+        type(rate) not in (float, int) or not isfinite(rate) or rate <= 0
+    ):
+        raise ValueError("positive finite arrival qps required")
+    if process == "bootstrap" and rate is not None:
+        raise ValueError("bootstrap uses empirical gaps")
+    rng = Random(f"arrivals/{seed}")
+    items = [Request(**r) if isinstance(r, dict) else r for r in trace]
+    stamps = sorted(r.arrival_ms for r in items)
+    gaps = [b - a for a, b in itertools.pairwise(stamps)]
+    t = 0.0
+    rows = []
+    for i, r in enumerate(items):
+        if i and i % group == 0:
+            if process == "bootstrap":
+                t += rng.choice(gaps)
+            elif process == "regular":
+                t += 1000 / rate
+            else:
+                t += rng.expovariate(rate / (group * 1000))
+        rows.append(replace(r, arrival_ms=t))
+    return rows
 
 
 def ensemble(predict, model, plan, options, experiment):
@@ -19,6 +58,10 @@ def ensemble(predict, model, plan, options, experiment):
     ):
         raise ValueError("use distinct integer seeds instead of seed")
     dynamic = options.get("requests") is not None
+    experiment = dict(experiment)
+    arrivals = experiment.pop("arrivals", None)
+    if arrivals is not None and (not dynamic or options.get("closed_loop")):
+        raise ValueError("random arrivals require open requests")
     if not dynamic and "request_paths" not in spec:
         if "acceptance" not in spec or "paths" in spec or "accepted" in spec:
             raise ValueError("provide acceptance or request_paths for sampling")
@@ -29,6 +72,8 @@ def ensemble(predict, model, plan, options, experiment):
             options, experiment=dict(experiment, speculation=dict(spec, seed=seed))
         )
         opts["token_slo"] = options.get("token_slo") or {}
+        if arrivals is not None:
+            opts["requests"] = resample(options["requests"], arrivals, seed)
         runs.append(predict(model, plan, **opts))
 
     def report(r):
@@ -53,6 +98,9 @@ def ensemble(predict, model, plan, options, experiment):
     if dynamic:
         for item, run in zip(data, runs):
             item.update(
+                arrival_ms={r["id"]: r["arrival_ms"] for r in run.requests},
+                queue_ms=run.metrics["queue_ms"]["mean"],
+                p99_latency_ms=run.metrics["latency_ms"]["p99"],
                 peak_bytes=run.peak_bytes,
                 preemptions=run.preemptions,
                 recomputed_tokens=run.recomputed_tokens,
@@ -65,6 +113,9 @@ def ensemble(predict, model, plan, options, experiment):
         key: distribution(x[key] for x in data)
         for key in ("elapsed_ms", "ttft_ms", "tpot_ms", "output_tps")
     }
+    if dynamic:
+        for key in ("queue_ms", "p99_latency_ms"):
+            stats[key] = distribution(x[key] for x in data)
     duration = stats["elapsed_ms"]["mean"]
     volume = span(runs[0]) * runs[0].output_tps
     rate = volume / duration
@@ -86,6 +137,7 @@ def ensemble(predict, model, plan, options, experiment):
     r = runs[rep]
     result = dict(report(r))
     result["monte_carlo"] = {
+        "arrivals": arrivals,
         "runs": data,
         "stats": stats,
         "ci95": ci,
@@ -151,7 +203,14 @@ def ensemble(predict, model, plan, options, experiment):
                     failed_requests=failed, attainment=1 - len(failed) / len(rows)
                 )
             updates[key] = total
-        for key in ("latency_ms", "ttft_ms", "tpot_ms", "itl_ms"):
+        for key in (
+            "queue_ms",
+            "wait_ms",
+            "latency_ms",
+            "ttft_ms",
+            "tpot_ms",
+            "itl_ms",
+        ):
             if result.get(key):
                 result[key] = (
                     result["tokens"]["itl_ms"]

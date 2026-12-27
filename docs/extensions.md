@@ -275,3 +275,22 @@ speculation 中增加 `tree=[2,4,4], k=3`，每项为该层总节点数。独立
 对每个资源 r，从单位容量扣除已排定的 PP 和 Draft 计算需求，余量为 Cᵣ。复制阶段 i 的独占需求为 aᵢᵣ，归一化进度速度为 xᵢ。保持 0≤xᵢ≤1 和 Σ aᵢᵣxᵢ≤Cᵣ。所有未冻结速度从零同步增加，首次碰到瓶颈就冻结占用该资源的流，对剩余流继续分配。推进至下一次到达、计算边界或阶段结束，扣除 xᵢΔt 的剩余工作并重新求解。读、链路、写分别仲裁。例子中独占 4 ms 的传输在第 1 ms 遇到同端口 1 ms 的任务，两者共享至第 3 ms，前者随后独占到第 5 ms。
 
 公平性针对活跃 DMA 的归一化进度。计算预约优先，排队依旧先到先服务，copy_overlap 对首级的阻塞按独占服务时间折算。hbm 模式仅争用显存带宽，full 同时争用链路。
+
+## v1.20.29 请求到达与投机接受路径联合 Monte Carlo
+
+运行 `python examples/joint_monte_carlo.py`。在 experiment 内把 arrivals 与 speculation 并列传入 predict 或 search。例如：
+
+```python
+experiment = {
+    "arrivals": {"process":"burst", "qps":3000000, "burst_size":4},
+    "pipeline": {"streaming":True, "microbatch_size":2},
+    "speculation": {"draft":draft, "tree":[2,4,4], "k":3,
+                    "acceptance":[0.8,0.7,0.6], "seeds":[2,5,7,11,19]}
+}
+```
+
+沿用 requests 的顺序、ID、长度和优先级，在每次仿真前生成新时间戳。第一个请求从 0 ms 开始。poisson 的间隔为指数分布，均值 1000/qps 毫秒。burst 是每 B 个请求同时到达，批间均值为 1000B/qps。regular 采用等间隔。bootstrap 对原始排序后相邻时间差有放回抽样，不传 qps。省略 arrivals 保留原始到达轨迹。不能与 closed_loop 同用。
+
+到达流按种子隔离，接受流按种子和请求 ID 隔离。不同布局复用同一组到达，所有事件重新调度。runs 中的 arrival_ms、rounds、queue_ms 和 p99_latency_ms 分别给出时间戳、逐请求验证次数、平均排队和该次运行的尾延迟。ci95.p99_latency_ms 是各次 P99 均值的区间，合并样本的 P99 见 metrics.latency_ms.p99。
+
+示例使用 12 个合成请求，每轮输出 84 个 token，五轮验证次数分别为 31、36、37、30、32，DMA 峰值均为 2。示例采用高到达率以便让微型模型产生竞争。仿真固定请求个数和长度，包含尾部排空时间，结果不代表稳态可持续 QPS。
