@@ -45,3 +45,7 @@
 ## v2.4.1 逐卡分配、异步释放与碎片定位
 
 `theory={'arena':{'page':256,'allocations':[{'gpu':0,'storage':'kv','bytes':350,'start':0,'end':1,'delay_ms':0.2}]}}` 按页取整，首次适配、释放后合并空洞，不搬移。可用 events 事件名指定起止。相同卡相同 storage 共用引用计数，跨卡迁移两端各计一份。默认在静态阶段峰值上追加分配；重建完整时间线请用 include_base=False 并显式列出权重、Graph 池、KV 和临时区。OOM 报告首次失败及最大连续空洞。
+
+## v2.5.0 集合通信逐轮展开
+
+`theory={'collective':{'size':1048576,'ranks':8,'per_node':4,'choose':True}}` 默认 TP 组，size 为一份完整张量字节数，连续可分。Ring AllReduce 每卡发 2(P−1)S/P，ReduceScatter 或 AllGather 减半。All-to-All 逐轮轮换目的卡。Tree 使用全量二项树归约再广播，hierarchical 先节点内部再节点间。每轮取最慢边的启动加传输时间，choose 按无争用时间选最小者，物理竞争另算。

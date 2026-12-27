@@ -265,3 +265,30 @@ class Theory(unittest.TestCase):
             1,
         )
         self.assertIsNone(solve([alloc("a", 0, 1, 12), alloc("b", 1, 2)])["oom"])
+
+    def test_v2_5_0(self):
+        for n in (1, 2, 4, 8):
+            for alg in ["ring", "tree", "hierarchical"]:
+                c = dict(
+                    size=1024,
+                    ranks=n,
+                    per_node=min(2, n),
+                    algorithm=alg,
+                    gbs=1,
+                    startup_us=1,
+                )
+                x = s.predict(M, theory={"collective": c}).extensions["theory"][
+                    "collective"
+                ]
+                self.assertEqual(x["wire_bytes"], 2 * (n - 1) * 1024)
+                if alg == "ring":
+                    self.assertAlmostEqual(
+                        x["ms"], 2 * (n - 1) * (0.001 + 0.001024 / n)
+                    )
+                if n == 1:
+                    self.assertEqual(x["ms"], 0)
+        for kind in ("reduce_scatter", "all_gather", "all_to_all"):
+            x = s.predict(
+                M, theory={"collective": dict(kind=kind, ranks=4, size=512)}
+            ).extensions["theory"]["collective"]
+            self.assertEqual(x["wire_bytes"], 1536)

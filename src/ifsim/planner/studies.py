@@ -11,6 +11,7 @@ STUDIES = {
     "branches": "model.branches",
     "events": "execution_engine.events",
     "arena": "execution_engine.arena",
+    "collective": "distributed.rounds",
     "capabilities": "planner.studies",
 }
 
