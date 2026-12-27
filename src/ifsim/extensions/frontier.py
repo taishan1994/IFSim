@@ -1,0 +1,118 @@
+"""Robust search using explicit scenario envelopes, not confidence intervals."""
+
+from ..core import positive
+
+
+def point(row, options, watts, hourly):
+    if hasattr(row, "traffic"):
+        m = row.metrics
+        scope = m["search_metrics"]
+        consumed = sum(x["card_ms"] for x in m["runs"])
+        completed = sum(x.get("met", False) for x in getattr(row, "tasks", row.requests))
+        volume = scope["good_qps"]
+        latency = scope["latency_ms"]["p99"]
+        cost = scope["cost_per_good_request"]
+    elif hasattr(row, "extensions"):
+        completed = row.plan.requests
+        latency = row.ttft_ms + (options.get("output", 128) - 1) * (row.tpot_ms or 0)
+        volume = 1000 * completed / latency
+        consumed = row.plan.cards * latency
+        cost = consumed * hourly / (3600000 * completed) if hourly is not None else None
+    else:
+        raise ValueError("frontier requires static or open traffic search")
+    data = dict(rps=volume, latency_ms=latency, card_ms=consumed / completed)
+    if watts is not None:
+        data["joules"] = watts * data["card_ms"] / 1000
+    if cost is not None:
+        data["cost"] = cost
+    return data
+
+
+def identity(x):
+    return (
+        x.plan,
+        repr(getattr(x, "pd", None)),
+        repr(getattr(x, "traffic", None)),
+        getattr(x, "prefill_chunk_size", None),
+        repr(getattr(x, "metrics", {}).get("cache")),
+        getattr(x, "metrics", {}).get("prefill_chunk_size"),
+    )
+
+
+def frontier(search, args, options, cases=None, watts=None, hourly=None, only=True):
+    if watts is not None:
+        positive(watts=watts)
+    if hourly is not None:
+        positive(hourly=hourly)
+        if options.get("traffic") is not None:
+            raise ValueError("traffic uses its own hourly price")
+    base = search(*args, **options)
+    if not base:
+        return []
+    profiles = {"base": {}}
+    if cases:
+        if "base" in cases:
+            raise ValueError("base is reserved")
+        profiles.update(cases)
+    tables = {}
+    for name, changes in profiles.items():
+        if not isinstance(changes, dict) or set(changes) - {
+            "device",
+            "scenario",
+            "performance_model",
+            "execution_profile",
+            "topology",
+            "prompt",
+            "output",
+            "experiment",
+        }:
+            raise ValueError("unsupported scenario variable")
+        opts = {**options, **changes}
+        rows = base if name == "base" else search(*args, **opts)
+        table = {}
+        for row in rows:
+            key = identity(row)
+            if key in table:
+                raise ValueError("ambiguous candidate identity; fix secondary search axes")
+            table[key] = point(row, opts, watts, hourly)
+        tables[name] = table
+    keys = set.intersection(*(set(t) for t in tables.values()))
+    reports = {}
+    for key in keys:
+        samples = {name: t[key] for name, t in tables.items()}
+        ranges = {
+            k: [min(x[k] for x in samples.values()), max(x[k] for x in samples.values())]
+            for k in samples["base"]
+        }
+        changes = {
+            name: {k: v - samples["base"][k] for k, v in data.items()} for name, data in samples.items()
+        }
+        reports[key] = dict(samples=samples, ranges=ranges, delta=changes)
+
+    def vector(k):
+        return [-v[0] if name == "rps" else v[1] for name, v in reports[k]["ranges"].items()]
+
+    def dominates(a, b):
+        pairs = list(zip(vector(a), vector(b)))
+        return all(x <= y for x, y in pairs) and any(x < y for x, y in pairs)
+
+    output = []
+    for row in base:
+        key = identity(row)
+        if key not in keys:
+            continue
+        report = reports[key]
+        report["pareto"] = not any(dominates(x, key) for x in keys)
+        report["rank_reversals"] = [
+            name
+            for name, t in tables.items()
+            if any(
+                (tables["base"][key]["rps"] - tables["base"][x]["rps"]) * (t[key]["rps"] - t[x]["rps"]) < 0
+                for x in keys
+            )
+        ]
+        if report["pareto"] or not only:
+            dst = row.extensions if hasattr(row, "extensions") else row.metrics
+            dst["frontier"] = report
+            output.append(row)
+    return output

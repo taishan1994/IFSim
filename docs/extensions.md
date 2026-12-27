@@ -77,3 +77,7 @@ Plan 的 pp=3、batch=4 时，`experiment={"pipeline":{"batches":[1,1,1,1],"pref
 ## v1.20.0 多类负载预测与独立验证
 
 `MPCConfig(class_aware=True, decode_lag_windows=1)` 按租户分别更新到达预测和误差上界，提示长度在到达时更新，输出长度在根任务结束后更新。类初值用固定租户形状或全局代表值。按各类隔离耗时累加需求，延后 Decode 需求，跨越规划期的部分压到末窗避免丢失。延迟基准取各类最大值。`search(...,traffic=cfg,holdout_seeds=[31,32])` 要求与训练种子不相交；独立回放后保留两组均达标的配置，维持原排序，另报 holdout。
+
+## v1.20.1 情景区间与成本前沿
+
+`search(m,1,batches=[1,2,4],frontier={"cases":{"long":{"prompt":2048}},"watts":500,"hourly":3})`，CLI 可用 --frontier。对每个情景重新筛选，取可行候选交集。最大化最差请求吞吐，最小化最坏延迟、单位卡毫秒和已配置的成本、焦耳数。静态用整批请求，开放流量用达标任务与任务 P99。功耗按每卡常数乘占用秒，未指定不输出。only=false 保留被支配点。frontier 报告 samples、ranges、相对基线的绝对差和吞吐排序翻转情景。区间仅覆盖指定假设，不是置信区间。相同计划出现多种无法区分的次级配置时需固定该轴。

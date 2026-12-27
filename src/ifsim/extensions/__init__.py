@@ -149,6 +149,11 @@ def extended_predict(fn):
 def extended_search(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
+        robust = kwargs.pop("frontier", None)
+        if robust is not None:
+            from .frontier import frontier
+
+            return frontier(wrapped, args, kwargs, **robust)
         holdout = kwargs.pop("holdout_seeds", None)
         if holdout is not None:
             from ..traffic import TrafficConfig

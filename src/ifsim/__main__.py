@@ -135,6 +135,7 @@ def main():
     parser.add_argument("--chunk", "--gdn-chunk-size", type=int, default=64, help="GDN kernel length")
     parser.add_argument("--prefill-chunk-size", type=int, help="per-request model chunk")
     parser.add_argument("--slo-scope",choices=["pooled","per_seed"],help="open traffic search aggregation")
+    parser.add_argument("--frontier",help="scenario envelope JSON file for search")
     parser.add_argument("--experiment",help="static Planner experiment JSON file")
     parser.add_argument("--traffic",help="open-loop TrafficConfig JSON file")
     parser.add_argument("--qps-values",type=float,nargs="+")
@@ -264,6 +265,11 @@ def main():
             with open(path, encoding="utf-8-sig") as f:
                 return Plan(**json.load(f))
 
+        if a.frontier:
+            if a.command!="search":
+                parser.error("--frontier requires search")
+            with open(a.frontier,encoding="utf-8-sig") as f:
+                options["frontier"]=json.load(f)
         if a.experiment:
             with open(a.experiment,encoding="utf-8-sig") as f:
                 options["experiment"]=json.load(f)
@@ -424,7 +430,7 @@ def main():
         parser.error(str(exc))
     if a.traffic or a.requests or a.pd or a.prefix_cache or a.cache_configs:
         print(json.dumps([asdict(r) for r in rows], indent=2))
-    elif a.experiment or a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
+    elif a.frontier or a.experiment or a.json or a.kv_sources or a.rank_orders or a.cp_algorithms or a.ring_overlaps or a.kernel_details or a.kernel_trace or a.cuda_graph_modes or a.graph_pools or a.sm_preemption_modes or a.preempt_sm_counts:
         print(json.dumps([dict(asdict(r), peak_gib=r.peak.total/GIB,
                                requests=r.plan.requests, cards=r.plan.cards) for r in rows],
                          indent=2))

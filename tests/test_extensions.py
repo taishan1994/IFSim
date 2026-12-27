@@ -262,3 +262,29 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(a[0]["incoming_d_ms"], 0)
         self.assertGreater(a[0]["incoming_p_ms"], b[0]["incoming_p_ms"])
         self.assertGreater(b[1]["incoming_d_ms"], a[1]["incoming_d_ms"])
+
+    def test_frontier(self):
+        opts = dict(prompt=32, output=4, batches=[1, 2, 4])
+        rows = search(
+            M, 1, **opts, frontier=dict(watts=500, hourly=3, only=False, cases={"long": {"prompt": 128}})
+        )
+        self.assertEqual(len(rows), 3)
+        for r in rows:
+            info = r.extensions["frontier"]
+            self.assertGreater(info["delta"]["long"]["latency_ms"], 0)
+            self.assertAlmostEqual(
+                info["samples"]["base"]["joules"], info["samples"]["base"]["card_ms"] * 0.5
+            )
+        r = search(M, 1, **opts, frontier={})[0]
+        self.assertNotIn("joules", r.extensions["frontier"]["ranges"])
+        self.assertTrue(r.extensions["frontier"]["pareto"])
+        self.assertEqual(
+            search(
+                M,
+                1,
+                **opts,
+                max_ttft_ms=0.05,
+                frontier=dict(cases={"slow": {"experiment": {"output_path": {"queue_ms": 10}}}}),
+            ),
+            [],
+        )
