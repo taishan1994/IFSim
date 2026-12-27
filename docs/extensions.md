@@ -177,3 +177,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.12 不排空流水的在线预测与 CP 选择
 
 在 requests 下设置 `experiment={"pipeline":{"microbatch_size":1,"streaming":True}}`，可同时使用 `serving={"estimator":"online","initial_output":2}`、`cp_algorithm="auto"` 和 `cp_chunk_sizes=[4,8]`。各 DP 副本仅使用已完成请求的长度，对仍长于已输出数量的样本取指定分位数。无样本时按先验长度逐段扩展。固定预测使用 fixed，oracle 保留已知长度对照。真实终点仅用于提交后的停止判断。每个候选按阶段可用时刻推进，比较 (末段完成−当前时刻)/本次输入行数，只有胜出方案提交 Graph 池变化。timeline 的 history_count、predicted_outputs 和 chunk_decision.trials 便于复核。
+
+## v1.20.13 不排空流水的安全抢占与重计算
+
+`preemption="recompute"` 时，在每个完成或到达事件后重算预测页数 ceil(min(窗口,输入+预测输出−1)/每页逻辑行数)。同一 rank 超额时从尚未提交下一步的请求中选择牺牲者，保留输出时间和历史最高位置，清空私有上下文，重入队后以常规分块算子恢复历史。`scheduling_policy="priority"` 允许高优先级请求在安全点替换较低优先级请求。在途微批直到末段完成都持有页面。timeline.preempted 区分 capacity 和 priority，recomputed_tokens 只统计已做过的行。单请求预测预留超过物理上限时保守判为不可行。

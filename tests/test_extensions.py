@@ -998,3 +998,24 @@ class ExtensionTests(unittest.TestCase):
                 r["cp_layout"], min(trials, key=lambda a: a["ms_per_token"])["layout"]
             )
         self.assertEqual(sum(x.metrics["cp_layout_rounds"].values()), len(x.timeline))
+
+    def test_streaming_preemption(self):
+        req = [Request("a", 8, 4), Request("b", 8, 4)]
+        opts = {
+            "requests": req,
+            "experiment": {"pipeline": {"streaming": True, "microbatch_size": 2}},
+            "serving": {"estimator": "fixed", "initial_output": 1},
+            "max_cache_pages": 16,
+            "cp_algorithm": "auto",
+            "prefill_chunk_size": 4,
+        }
+        x = predict(M, Plan(pp=2, cp=2, batch=2), **dict(opts, max_cache_pages=8))
+        self.assertGreater(x.preemptions, 0)
+        self.assertGreater(x.recomputed_tokens, 0)
+        self.assertTrue(all(r["reserved"][0] <= 8 for r in x.timeline))
+        self.assertEqual([len(r["token_ms"]) for r in x.requests], [4, 4])
+        req[1] = Request("b", 8, 1, 1e-6, priority=2)
+        y = predict(M, Plan(pp=2, cp=2), scheduling_policy="priority", **opts)
+        self.assertEqual(y.requests[0]["preemptions"], 1)
+        self.assertLess(y.requests[1]["completion_ms"], y.requests[0]["completion_ms"])
+        self.assertGreaterEqual(y.timeline[1]["start_ms"], y.timeline[0]["end_ms"])

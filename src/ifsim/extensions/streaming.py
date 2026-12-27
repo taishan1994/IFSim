@@ -27,6 +27,8 @@ def replay(
     pools,
     serving,
     cp_chunks,
+    preemption,
+    policy,
 ):
     def pages(j):
         n = j.planned_context
@@ -40,6 +42,20 @@ def replay(
     busy = set()
     waiting = list(jobs)
     inflight = []
+    pending = [{} for _ in free]
+
+    def evict(j, reason):
+        d, i = j.replica, j.source
+        counts[d][i] -= 1
+        reserved[d][i] -= pages(j)
+        del active[j.request.id]
+        if j.context:
+            j.preemptions += 1
+            j.context = 0
+            j.waiting_since = now
+            pending[d][j.request.id] = reason
+        waiting.append(j)
+
     now = 0.0
     while waiting or active:
         while inflight and inflight[0][0] <= now:
@@ -63,6 +79,25 @@ def replay(
                 j.prediction = serving.forecast(j, history[d], model.context)
             counts[d][i] += 1
             reserved[d][i] += pages(j)
+        if limit is not None and preemption == "recompute":
+            for d in range(plan.dp):
+                for i in range(plan.ep):
+                    while reserved[d][i] > limit:
+                        candidates = [
+                            j
+                            for key, j in active.items()
+                            if (j.replica, j.source) == (d, i) and key not in busy
+                        ]
+                        if not candidates:
+                            raise Incompatible("in-flight reservation exceeds capacity")
+                        evict(max(candidates, key=rank), "capacity")
+        waiting.sort(
+            key=lambda j: (
+                j.request.arrival_ms > now,
+                -j.request.priority if policy == "priority" else 0,
+                j.request.arrival_ms,
+            )
+        )
         for j in waiting[:]:
             if j.request.arrival_ms > now:
                 break
@@ -75,16 +110,36 @@ def replay(
                 if counts[d][i] < slots
                 and (limit is None or reserved[d][i] + pages(j) <= limit)
             ]
+            if (
+                not choices
+                and policy == "priority"
+                and preemption == "recompute"
+                and (limit is None or pages(j) <= limit)
+            ):
+                victims = [
+                    v
+                    for key, v in active.items()
+                    if key not in busy
+                    and v.replica == d
+                    and v.source in ranks
+                    and v.request.priority < j.request.priority
+                ]
+                for v in sorted(victims, key=lambda x: x.request.priority):
+                    evict(v, "priority")
+                    if limit is None or reserved[d][v.source] + pages(j) <= limit:
+                        choices = [v.source]
+                        break
             if not choices:
                 continue
             i = j.source = min(choices, key=lambda a: (counts[d][a], reserved[d][a], a))
-            if closed:
+            if closed and not j.initial_prediction:
                 j.request = replace(j.request, arrival_ms=now)
             counts[d][i] += 1
             reserved[d][i] += pages(j)
             active[j.request.id] = j
             waiting.remove(j)
-            j.initial_prediction = j.prediction
+            if not j.initial_prediction:
+                j.initial_prediction = j.prediction
         if not active and not waiting:
             break
         wake = min(
@@ -167,6 +222,9 @@ def replay(
             steps[d] += 1
             for j, lane in chosen:
                 busy.add(lane.id)
+                if j.waiting_since is not None:
+                    j.wait += now - j.waiting_since
+                    j.waiting_since = None
                 if j.first_start is None:
                     j.first_start = now
                     j.initial_rank = j.source
@@ -178,6 +236,7 @@ def replay(
                 start_ms=now,
                 end_ms=t,
                 finished=[],
+                preempted=pending[d],
                 lanes=[dict(vars(l), ep_rank=j.source) for j, l in chosen],
                 reserved=list(reserved[d]),
                 predicted_outputs={j.request.id: j.prediction for j in ready},
@@ -196,6 +255,7 @@ def replay(
                     "service_ms": service,
                 },
             )
+            pending[d] = {}
             timeline.append(cost)
             inflight.append((t, chosen, cost))
             inflight.sort(key=lambda x: x[0])
