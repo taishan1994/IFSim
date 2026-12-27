@@ -384,7 +384,9 @@ def certify(
         and chunk_sizes is not None
     ):
         raise ValueError("choose chunk_sizes or variant chunk settings")
-    options["integrated"] = current() or True
+    # ContextVar.get(default) distinguishes omission from an explicit False/None.
+    # Only the former gets automatic pricing for certification.
+    options["integrated"] = current(True)
     metric = OBJECTIVES[objective]
     winners = []
     start = len(log)

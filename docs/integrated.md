@@ -288,3 +288,24 @@ BF16 的首 Token 示例按毫秒取整至三位小数，204.805 − 7.299（融
 - 执行 `python -m unittest discover -s tests -p validate_integrated_grid.py` 额外覆盖 H100、B200，五种量化、两种性能模式和多种模型及分片。对可行组合比较模板与逐核展开，对设备不支持的格式或无效 DCP 布局比较拒绝行为。
 
 所有数值均为本地配置驱动的理论预测。所给上限限定了网格内的可行解；达到某一档并不保证其他长度、硬件配置或线上负载也能达到相同吞吐。
+
+## v2.8.28 精细计价开关与同精度搜索对照
+
+普通 `predict`、`analyze` 和 `search` 保留旧默认值。`search(..., certify=...)` 省略 `integrated` 时自动使用精细模型。此前的版本会把复核模式下顶层显式传入的 False 或 None 当作省略。现在显式关闭在静态和动态回放中都生效。CLI 使用 `--integrated-config policy.json`，文件内容为 JSON 布尔值 `false` 时关闭。空对象 `{}` 表示启用自动配置。
+
+优先级由低到高为顶层、候选 variants、压力场景 cases。每条候选在自己的作用域计算，退出后还原先前设置。对同一批请求分别求两种策略的最优方案时可独立调用两次，避免将两个策略放在同一候选集中只返回一个第一名。
+
+```python
+import ifsim as s
+
+tiny = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
+for use_fine in (False, True):
+    log = []
+    rows = s.search(tiny, 1, prompt=16, output=4, batches=[1, 2],
+                    integrated=use_fine, max_ttft_ms=1, max_tpot_ms=1,
+                    certify={"plans":[{}], "multiple":2, "keep":1, "log":log})
+    if rows:
+        print(use_fine, rows[0].plan.batch, rows[0].metrics["certificate"]["worst"])
+```
+
+在[单卡 B200 同精度对照](b200-slo.md)中，NVFP4 并发 28 的最大 TTFT 从 2038.693 ms 变为 1950.975 ms，最慢请求的平均 TPOT 从 7.058 ms 变为 6.943 ms。首 Token 上限 2 秒时，准入结果随计价方式改变。逐候选开关在此前版本已生效，此修复不改变原有的 64 档自动计价结果。

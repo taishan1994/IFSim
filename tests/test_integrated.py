@@ -1615,3 +1615,164 @@ class PublishedGrid(unittest.TestCase):
                 rows = list(csv.DictReader(f))
             self.assertEqual([int(r["requests"]) for r in rows], [2, 4, 2, 4])
             self.assertIn("max_ttft_ms", rows[-1]["reasons"])
+
+
+class CertifiedPolicy(unittest.TestCase):
+    def test_explicit_opt_out_and_fallback(self):
+        base = dict(prompt=16, output=4, batches=[1])
+        original = price(exact_decode=True)
+        fine = price(exact_decode=True, integrated=True)
+        self.assertLess(fine.ttft_ms, original.ttft_ms)
+        threshold = (fine.ttft_ms + original.ttft_ms) / 2
+        for opts, expected in (
+            ({}, fine),
+            ({"integrated": False}, original),
+            ({"integrated": None}, original),
+            ({"integrated": True}, fine),
+            ({}, fine),
+        ):
+            log = []
+            candidates = s.search(
+                M,
+                1,
+                **base,
+                **opts,
+                max_ttft_ms=threshold,
+                certify=dict(plans=[{}], log=log),
+            )
+            self.assertEqual(len(candidates), int(expected is fine))
+            self.assertEqual(
+                log[0]["reasons"], [] if expected is fine else ["base/max_ttft_ms"]
+            )
+            for key in ("ttft_ms", "tpot_ms", "output_tps"):
+                self.assertAlmostEqual(
+                    log[0]["cases"]["base"][0][key], getattr(expected, key)
+                )
+        self.assertEqual(price(exact_decode=True), original)
+
+    def test_closed_loop_variant_and_case_overrides(self):
+        variants = dict(
+            inherited={}, old=dict(integrated=False), fine=dict(integrated=True)
+        )
+        for auto in (False, True):
+            log = []
+            rows = s.search(
+                M,
+                1,
+                prompt=16,
+                output=4,
+                batches=[2],
+                integrated=auto,
+                certify=dict(
+                    plans=[{}],
+                    multiple=2,
+                    variants=variants,
+                    cases=dict(
+                        force_auto={"integrated": True}, force_old={"integrated": False}
+                    ),
+                    log=log,
+                ),
+            )
+            self.assertEqual(len(rows), 3)
+            results = {r["variant"]: r["cases"] for r in log}
+            ref = results["fine" if auto else "old"]["base"]
+            self.assertEqual(results["inherited"]["base"], ref)
+            self.assertNotEqual(
+                results["fine"]["base"][0]["ttft_ms"],
+                results["old"]["base"][0]["ttft_ms"],
+            )
+            for case in results.values():
+                self.assertEqual(case["force_old"], results["old"]["base"])
+                self.assertEqual(case["force_auto"], results["fine"]["base"])
+
+    def test_cli_price_switch(self):
+        import json, subprocess, sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "grid.json"
+            out = Path(tmp) / "results.json"
+            policy = Path(tmp) / "policy.json"
+            cfg.write_text(
+                json.dumps(
+                    dict(
+                        plans=[{}],
+                        variants=dict(
+                            inherit={},
+                            old={"integrated": False},
+                            fine={"integrated": True},
+                        ),
+                    )
+                ),
+                encoding="utf8",
+            )
+            policy.write_text("false", encoding="utf8")
+            for extra, key in (
+                ([], "fine"),
+                (["--integrated-config", str(policy)], "old"),
+            ):
+                run = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "ifsim",
+                        "search",
+                        "examples/qwen3.8-27b",
+                        "--certify",
+                        str(cfg),
+                        "--certificate-log",
+                        str(out),
+                        "--cards",
+                        "1",
+                        "--prompt",
+                        "16",
+                        "--output",
+                        "2",
+                        "--batches",
+                        "1",
+                        *extra,
+                    ],
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+                cases = {
+                    r["variant"]: r["cases"]["base"][0]
+                    for r in json.loads(out.read_text(encoding="utf8"))
+                }
+                self.assertEqual(cases["inherit"], cases[key])
+                self.assertNotEqual(cases["fine"]["ttft_ms"], cases["old"]["ttft_ms"])
+
+    def test_boundary_snapshot(self):
+        from pathlib import Path
+        import csv
+
+        root = Path(__file__).resolve().parents[1] / "docs" / "data"
+        with (root / "b200-slo.csv").open(encoding="utf8", newline="") as f:
+            reference = {
+                int(r["concurrency"]): r
+                for r in csv.DictReader(f)
+                if r["quant"] == "nvfp4"
+            }
+        with (root / "nvfp4-boundary.csv").open(encoding="utf8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 8)
+        for q, c in (("nvfp4", 28), ("nvfp4_legacy", 27)):
+            points = [r for r in rows if r["quant"] == q]
+            self.assertEqual([int(r["concurrency"]) for r in points], [26, 27, 28, 29])
+            for row in points:
+                n = int(row["concurrency"])
+                self.assertEqual(int(row["requests"]), 10 * n)
+                self.assertLess(float(row["tpot_ms"]), 30)
+                self.assertEqual(
+                    float(row["ttft_ms"]) <= 2000, row["status"] == "accepted"
+                )
+                self.assertEqual(row["reasons"], "" if n <= c else "base/max_ttft_ms")
+                if q == "nvfp4":
+                    self.assertEqual(row, reference[n])
+            best = max(
+                (r for r in points if r["status"] == "accepted"),
+                key=lambda r: float(r["output_tps"]),
+            )
+            self.assertEqual(int(best["concurrency"]), c)
