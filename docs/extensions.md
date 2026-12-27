@@ -37,3 +37,7 @@ print(r.extensions["tokens"])
 ## v1.16.1 分配生命周期与峰值显存
 
 `experiment={"lifetime":{"allocations":[{"storage":"kv","bytes":1025,"stage":0,"start":0,"end":3}]}}`。起止可填毫秒或 graph 节点名。同一 stage 内同 storage 共享引用，写时复制与迁移目标使用新 storage，按半开区间先释放再申请。按 alignment 向上对齐，输出碎片、峰值时刻及首次新增分配越界。默认叠加在原容量上，完整提供工作区时间线时可用 replace_workspace=true 替换静态 activation。权重、KV、图池与预留仍保留。
+
+## v1.16.2 缓存局部性与融合
+
+`experiment={"locality":{"l2_bytes":96,"kernels":[{"writes":{"x":64}},{"reads":{"x":64}}]}}`。整张量全相联 LRU，写穿，超容量对象旁路。spill_bytes 按读写两次；fuse 只消去唯一相邻消费者的中间读写。buffers≥2 时按等长 tiles 对计算和搬运隐藏 (tiles−1)/tiles 的较小者，检查 buffers×tile_bytes ≤ smem_bytes。可指定 phase 和 replace_ops 替换原账本，否则作为附加工作。

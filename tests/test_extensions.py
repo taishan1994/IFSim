@@ -83,3 +83,22 @@ class ExtensionTests(unittest.TestCase):
             },
         )
         self.assertEqual(r.extensions["lifetime"][0]["peak_extra"], 256)
+
+    def test_locality(self):
+        ks = [
+            dict(reads={"x": 64}, writes={"y": 32}, compute_ms=0.1, tiles=8, tile_bytes=32),
+            dict(reads={"y": 32, "x": 64}, spill_bytes=10),
+        ]
+
+        def replay(**kw):
+            return predict(M, experiment={"locality": dict(kernels=ks, smem_bytes=64, **kw)}).extensions[
+                "locality"
+            ]
+
+        self.assertEqual(replay()["kernels"][1]["hbm_bytes"], 116)
+        self.assertEqual(replay(l2_bytes=96)["kernels"][1]["hit_bytes"], 96)
+        x = replay(l2_bytes=64, buffers=2, fuse=["y"])
+        self.assertEqual(sum(k["fused_bytes"] for k in x["kernels"]), 64)
+        self.assertEqual(x["kernels"][1]["hbm_bytes"], 20)
+        with self.assertRaises(ValueError):
+            replay(buffers=3)
