@@ -33,3 +33,7 @@
 ## v2.3.0 张量分支与非均匀 PP
 
 `predict(..., pp_depths=[1,3])` 实际修改四层 PP2 的阶段归属和显存，静态与连续请求可用。`theory={'branches':{'inputs':['x'],'nodes':nodes}}` 另算给定子图。节点提供 id、inputs、outputs、stage、ms 或 flops 与 traffic，依张量名称推导残差、分叉、汇合。同阶段 weight 同名且 bytes 相等只驻留一次。跨阶段边若有传输耗时需显式插入传输节点。
+
+## v2.3.1 视觉、LoRA 与 Draft 分阶段驻留
+
+`experiment={'multimodal':{'vision':vision,'adapters':adapters,'draft':{'model':small,'stage':1}}}` 支持静态 PP。视觉权重和投影放在首级，合并后的图像 token 只插入一次。LoRA 默认随层分配，指定 stage 时集中放置。共享库存同阶段去重。可选同卡 Draft 每个目标步串行执行一次辅助前向，独立计 KV、共享临时区取最大；不含接受率收益，避免与投机计价重复配置。限定 EP1、本地注意力。

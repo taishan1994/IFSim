@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-27 · v2.3.1（开发中）
+
+- **视觉、LoRA 与 Draft 分阶段驻留**。`experiment={'multimodal':{'vision':vision,'adapters':adapters,'draft':{'model':small,'stage':1}}}` 支持静态 PP。
+- 更新 docs/theory-v2.md 和专项用例，专项与全量 unittest 回归通过。
+
 ## 2026-12-27 · v2.3.0（开发中）
 
 - **张量分支与非均匀 PP**。`predict(..., pp_depths=[1,3])` 实际修改四层 PP2 的阶段归属和显存，静态与连续请求可用。

@@ -194,3 +194,24 @@ class Theory(unittest.TestCase):
         self.assertEqual((r["ms"], r["weight_bytes"]), (3, [8, 0]))
         with self.assertRaises(ValueError):
             s.predict(model, p, pp_depths=[1, 1])
+
+    def test_v2_3_1(self):
+        p = s.Plan(pp=2)
+        cfg = dict(
+            vision=dict(
+                height=32, width=32, patch=8, merge=2, images=2, hidden=32, layers=2
+            ),
+            draft=dict(model=M, stage=1),
+            adapters=[dict(id="q", rank=2)],
+        )
+        r = s.predict(M, p, prompt=8, output=3, experiment={"multimodal": cfg})
+        b = s.predict(M, p, prompt=16, output=3)
+        a = r.extensions["multimodal"]
+        self.assertEqual(a["inserted_tokens"], 8)
+        self.assertEqual(a["added_weights"], sum(a["stage_weights"]))
+        for i in range(2):
+            self.assertEqual(
+                r.stages[i].weights - b.stages[i].weights, a["stage_weights"][i]
+            )
+        self.assertGreater(r.stages[1].cache, b.stages[1].cache)
+        self.assertEqual(r.stages[0].cache, b.stages[0].cache)

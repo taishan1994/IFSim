@@ -8,15 +8,25 @@ from ifsim.serving.schedule import Incompatible
 from ifsim.execution_engine.accounting import charge, device
 
 
-def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
+def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32, draft=None):
     from ifsim.planner import predict
 
     p = r.plan
-    if p.pp * p.ep * p.prefill_ranks != 1:
-        raise Incompatible("multimodal inventory requires a single local stage")
+    if p.ep * p.prefill_ranks != 1:
+        raise Incompatible("multimodal inventory requires EP1 and local attention")
     positive(load=load_gbs)
     gpu = device(o)
     original = r
+    extra = [0] * p.pp
+    cache = [0] * p.pp
+    scratch = [0] * p.pp
+
+    def placement(item):
+        i = item.get("stage", 0)
+        if type(i) is not int or not 0 <= i < p.pp:
+            raise ValueError("invalid inventory stage")
+        return i
+
     pre = dec = vision_ms = 0.0
     weights = loaded = patches = inserted = workspace = 0
     report = {}
@@ -37,6 +47,7 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
         inserted = images * ceil(rows / merge) * ceil(cols / merge)
         params = 3 * patch * patch * dim + depth * 12 * dim * dim + dim * m.hidden
         weights += 2 * params
+        extra[0] += 2 * params
         flops = (
             images
             * p.batch
@@ -44,6 +55,7 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
             + 2 * p.batch * inserted * dim * m.hidden
         )
         workspace = 2 * p.batch * images * patches * dim * 4
+        scratch[0] = workspace
         vision_ms = max(
             flops / (gpu.bf16 * 1e9),
             (weights + workspace * depth) / (gpu.bandwidth * 1e6),
@@ -66,6 +78,18 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
         if key in stored:
             raise ValueError("group requests by adapter id")
         stored[key] = size
+        if "stage" in a:
+            extra[placement(a)] += size
+        else:
+            layout = o.get("_layers")
+            depths = layout.get("depths") if isinstance(layout, dict) else None
+            for i in range(p.pp):
+                count_i = (
+                    depths[i]
+                    if depths and copies == m.layers
+                    else copies // p.pp + int(i < copies % p.pp)
+                )
+                extra[i] += count_i * (size // copies)
         for idx, t in enumerate([count * o.get("prompt", 512), count]):
             time = max(
                 size * t / (gpu.bf16 * 1e9),
@@ -81,7 +105,8 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
         raise Incompatible("adapter requests exceed local batch")
     for item in models:
         for tensor in item["tensors"]:
-            key = ("weight", tensor["id"])
+            stage = placement(tensor if "stage" in tensor else item)
+            key = ("weight", stage, tensor["id"])
             size = tensor["bytes"]
             dimensions(size=size)
             if key in stored:
@@ -89,9 +114,30 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
                     raise ValueError("shared allocation sizes disagree")
                 continue
             stored[key] = size
+            extra[stage] += size
             if item.get("cold"):
                 loaded += size
     weights += sum(stored.values())
+    if draft:
+        stage = placement(draft)
+        # A colocated auxiliary forward per target token, no assumed acceptance gain.
+        aux = predict(
+            draft["model"],
+            replace(p, pp=1),
+            device=gpu,
+            prompt=o.get("prompt", 512),
+            output=o.get("output", 128),
+            reserve=0,
+            dtype=draft.get("dtype", "bf16"),
+        )
+        extra[stage] += aux.peak.weights
+        weights += aux.peak.weights
+        cache[stage] += aux.peak.cache
+        scratch[stage] = max(scratch[stage], aux.peak.activation)
+        pre += aux.ttft_ms
+        dec += aux.tpot_ms or 0
+        report["draft"] = dict(stage=stage, prefill=aux.ttft_ms, decode=aux.tpot_ms)
+    report.update(stage_weights=extra, stage_workspace=scratch, stage_cache=cache)
     load_ms = loaded / (min(load_gbs, gpu.bandwidth) * 1e6)
     report.update(
         patches_per_image=patches,
@@ -104,6 +150,15 @@ def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):
         text_only_ttft_ms=original.ttft_ms,
     )
     out = charge(r, o, "multimodal", report, pre + load_ms, dec)
-    s = out.stages[0]
-    s = replace(s, weights=s.weights + weights, activation=max(s.activation, workspace))
-    return replace(out, stages=(s,), fits=s.total <= gpu.gib * 2**30)
+    stages = tuple(
+        replace(
+            s,
+            weights=s.weights + extra[i],
+            activation=max(s.activation, scratch[i]),
+            cache=s.cache + cache[i],
+        )
+        for i, s in enumerate(out.stages)
+    )
+    return replace(
+        out, stages=stages, fits=all(s.total <= gpu.gib * 2**30 for s in stages)
+    )
