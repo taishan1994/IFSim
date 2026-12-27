@@ -13,6 +13,7 @@ STUDIES = {
     "arena": "execution_engine.arena",
     "collective": "distributed.rounds",
     "mesh": "distributed.mesh",
+    "stream": "serving.open_stream",
     "capabilities": "planner.studies",
 }
 

@@ -431,6 +431,10 @@ def predict(
         )
         decode_batch, decode_history, decode_steps = 0, 0, None
     if requests is not None:
+        if _streaming and cached_tokens and kv_source is None:
+            dimensions(cached_tokens=cached_tokens)
+            # Private prefix already resident at admission, no transfer event.
+            cached_tokens=0
         if (
             prefix
             or cached_tokens

@@ -329,3 +329,26 @@ class Theory(unittest.TestCase):
         spec[0]["geometry"]["window"] = 8
         z = s.predict(M, experiment={"architecture": {"layers": spec}}, **opts)
         self.assertEqual(z.metrics["runs"][0]["pd_bytes"], 20 * 40 * 128)
+
+    def test_v2_6_1(self):
+        cfg = s.TrafficConfig(
+            qps=1000, arrivals="regular", duration_ms=3, warmup_ms=0, seeds=(1, 2)
+        )
+
+        def run(limit):
+            a = dict(
+                traffic=cfg,
+                speculation=dict(k=2, acceptance=0.6),
+                cached_tokens=2,
+                timeout_ms=limit,
+            )
+            return s.predict(
+                M, s.Plan(pp=2), prompt=8, output=8, theory={"stream": a}
+            ).extensions["theory"]["stream"]
+
+        x = run(1e-9)
+        self.assertEqual(x["runs"][0]["cancelled"], 3)
+        self.assertEqual(x["runs"][0]["requests"][0]["output"], 1)
+        a = run(10)
+        self.assertEqual(a, run(10))
+        self.assertEqual(a["runs"][0]["completed"], 3)

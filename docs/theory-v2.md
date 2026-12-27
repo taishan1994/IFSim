@@ -57,3 +57,7 @@
 ## v2.6.0 逐层模型贯通开放流量与 PD
 
 `experiment={'architecture':{'layers':specs}}` 可结合 traffic、pd、prefix_cache 和 agent 的现有合法配置。静态权重探查与每个 Worker 共用层描述，PD 重分片、前缀块容量及弹性迁移按层选择潜在 KV、普通 KV 或循环状态。两端须使用同一模型及 KV 精度，不假设不同格式可直接复用。测试覆盖多分支 Agent 与共享缓存。
+
+## v2.6.1 开放到达与投机流水回放
+
+`theory={'stream':{'traffic':cfg,'speculation':{'k':2,'acceptance':0.6},'cached_tokens':8,'timeout_ms':10}}` 使用 TrafficConfig 的到达和租户优先级，固定 GPU 池，按种子联动树路径、动态 PP、预热 KV 和按需重计算。replay_options 可设 max_cache_pages。超时在下一次输出或验证提交边界取消，已启动工作照计，释放活动请求及 Draft 页。good_qps 仅统计观测窗内未超时的完成请求。此回放不启用弹性扩缩或动态前缀淘汰。

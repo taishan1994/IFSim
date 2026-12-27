@@ -756,7 +756,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
             failures = [r["id"] for r in reports if not r["joint_met"]]
             joint = dict(met=not failures, failed_requests=failures,
                          attainment=1-len(failures)/len(trace))
-    return ContinuousResult(plan, True, chunk, elapsed, 1000*sum(r.output for r in trace)/elapsed,
+    return ContinuousResult(plan, True, chunk, elapsed, 1000*sum(len(j.times) for j in jobs)/elapsed,
                             metrics["ttft_ms"]["mean"], (metrics["tpot_ms"] or {}).get("mean"),
                             max(mixed, default=None), max(max(r["peak_bytes"] for r in timeline),
                                                        max((e["destination_peak_bytes"] for e in moves), default=0)),

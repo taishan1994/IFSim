@@ -110,6 +110,8 @@ def replay(
                     job.times.extend(
                         [finish] * (outcome["committed"] if outcome else 1)
                     )
+                    if finish>getattr(job.request,"deadline",inf) and len(job.times)<job.request.output:
+                        job.request=replace(job.request,output=len(job.times))
                     if len(job.times) == job.request.output:
                         record["finished"].append(lane.id)
                         insort(history[job.replica], len(job.times))
