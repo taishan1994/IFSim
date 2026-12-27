@@ -63,6 +63,22 @@ def extended_predict(fn):
             options.get(k) is None
             for k in ("traffic", "requests", "pd", "prefix_cache", "agent")
         )
+        if not static and isinstance(experiment, dict) and "architecture" in experiment:
+            experiment = dict(experiment)
+            config = experiment.pop("architecture")
+            if (
+                set(config) != {"layers"}
+                or options.get("requests") is None
+                or any(
+                    options.get(k) is not None
+                    for k in ("traffic", "pd", "agent", "prefix_cache")
+                )
+            ):
+                raise ValueError(
+                    "dynamic architecture requires a continuous trace and explicit layers"
+                )
+            options["_layers"] = config["layers"]
+            experiment = experiment or None
         if (
             options.get("requests") is not None
             and isinstance(experiment, dict)

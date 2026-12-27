@@ -1100,3 +1100,31 @@ class ExtensionTests(unittest.TestCase):
                 experiment={"speculation": {"k": 2, "request_paths": paths}},
             )
         )
+
+    def test_dynamic_layers(self):
+        opts = {
+            "requests": [Request("a", 16, 3), Request("b", 8, 4)],
+            "prefill_chunk_size": 8,
+        }
+        exp = {"architecture": {"layers": [{"attention": "gqa", "ffn": "dense"}] * 2}}
+        p = Plan(pp=2, cp=2, batch=2)
+        a, b = predict(M, p, **opts), predict(M, p, experiment=exp, **opts)
+        self.assertAlmostEqual(a.elapsed_ms, b.elapsed_ms)
+        self.assertEqual(a.peak_bytes, b.peak_bytes)
+        exp["architecture"]["layers"][1] = {
+            "attention": "gqa",
+            "ffn": "moe",
+            "experts": {"experts": 4, "top": 2, "expert_dim": 128},
+        }
+        exp["pipeline"] = {"microbatch_size": 1, "streaming": True}
+        opts.update(
+            experiment=exp,
+            cp_algorithm="auto",
+            cuda={"cuda_graph": True, "graph_pool": "private"},
+        )
+        x = predict(M, replace(p, ep=2), **opts)
+        self.assertEqual(x.metrics["ep"]["assignments"], (16 + 2 + 8 + 3) * 2)
+        self.assertEqual(len(x.metrics["architecture"]["layers"]), 2)
+        self.assertTrue(
+            search(M, 8, batches=[2], cp_sizes=[2], pp_sizes=[2], ep_sizes=[2], **opts)
+        )

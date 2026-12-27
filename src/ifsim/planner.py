@@ -335,6 +335,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
         raise Incompatible("KV migration requires multiple EP ranks")
     if serving and serving.dp_migration != "off" and plan.dp < 2:
         raise Incompatible("DP migration requires multiple replicas")
+    if custom and plan.ep>1 and not any(z.experts for z in shapes):
+        raise Incompatible("EP requires routed layers")
     if requests is not None and plan.ep > 1 and moe is None:
         moe = MoEConfig()
     if isinstance(moe, dict):
@@ -470,8 +472,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     cost_for = lru_cache(maxsize=None)(quantized_linear)
     compute_hw = lru_cache(maxsize=None)(device.hardware)
     if custom:
-        if requests is not None or decode_batch or kv_source:
-            raise Incompatible("explicit layers need static execution without background decode or external KV")
+        if decode_batch or kv_source:
+            raise Incompatible("explicit layers need private batches without background decode or external KV")
         if prefix and any(z.window for z in shapes):
             raise Incompatible("shared prefix with windowed layers")
         for z, tag in custom:
@@ -758,7 +760,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 scratch = max(stage["rank_scratch"][source] for stage, _ in stages)
             if ep_stages is not None:
                 ep_stages.extend(dict(stage, layers=count) for stage, _ in stages)
-            if custom:
+            if custom and not lanes:
                 entry = audit[int(index)]
                 entry["expert_workspace_bytes"] = max(entry.get("expert_workspace_bytes", 0), workspace)
                 if not decode:
@@ -957,6 +959,8 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 packed_input = q.native and q.mode == "separate"
                 add(replace(op, work=cost.gemm), count, compute_hw(cost.compute),
                     cost.scratch if packed_input else None, WIDTH[q.activation] if q.native else 2)
+            if custom and lanes:
+                layer_usage[key] = (scratch, work["attention_workspace_bytes"], work["moe_workspace_bytes"])
             if lanes:
                 work["conversion_scratch"] = max(work["conversion_scratch"], scratch)
                 return
@@ -980,11 +984,18 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             if program:
                 program.key = key
             if lanes:
+                m = custom[int(key[1])][0] if custom else model
+                if custom:
+                    old_attention = work.pop("attention_workspace_bytes", 0)
+                    old_experts = work.pop("moe_workspace_bytes", 0)
                 ops = list(packed_layer(m, p, key[0], lanes, w, WIDTH[kv_dtype], routing,
                                         chunk=chunk, detailed=detailed, fused=fused_swiglu, local_tokens=t))
                 work["state_read_bytes"] += count*sum(
                     op.work.state_bytes for op in ops if op.span and (op.span[2] or op.span[3]))
                 run(key, ordered(ops) if program else ops, count)
+                if custom:
+                    work["attention_workspace_bytes"] = max(old_attention, work["attention_workspace_bytes"])
+                    work["moe_workspace_bytes"] = max(old_experts, work["moe_workspace_bytes"])
                 continue
             shape = custom[int(key[1])][0] if custom else model
             m = shape
@@ -1176,6 +1187,32 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                             lanes=lanes, reserved_pages=pages, paused=paused, attention_config=attn, handoff=algorithm == "handoff",
                             attention_workspace=work["attention_workspace_bytes"], moe_workspace=work["moe_workspace_bytes"])
                      for weights, depth, routed, gdn_count, last in layout]
+            if custom:
+                offset = 0
+                for i, (_, depth, _, _, last) in enumerate(layout):
+                    cache = activation = 0
+                    table = False
+                    for j in range(offset, offset+depth):
+                        z, tag = custom[j]
+                        scratch, att, experts = (layer_usage[keys[j]] if lanes else
+                                                (work["conversion_scratch"], 0, work["moe_workspace_bytes"]))
+                        if lanes and j == m.layers-1:
+                            scratch = max(scratch, layer_usage.get(head_key, (0,))[0])
+                        mem = memory(z, p, t, 0, 0, kv_width(z, kv_dtype, kv_group_size), reserve,
+                                     1, int(bool(z.experts)), scratch, block, 0, [segment],
+                                     int(tag == "linear_attention"), audit[j]["state_bytes"], 1,
+                                     gather_logits, j == m.layers-1, chunk, lanes=lanes, reserved_pages=pages,
+                                     paused=paused, attention_config=attn, handoff=algorithm=="handoff",
+                                     attention_workspace=att, moe_workspace=experts, custom_tag=tag,
+                                     dense_split=shard_dense)
+                        cache += mem.cache
+                        if attn.paged and tag!="linear_attention":
+                            if table:
+                                cache -= pages*attn.page_bytes
+                            table = True
+                        activation = max(activation, mem.activation)
+                    local[i] = replace(local[i], cache=cache, activation=activation)
+                    offset += depth
             if work["checkpoint_bytes"]:
                 local = [replace(x, checkpoint=checkpoint_at(i, work["checkpoint_bytes"])) for i, x in enumerate(local)]
             peak = max(local, key=lambda x: x.total)
@@ -1196,7 +1233,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             choices = ["ring", "contiguous", "zigzag"]
             if not ring_overlap and not ((m.heads//p.tp) % p.prefill_ranks or kv_heads(m, p) % p.prefill_ranks):
                 choices.append("ulysses")
-            if m.gdn_layers:
+            if has_gdn:
                 choices.append("handoff")
             return {"_layouts": {a: fixed_round(parts, step, a) for a in choices}}
 
@@ -1226,7 +1263,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             if moe:
                 peak_rank = max(costs, key=lambda i: costs[i]["peak_bytes"])
                 peak = costs[peak_rank]
-                fraction, offset = moe.hotspot(step, m.experts)
+                fraction, offset = moe.hotspot(step, max(z.experts for z in shapes))
                 received = [sum(g["rank_rows"][i]*g["layers"] for g in stages) for i in range(p.ep)]
                 result.update(tokens=sum(sources), logits_rows=sum(c["logits_rows"] for c in costs.values()),
                               peak_bytes=peak["peak_bytes"], peak_stage=peak["peak_stage"],
@@ -1283,6 +1320,11 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
             for weights, depth, _, gdn, _ in layout:
                 state = gdn*states.get("linear_attention", 0)
                 stride = (depth-gdn)*width*kv
+                if custom:
+                    subset = [(z,tag,item) for (z,tag),item in zip(custom,audit) if item["stage"]==len(peaks)]
+                    state = sum(item["state_bytes"] for _,tag,item in subset if tag=="linear_attention")
+                    stride = sum(kv_row_width(z,p)*kv_width(z,kv_dtype,kv_group_size)
+                                 for z,tag,_ in subset if tag!="linear_attention")
                 table = entry if depth > gdn else 0
                 tables += table
                 recurrent += state
@@ -1327,6 +1369,10 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                           serving=serving, transfer=transfer, fabric=Fabric(p, base, topology), cuda=cuda, pools=pools,
                           import_cost=import_cost if importer else None, cached=initial_cache,
                           ep_policy=ep_policy, auto_cp=auto, cp_chunks=cp_chunk_sizes, dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)))
+        if custom:
+            result.metrics["architecture"] = dict(layers=[dict(spec, stage=item["stage"], storage=item["storage"])
+                                                         for spec,item in zip(_layers,audit)],
+                                                   stage_parameters=params, stage_storage=metadata)
         return replace(result, execution=execution)
     # Decode positions are prompt+1 ... prompt+output-1.
     intervals = []

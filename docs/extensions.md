@@ -189,3 +189,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 ## v1.20.15 投机微批内逐请求接受、回滚与退出
 
 `experiment={"pipeline":{"batches":[2,1]},"speculation":{"k":2,"seed":7,"request_paths":[{"acceptance":0},{"acceptance":1},{"accepted":[1,2,1]}]}}` 适用于本地 batch=3、输出 8。也可省略 pipeline，默认全批一组。按原始请求顺序分配独立随机流或确定性轨迹。每轮仅合并仍活跃请求的 Draft 和 Verify，相同形状复用静态计费，异形行走 Planner 的 packed 算子。每个 Verify 查询都计算 logits，序列本地注意力按各自历史计算。末段串行回滚总拒绝行数 × rollback_us。一次 Verify 可给不同请求提交不同数量的 token，完成即从下一轮退出。speculation.paths、pipeline.token_ms 和 token_slo 均按请求统计。各微批仍各自占用 PP 流水。示例三条路径分别执行 7、3、3 轮，第一组共用 7 次 Verify。
+
+## v1.20.16 逐层架构接入 Continuous Batching
+
+`predict(m, plan, requests=trace, experiment={"architecture":{"layers":layers},"pipeline":{"microbatch_size":1,"streaming":True}})`。可省略 pipeline 使用常规轮次。每次按实际 lane 形状生成各层 packed 算子，投影按总行数计价，注意力和递归按各自序列历史分组。每阶段分别汇总驻留权重、预留 KV 页、GDN 状态和临时区峰值，Graph 池沿用逐 rank 容量检查。metrics.architecture 记录层归属、参数量和存储。跨卡迁移按实际层组成累加本地 KV 行宽及递归状态。支持 CP、EP 和自动布局。
