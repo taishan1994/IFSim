@@ -126,3 +126,7 @@ V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共
 ## v1.23.0 Execution Engine 统一内核、资源和内存
 
 `execution_engine.cuda.Program` 生成有序内核。静态 `cuda={"kernel_trace":True,"arbitration":"kernel"}` 在 submissions 中同时提供 program 和 dag，后者按模型依赖给出事件时间与关键路径。串行图不包含 host 提交开销。显式并发图按 deps 和 stream 约束推进。DAG、动态 PP 和迁移共用 arbitration 的最大最小公平分配，memory 负责常驻、KV、临时区与阶段峰值，lifetime 以半开区间处理别名。
+
+## v1.24.0 Model 统一层描述与图生成
+
+`model.graph.compile_model(model, plan)` 按模型顺序生成层节点和前后依赖。每个节点记录模型形状、路由属性、PP 级和计价模板。不同量化覆盖、抢占点、自定义几何单独分组。相同模板仅计价一次，再按真实顺序展开。五层 PP2 切分为 3+2。模型层负责 Dense、MoE、混合、视觉和投机策略，底层乘法与访存交给 Operators。

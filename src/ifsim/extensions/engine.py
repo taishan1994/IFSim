@@ -69,7 +69,7 @@ def run(result, model, options, experiment):
     ):
         experiment = dict(experiment, pipeline={"batches": [result.plan.batch]})
     if set(experiment) == {"pipeline", "speculation"}:
-        from .speculation import combined
+        from ifsim.model.speculation import combined
 
         return combined(result, model, options, **experiment)
     for name in FEATURES:

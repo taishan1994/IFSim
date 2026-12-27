@@ -177,7 +177,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     tiled = attn.backend != "ideal"
     custom = None
     if _layers is not None:
-        from ..extensions.architecture import compile_layers
+        from ifsim.model.architecture import compile_layers
         custom = compile_layers(model, plan, _layers)
     shapes = [z for z, _ in custom] if custom else [model]
     has_gdn = any(tag == "linear_attention" for _, tag in custom) if custom else model.gdn_layers
@@ -380,22 +380,13 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
                 raise Incompatible("topology requires aligned TP/EP/PP groups")
     vocab = ceil(m.vocab/p.tp)
     edge = vocab*m.hidden
-    counts = [m.routed(i) for i in range(m.layers)]
-    kinds = m.layer_types or counts
-    # Only split a repeated layer group when a specific layer is overridden.
-    indices = {key.partition(".")[0] for key in overrides if "." in key}
+    from ..model.graph import compile_model
+    graph = compile_model(m,p,overrides=overrides,preempt=sm.preempt_layer if sm else None,custom=custom)
+    keys, groups = graph.keys, graph.groups
+    counts = [node.routed for node in graph.layers]
     quiet = replace(sm, sm_preemption="off", cta_schedule=True) if sm else None
-    if sm and sm.preempt_layer is not None:
-        if sm.preempt_layer >= m.layers:
-            raise ValueError("preempt_layer exceeds the model depth")
-        indices.add(str(sm.preempt_layer))
     if custom:
-        counts = [bool(z.experts) for z, _ in custom]
-        kinds = [tag or bool(z.experts) for z, tag in custom]
-        indices.update(map(str, range(m.layers)))
         audit = [dict(spec, weights={}, prefill={}, cache_bytes=0) for spec in _layers]
-    keys = [(kind, str(i) if str(i) in indices else "") for i, kind in enumerate(kinds)]
-    groups = Counter(keys)
     states, storage = {}, {}
     head_key = ("head", "")
 
@@ -1018,7 +1009,7 @@ def predict(model: Model, plan=Plan(), *, device: Device = DEVICES["h100"],
     head_q = overrides.get("lm_head", default)
     tied_copy = m.tied and p.pp == 1 and (head_q is None or head_q.weight in ("bf16", "fp16"))
     for i in range(p.pp):
-        depth = m.layers//p.pp + int(i < m.layers % p.pp)
+        depth = graph.depths[i]
         routed = sum(counts[start:start+depth])
         gdn_count = m.layer_types[start:start+depth].count("linear_attention")
         last = i == p.pp-1

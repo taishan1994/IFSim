@@ -106,3 +106,14 @@ class Architecture(unittest.TestCase):
             self.assertAlmostEqual(
                 row["dag"]["ms"], sum(k["isolated_ms"] for k in row["program"])
             )
+
+    def test_model_graph(self):
+        from ifsim.model.graph import compile_model
+        from dataclasses import replace
+
+        g = compile_model(replace(model, layers=5), sim.Plan(pp=2), overrides=["1.qkv"])
+        self.assertEqual(g.depths, (3, 2))
+        self.assertEqual(g.edges[-1], (3, 4))
+        self.assertEqual(g.layers[3].stage, 1)
+        self.assertEqual(g.keys[1][1], "1")
+        self.assertEqual(len(g.groups), 2)
