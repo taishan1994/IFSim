@@ -721,6 +721,10 @@ def simulate(traffic, model, plan, device, topology, prompt, output, **options):
         reports.extend(replay.reports)
         timeline.extend(replay.timeline)
         peak = max(peak, unit.peak)
+    return aggregate(plan,cfg,runs,weights,peak,reports,timeline)
+
+
+def aggregate(plan,cfg,runs,weights,peak,reports,timeline):
     cohort = [x for x in reports if cfg.warmup_ms <= x["arrival_ms"] < cfg.horizon]
 
     def summarize(rows):
@@ -912,6 +916,8 @@ def search_traffic(
         try:
             row = predict(model, plan, traffic=variant, **dict(opts, prefill_chunk_size=chunk))
         except Incompatible:
+            continue
+        if row.cards>cards:
             continue
         m = row.metrics
         m["prefill_chunk_size"] = chunk

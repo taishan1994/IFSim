@@ -618,6 +618,12 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
             spec = Proposals(trace, model, plan, serving, **speculation)
         streaming_moves, async_imports = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
                max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background, fabric, spec)
+        from .fleet import running, Empty
+        if running.get() is not None:
+            jobs=[j for j in jobs if j.times]
+            trace=[j.request for j in jobs]
+            if not jobs:
+                raise Empty
     elif distributed:
         from ifsim.serving.dp_schedule import replay_dp
         dp_report = replay_dp(jobs, plan, serving, model, slots, closed_loop, transfer,

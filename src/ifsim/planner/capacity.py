@@ -73,7 +73,11 @@ def capacity(
         opts = {**options, **v}
         info = dict(batch=b, qps=qps, plan=vars(p).copy(), variant=repr(v))
         log.append(info)
-        if p.cards * (traffic.max_replicas if traffic else 1) > cards:
+        spec = (opts.get("experiment") or {}).get("speculation") or {}
+        from ..model.draft import pool_cards
+
+        extra = pool_cards(spec["draft_pool"]) if "draft_pool" in spec else 0
+        if p.cards * (traffic.max_replicas if traffic else 1) + extra > cards:
             info.update(reason="inventory")
             continue
         runs = []
@@ -122,7 +126,7 @@ def capacity(
                     and (max_tpot_ms is None or (a["tpot_ms"] or 0) <= max_tpot_ms)
                     for a in x.requests
                 )
-                total = (cards if inventory else p.cards) * x.elapsed_ms
+                total = (cards if inventory else p.cards + extra) * x.elapsed_ms
                 busy = (
                     sum(a["end_ms"] - a["start_ms"] for a in x.timeline)
                     * p.cards

@@ -488,3 +488,97 @@ class Client(unittest.TestCase):
         )
         self.assertAlmostEqual(r.tpot_ms, 2)
         self.assertGreater(r.ttft_ms, 34)
+
+
+class Fleet(unittest.TestCase):
+    cfg = dict(
+        qps=5000,
+        duration_ms=2,
+        warmup_ms=0,
+        arrivals="regular",
+        max_replicas=2,
+        scale_interval_ms=0.1,
+        idle_ms=0.1,
+        startup_ms=0.2,
+        min_samples=1,
+        trace=True,
+    )
+
+    def test_scale_and_spec(self):
+        opts = dict(
+            plan=s.Plan(pp=2), traffic=self.cfg, integrated=dict(kernel_us=10), output=5
+        )
+        r = price(**opts)
+        a = r.metrics["runs"][0]
+        self.assertGreater(a["starts"], 0)
+        self.assertGreater(a["stops"], 0)
+        self.assertAlmostEqual(
+            a["loaded_bytes"], r.metrics["weights_bytes"] * a["starts"]
+        )
+        self.assertLessEqual(
+            a["loading_card_ms"] + a["busy_card_ms"], a["card_ms"] + 1e-8
+        )
+        self.assertEqual(len(r.requests), 10)
+        self.assertEqual(sum(a["counts"].values()), 10)
+        self.assertIn("backlog_growth", a["violations"])
+        exp = dict(speculation=dict(k=2, acceptance=1))
+        x = price(**opts, experiment=exp)
+        self.assertLess(x.metrics["runs"][0]["rounds"], a["rounds"])
+        self.assertGreater(x.metrics["good_qps"], r.metrics["good_qps"])
+        self.assertTrue(any(t.get("speculation") for t in x.timeline))
+        self.assertEqual(x, price(**opts, experiment=exp))
+
+    def test_timeout_and_limits(self):
+        t = dict(self.cfg, min_replicas=0, timeout_ms=0.01, startup_ms=100)
+        x = price(traffic=t, integrated=True)
+        self.assertEqual(x.metrics["counts"], dict(timeout=10))
+        t = dict(self.cfg, tenants=[dict(name="a", rate_qps=1)])
+        self.assertEqual(
+            price(traffic=t, integrated=True).metrics["counts"]["limited"], 9
+        )
+        x = price(
+            traffic=self.cfg,
+            integrated=dict(kernel_us=10, elastic=dict(timeout_ms=0.001)),
+        )
+        self.assertEqual(x.metrics["counts"], dict(cancelled=10))
+        self.assertTrue(all(len(r["token_ms"]) == 1 for r in x.requests))
+        self.assertFalse(x.metrics["sustainable"])
+
+    def test_slo_inventory(self):
+        opts = dict(
+            prompt=16,
+            output=3,
+            batches=[1],
+            traffic=dict(
+                self.cfg, qps=100, duration_ms=100, max_replicas=1, seeds=(3, 5)
+            ),
+            max_ttft_ms=0.5,
+        )
+        self.assertFalse(
+            s.search(M, 1, integrated=dict(host=dict(schedule_us=1000)), **opts)
+        )
+        exp = dict(
+            speculation=dict(draft=M, draft_pool=dict(workers=1), k=2, acceptance=1)
+        )
+        self.assertFalse(s.search(M, 1, integrated=True, experiment=exp, **opts))
+        r = s.search(M, 2, integrated=True, experiment=exp, **opts)[0]
+        self.assertEqual(r.cards, 2)
+        self.assertEqual([a["speculation"]["seed"] for a in r.metrics["runs"]], [3, 5])
+        self.assertEqual(len(r.requests), 20)
+
+    def test_open_multirank(self):
+        from dataclasses import replace
+
+        m = replace(M, experts=4, top=2, expert_dim=128)
+        r = s.predict(
+            m,
+            s.Plan(dp=2, ep=2),
+            traffic=self.cfg,
+            moe=dict(chunks=1),
+            prompt=16,
+            output=3,
+            integrated=True,
+        )
+        self.assertEqual(r.cards, 8)
+        self.assertEqual(r.metrics["counts"], dict(completed=10))
+        self.assertGreater(r.metrics["runs"][0]["ep"]["assignments"], 0)

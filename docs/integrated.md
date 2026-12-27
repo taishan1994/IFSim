@@ -69,3 +69,20 @@ print(r.execution['integrated_memory'])
 每条输出流先等自己的上一条 CPU 任务完成，再和其他流竞争输出 CPU，每 Token 耗时 $(t_{sample}+t_{detok})/1000$ 毫秒，回传后记为客户端时刻 $e_{ij}$。这里的 CPU 任务是可与后续 GPU 工作重叠的输出处理。逐请求 TTFT 为 $e_{i1}-a_i$，TPOT 为 $(e_{iN}-e_{i1})/(N-1)$。静态整批每一位置取所有请求的最晚完成时刻，client 项记录相对于设备时延的增量。原始设备时刻可在静态 extensions.client.requests 或动态 requests 中的 device_token_ms 查看。动态结果按原请求到达时间重算分布、逐 Token SLO 和总吞吐，客户端排队计入端到端约束。
 
 闭环按 plan.requests 初始化并发，按最后一个 Token 交付时刻释放名额，按最早完成的一组名额重新重放已提交请求。该方法保留混合批次和投机同一时刻发出多个 Token 的情况，代价随补位次数增加，metrics.client.passes 给出重放次数。调度器内部的分块决策仍看 GPU 时钟。
+
+## v2.8.9 开放流量、弹性副本与投机流水
+
+普通 traffic 与 integrated=True 联用时自动采用 elastic。可用 `integrated={'elastic':False}` 保留旧流量引擎。带 PD、Agent 或 prefix_cache 的原有专门场景继续使用各自调度器。本节的副本组是完整 Plan，固定组内可含多个 DP 与 EP。对每个种子先生成到达轨迹，再按同一种子生成逐请求接受路径。例子如下。
+
+```python
+traffic = dict(qps=100, arrivals="regular", duration_ms=100, warmup_ms=0,
+               min_samples=1, min_replicas=1, max_replicas=2, seeds=[3, 7])
+r = s.predict(m, s.Plan(pp=2), prompt=16, output=8, traffic=traffic,
+              experiment={"speculation":{"k":2,"acceptance":0.7}},
+              integrated={"elastic":{"microbatch_size":1,"timeout_ms":50}})
+print(r.metrics["good_qps"], r.metrics["sustainable"])
+```
+
+每个到达先经过可选 host 输入队列，再检查租户令牌桶、队列上限、过载保护与排队截止。按 FCFS、优先级或加权虚拟完成标签选取，满足租户保留和并发上限后绑定就绪 DP。每隔 scale_interval_ms 把所需副本数设为活动与等待请求之和除以 target_slots 后上取整，限制在副本范围内。默认槽数为 plan.requests。冷启动后按同时读取的实例数平分 storage_gbs，并受 host_gbs 与最慢 GPU 写入限制。没有在途请求或迁移的空闲副本可缩容，重新启动清空图池和调度历史。
+
+每个流水段按实际编译结果推进。可选 timeout_ms 由原始到达算起，超时在下一次输出或投机提交时取消，已发工作计费。最后一跳传输超时同样算失败。每个种子独立检查到达队列积压、前后半窗平均排队、成功率、丢弃率及租户约束。到达队列用原始到达分组，good_qps 只数观测窗内完成且 TTFT 与最大 Token 间隔达标的请求，output_tps 按客户端交付数，input_tps 按完成的实际 Prefill 行数。卡时覆盖预热、冷启动和排空，独立 Draft 池按配置上限保留库存。设置 traffic.trace=True 可查每次扩缩容和微批流水。

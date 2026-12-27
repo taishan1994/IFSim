@@ -18,6 +18,12 @@ def extended_predict(fn):
             theory = options.pop("theory")
             return attach(wrapped(model,plan,**options),model,options,theory)
         experiment = options.pop("experiment", None)
+        from .integration import current
+        policy = current()
+        use_fleet = policy and policy.elastic and options.get("traffic") is not None and all(
+            options.get(k) is None for k in ("pd","prefix_cache","agent"))
+        if use_fleet:
+            open_experiment, experiment = experiment, None
         if (
             isinstance(experiment, dict)
             and isinstance(experiment.get("speculation"), dict)
@@ -167,8 +173,10 @@ def extended_predict(fn):
             return x
 
         def execute(inputs):
-            from .integration import current
             cfg=current()
+            if use_fleet:
+                from ifsim.serving.fleet import simulate
+                return simulate(model,plan,inputs,open_experiment,cfg)
             if cfg and cfg.host:
                 from ifsim.serving.client import serve
                 return serve(evaluate,plan,inputs,cfg.host)

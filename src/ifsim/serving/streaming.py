@@ -35,6 +35,8 @@ def replay(
     fabric,
     spec=None,
 ):
+    from .fleet import running
+    fleet=running.get()
     dynamic = spec is not None or serving.kv_lookahead is not None
     held = {}
 
@@ -144,6 +146,18 @@ def replay(
             j.migrations += 1
             j.last_move = sum(steps)
             busy.remove(j.request.id)
+        next_fleet=inf
+        if fleet:
+            next_fleet=fleet.tick(now,waiting,active,copying)
+            for d in fleet.reset:
+                seen[d].clear()
+                history[d].clear()
+                steps[d]=0
+                if pools:
+                    from ifsim.execution_engine.graph_pool import GraphPool
+                    old=pools[d]
+                    pools[d]=GraphPool(old.cfg,old.stages,plan.ep,old.capacity,old.arena)
+            fleet.reset.clear()
         if not active and not waiting:
             break
         bg = [background.state(d, now) if background else None for d in range(plan.dp)]
@@ -177,10 +191,15 @@ def replay(
                 j.request.arrival_ms,
             )
         )
+        if fleet:
+            waiting.sort(key=fleet.order)
         for j in waiting[:]:
             if j.request.arrival_ms > now:
                 break
-            if serving.dp_policy == "least_loaded" and not j.initial_prediction:
+            if fleet:
+                if not fleet.select(j,active,counts,reserved,slots,free):
+                    continue
+            elif serving.dp_policy == "least_loaded" and not j.initial_prediction:
                 j.replica = min(
                     range(plan.dp),
                     key=lambda x: (min(counts[x]), sum(reserved[x]), free[x][0]),
@@ -196,6 +215,7 @@ def replay(
             ]
             if (
                 not choices
+                and not fleet
                 and policy == "priority"
                 and preemption == "recompute"
                 and (limit is None or pages(j) <= limit)
@@ -222,12 +242,15 @@ def replay(
             reserved[d][i] += pages(j)
             active[j.request.id] = j
             waiting.remove(j)
+            if fleet:
+                fleet.accept(j)
             if not j.initial_prediction:
                 j.initial_prediction = j.prediction
         wake = min(
             (j.request.arrival_ms for j in waiting if j.request.arrival_ms > now),
             default=inf,
         )
+        wake=min(wake,next_fleet)
         if spec and spec.ready:
             wake = min(wake, min(spec.ready.values()))
         if inflight:
@@ -251,6 +274,7 @@ def replay(
                 transfer,
                 now,
                 copying,
+                fleet.warmed if fleet else None,
             )
             if not move:
                 break
@@ -530,6 +554,7 @@ def choose_copy(
     transfer,
     now,
     copying,
+    allowed=None,
 ):
     loads = {(d, i): 0 for d, row in enumerate(counts) for i in range(len(row))}
     for j in active.values():
@@ -555,6 +580,7 @@ def choose_copy(
             benefit = min(rem, loads[src] - load - rem)
             if (
                 mode == "off"
+                or (allowed is not None and d not in allowed)
                 or benefit <= 0
                 or counts[d][i] >= slots
                 or (limit is not None and reserved[d][i] + pages(j) > limit)

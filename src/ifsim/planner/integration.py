@@ -218,10 +218,25 @@ class Host:
 
 
 @dataclass(frozen=True)
+class Elastic:
+    microbatch_size: int | None = None
+    timeout_ms: float | None = None
+
+    def __post_init__(self):
+        from ifsim.hardware.core import positive
+
+        if self.microbatch_size is not None:
+            dimensions(microbatch_size=self.microbatch_size)
+        if self.timeout_ms is not None:
+            positive(timeout_ms=self.timeout_ms)
+
+
+@dataclass(frozen=True)
 class Integration:
     auto: bool = True
     kernel_us: float = 0
     trace: bool = False
+    elastic: object = None
     host: object = None
     arena: object = None
     network: object = None
@@ -234,6 +249,7 @@ class Integration:
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
         nonnegative(kernel_us=self.kernel_us)
+        section(self, "elastic", Elastic, self.auto)
         section(self, "host", Host, False)
         section(self, "arena", Arena, self.auto)
         section(self, "network", Network, self.auto)
