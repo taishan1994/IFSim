@@ -5,7 +5,7 @@ from dataclasses import replace
 from math import ceil, log2
 
 from ifsim.core import dimensions, positive
-from ifsim.extensions.engine import charge, device
+from ifsim.execution_engine.accounting import charge, device
 
 
 def apply(

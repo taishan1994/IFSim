@@ -4,7 +4,7 @@ from itertools import product
 from math import isfinite
 
 from ifsim.core import dimensions, positive
-from ifsim.extensions.engine import charge
+from ifsim.execution_engine.accounting import charge
 from ifsim.execution_engine.graph import schedule
 
 

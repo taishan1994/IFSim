@@ -151,3 +151,30 @@ class Architecture(unittest.TestCase):
 
         self.assertIs(AttentionConfig, sim.AttentionConfig)
         self.assertTrue(callable(sim.attention))
+
+    def test_continuous_frontier_cost(self):
+        rows = sim.search(
+            model,
+            2,
+            batches=[1],
+            pp_sizes=[1],
+            tp_sizes=[1],
+            experiment={
+                "speculation": {
+                    "k": 2,
+                    "draft": model,
+                    "draft_pool": {"workers": 1},
+                    "seeds": [1, 2],
+                    "acceptance": 0.5,
+                }
+            },
+            requests=[sim.Request("q", 8, 5)],
+            frontier={"hourly": 3.6},
+        )
+        result = rows[0]
+        report = result.metrics["frontier"]
+        self.assertTrue(report["pareto"])
+        self.assertAlmostEqual(
+            report["samples"]["base"]["cost"], 2 * result.elapsed_ms * 1e-6
+        )
+        self.assertFalse(sim.search(model, 1, batches=[1], max_ttft_ms=1e-12))

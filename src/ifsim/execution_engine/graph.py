@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 
 from ifsim.core import positive
 from .arbitration import rates
-from ifsim.extensions.engine import charge
+from ifsim.execution_engine.accounting import charge
 
 
 def serial_graph(program):

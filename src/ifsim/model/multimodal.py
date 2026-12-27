@@ -5,7 +5,7 @@ from math import ceil
 
 from ifsim.core import dimensions, positive
 from ifsim.serving.schedule import Incompatible
-from ifsim.extensions.engine import charge, device
+from ifsim.execution_engine.accounting import charge, device
 
 
 def apply(r, m, o, vision=None, adapters=(), models=(), load_gbs=32):

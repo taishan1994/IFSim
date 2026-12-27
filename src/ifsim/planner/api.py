@@ -1,0 +1,369 @@
+"""Opt-in Planner extensions. Keep all legacy calls on their original paths."""
+
+import itertools
+from dataclasses import replace
+from functools import wraps
+
+from ifsim.serving.continuous import distribution
+from ..core import positive
+
+
+def token_metrics(rows, slo):
+    limits = {"mean_tpot_ms", "max_itl_ms", "p99_itl_ms", "mean_ttft_ms"}
+    if set(slo) - limits:
+        raise ValueError("unknown token SLO")
+    positive(**slo)
+    gaps = []
+    means = []
+    first = []
+    ttft = []
+    for row in rows:
+        if "token_ms" not in row:
+            continue
+        times = row["token_ms"]
+        ttft.append(row["ttft_ms"])
+        if len(times) > 1:
+            g = [b - a for a, b in itertools.pairwise(times)]
+            gaps.extend(g)
+            first.append(g[0])
+            means.append(sum(g) / len(g))
+
+    def avg(xs):
+        return sum(xs) / len(xs) if xs else None
+
+    itl = distribution(gaps)
+    values = {
+        "mean_tpot_ms": avg(means),
+        "max_itl_ms": max(gaps, default=None),
+        "p99_itl_ms": itl["p99"] if itl else None,
+        "mean_ttft_ms": avg(ttft),
+    }
+    return dict(
+        **values,
+        itl_ms=itl,
+        token_weighted_ms=avg(gaps),
+        first_gap_ms=distribution(first),
+        requests=len(ttft),
+        intervals=len(gaps),
+        met=all(values[k] is None or values[k] <= v + 1e-9 for k, v in slo.items()),
+    )
+
+
+def extended_predict(fn):
+    @wraps(fn)
+    def wrapped(model, plan=None, **options):
+        from ..config import Plan
+
+        plan = Plan() if plan is None else plan
+        experiment = options.pop("experiment", None)
+        if (
+            isinstance(experiment, dict)
+            and isinstance(experiment.get("speculation"), dict)
+            and "seeds" in experiment["speculation"]
+        ):
+            from ..validation.ensemble import ensemble
+
+            return ensemble(wrapped, model, plan, options, experiment)
+        review = options.pop("review_decode", False)
+        audit = options.pop("_candidate_log", None)
+        slo = options.pop("token_slo", None)
+        static = all(
+            options.get(k) is None
+            for k in ("traffic", "requests", "pd", "prefix_cache", "agent")
+        )
+        if not static and isinstance(experiment, dict) and "architecture" in experiment:
+            experiment = dict(experiment)
+            config = experiment.pop("architecture")
+            if (
+                set(config) != {"layers"}
+                or options.get("requests") is None
+                or any(
+                    options.get(k) is not None
+                    for k in ("traffic", "pd", "agent", "prefix_cache")
+                )
+            ):
+                raise ValueError(
+                    "dynamic architecture requires a continuous trace and explicit layers"
+                )
+            options["_layers"] = config["layers"]
+            experiment = experiment or None
+        if (
+            options.get("requests") is not None
+            and isinstance(experiment, dict)
+            and "speculation" in experiment
+        ):
+            experiment = dict(experiment)
+            spec = experiment.pop("speculation")
+            if (
+                not isinstance(spec, dict)
+                or "k" not in spec
+                or set(spec)
+                - {
+                    "k",
+                    "heads",
+                    "draft",
+                    "draft_pool",
+                    "tree",
+                    "verify_kernel",
+                    "tree_tile",
+                    "width_model",
+                    "nodes",
+                    "tree_policy",
+                    "seed",
+                    "accepted",
+                    "request_paths",
+                    "acceptance",
+                    "rollback_us",
+                }
+            ):
+                raise ValueError(
+                    "dynamic speculation requires k and a supported proposal configuration"
+                )
+            from ..core import dimensions as check
+
+            check(k=spec["k"], heads=spec.get("heads", 1))
+            if "draft_pool" in spec and (
+                "draft" not in spec or not isinstance(spec["draft_pool"], dict)
+            ):
+                raise ValueError("draft_pool requires draft and pool settings")
+            if "draft" in spec and "heads" in spec:
+                raise ValueError("choose draft or heads")
+            options["_speculation"] = spec
+            pipe = {
+                "microbatch_size": plan.batch,
+                "streaming": True,
+                **experiment.get("pipeline", {}),
+            }
+            if not pipe["streaming"]:
+                raise ValueError("dynamic speculation requires streaming")
+            experiment["pipeline"] = pipe
+        if (
+            options.get("requests") is not None
+            and isinstance(experiment, dict)
+            and set(experiment) == {"pipeline"}
+            and "microbatch_size" in experiment["pipeline"]
+            and set(experiment["pipeline"]) <= {"microbatch_size", "streaming"}
+            and all(
+                options.get(k) is None
+                for k in ("traffic", "pd", "prefix_cache", "agent")
+            )
+        ):
+            from ..core import dimensions
+
+            size = experiment["pipeline"]["microbatch_size"]
+            dimensions(microbatch_size=size)
+            cuda = options.get("cuda")
+            if cuda and any(
+                (cuda if isinstance(cuda, dict) else vars(cuda)).get(k)
+                for k in (
+                    ("kernel_trace",)
+                    if experiment["pipeline"].get("streaming")
+                    else ("kernel_trace", "copy_streams", "dma_engines")
+                )
+            ):
+                raise ValueError(
+                    "pipeline uses stage events instead of serial kernel replay"
+                )
+            streaming = experiment["pipeline"].get("streaming", False)
+            if type(streaming) is not bool:
+                raise ValueError("streaming must be boolean")
+            options["_streaming"] = streaming
+            options["_microbatch"] = size
+            experiment = None
+        if not static and isinstance(experiment, dict) and set(experiment) == {"graph"}:
+            config = experiment["graph"]
+            if not isinstance(config, dict) or set(config) - {
+                "prefill",
+                "decode",
+                "mixed",
+            }:
+                raise ValueError("expected dynamic phase graphs")
+            options["_round_graph"] = config
+            experiment = None
+        if experiment is not None and not static:
+            raise ValueError("experiment requires static Planner inputs")
+        assumptions = None
+        if static and isinstance(experiment, dict) and "assumptions" in experiment:
+            from ifsim.planner.assumptions import resolve
+
+            experiment = dict(experiment)
+            assumptions = resolve(options, experiment, **experiment.pop("assumptions"))
+        if static and isinstance(experiment, dict) and "architecture" in experiment:
+            options["_layers"] = experiment["architecture"].get("layers")
+        if static and slo is not None:
+            options["exact_decode"] = True
+        if review:
+            if not static:
+                raise ValueError("review_decode requires static input")
+            options["exact_decode"] = True
+        try:
+            result = fn(model, plan, **options)
+            if experiment is not None:
+                from ifsim.planner.engine import run
+
+                result = run(result, model, options, experiment)
+        except ValueError as exc:
+            if audit is not None:
+                audit[0].append({"plan": vars(plan), "reason": str(exc)})
+            raise
+        if review:
+            approximate = fn(model, plan, **dict(options, exact_decode=False))
+            if experiment is not None:
+                approximate = run(
+                    approximate, model, dict(options, exact_decode=False), experiment
+                )
+            window = options.get("sliding_window", model.window)
+            if window is None:
+                window = model.window
+            prompt = options.get("prompt", 512)
+            segments = []
+            for i, gap in enumerate(result.decode_intervals, 1):
+                length = prompt + i
+                page = (length - 1) // options.get("block", 1)
+                key = (
+                    bool(window and length >= window),
+                    page if options.get("attention_backend") == "paged" else None,
+                )
+                if not segments or key != segments[-1]["key"]:
+                    segments.append({"key": key, "start": i, "steps": 0, "ms": 0.0})
+                segments[-1]["steps"] += 1
+                segments[-1]["ms"] += gap
+            info = {
+                "midpoint_ms": approximate.tpot_ms,
+                "exact_ms": result.tpot_ms,
+                "segments": segments,
+                "relative_error": approximate.tpot_ms / result.tpot_ms - 1
+                if result.tpot_ms
+                else None,
+            }
+            result = replace(
+                result, extensions={**result.extensions, "decode_review": info}
+            )
+            if audit is not None:
+                log, limits = audit
+                reason = "oom" if not result.fits else "accepted"
+                for k, v in [
+                    ("max_ttft_ms", result.ttft_ms),
+                    ("max_tpot_ms", result.tpot_ms),
+                    ("max_mixed_ms", result.mixed_max_ms),
+                ]:
+                    if (
+                        limits.get(k) is not None
+                        and (v or 0) > limits[k]
+                        and result.fits
+                    ):
+                        reason = k
+                        break
+                log.append(dict(plan=vars(plan), reason=reason, **info))
+        if assumptions is not None:
+            seconds = (
+                (
+                    result.ttft_ms
+                    + ((result.tpot_ms or 0) * (options.get("output", 128) - 1))
+                )
+                * plan.cards
+                / (1000 * plan.requests)
+            )
+            assumptions["joules_per_watt_per_request"] = seconds
+            result = replace(
+                result, extensions={**result.extensions, "assumptions": assumptions}
+            )
+        if slo is None:
+            return result
+        if static:
+            t = result.ttft_ms
+            times = [t]
+            for gap in result.decode_intervals:
+                times.append(times[-1] + gap)
+            if "pipeline" in result.extensions:
+                pp = result.extensions["pipeline"]
+                report = token_metrics(
+                    [
+                        {"token_ms": row, "ttft_ms": row[0]}
+                        for row, b in zip(
+                            pp["token_ms"], pp.get("token_weights", pp["batches"])
+                        )
+                        for _ in range(b)
+                    ],
+                    slo,
+                )
+            else:
+                report = token_metrics([{"token_ms": times, "ttft_ms": t}], slo)
+            if (
+                audit is not None
+                and not report["met"]
+                and audit[0][-1]["reason"] == "accepted"
+            ):
+                audit[0][-1]["reason"] = "token_slo"
+            report["synchronous_requests"] = plan.requests
+            return replace(result, extensions={**result.extensions, "tokens": report})
+        rows = result.requests
+        if getattr(result, "traffic", None):
+            cfg = result.traffic
+            rows = [r for r in rows if cfg.warmup_ms <= r["arrival_ms"] < cfg.horizon]
+        report = token_metrics(rows, slo)
+        if getattr(result, "traffic", None) and result.traffic.slo_scope == "per_seed":
+            report["by_seed"] = {
+                str(seed): token_metrics([x for x in rows if x["seed"] == seed], slo)
+                for seed in result.traffic.seeds
+            }
+            report["met"] = all(x["met"] for x in report["by_seed"].values())
+        result.metrics["tokens"] = report
+        return result
+
+    return wrapped
+
+
+def extended_search(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        robust = kwargs.pop("frontier", None)
+        if robust is not None:
+            from ifsim.planner.frontier import frontier
+
+            return frontier(wrapped, args, kwargs, **robust)
+        holdout = kwargs.pop("holdout_seeds", None)
+        if holdout is not None:
+            from ifsim.serving.traffic import TrafficConfig
+
+            train = kwargs.get("traffic")
+            if isinstance(train, dict):
+                train = TrafficConfig(**train)
+            if not isinstance(train, TrafficConfig) or set(holdout) & set(train.seeds):
+                raise ValueError(
+                    "independent holdout seeds require traffic and disjoint seeds"
+                )
+            test = replace(train, seeds=tuple(holdout))
+        log = kwargs.pop("candidate_log", None)
+        if log is not None:
+            if not isinstance(log, list):
+                raise ValueError("candidate_log must be a list")
+            kwargs.update(review_decode=True, _candidate_log=(log, dict(kwargs)))
+        rows = fn(*args, **kwargs)
+        if kwargs.get("token_slo") is not None:
+            rows = [
+                r
+                for r in rows
+                if getattr(r, "extensions", getattr(r, "metrics", {}))["tokens"]["met"]
+            ]
+        if holdout is not None:
+            checks = wrapped(*args, **dict(kwargs, traffic=test))
+
+            def key(row):
+                return (
+                    row.plan,
+                    replace(row.traffic, seeds=(0,)),
+                    repr(getattr(row, "pd", None)),
+                    repr(row.metrics.get("cache")),
+                    row.metrics.get("prefill_chunk_size"),
+                )
+
+            by_key = {key(row): row.metrics["search_metrics"] for row in checks}
+            rows = [row for row in rows if key(row) in by_key]
+            for row in rows:
+                row.metrics["holdout"] = dict(
+                    seeds=list(test.seeds), **by_key[key(row)]
+                )
+        return rows
+
+    return wrapped

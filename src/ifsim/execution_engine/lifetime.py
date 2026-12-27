@@ -5,7 +5,7 @@ from dataclasses import replace
 from math import ceil, isfinite
 
 from ifsim.core import dimensions
-from ifsim.extensions.engine import device
+from ifsim.execution_engine.accounting import device
 
 
 def apply(

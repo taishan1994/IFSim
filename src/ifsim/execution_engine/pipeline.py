@@ -6,7 +6,7 @@ from heapq import heappop, heappush
 
 from ifsim.core import dimensions, positive
 from ifsim.execution_engine.cuda import CudaConfig
-from ifsim.extensions.engine import charge
+from ifsim.execution_engine.accounting import charge
 
 
 def balance(costs, pp):

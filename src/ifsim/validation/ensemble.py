@@ -265,7 +265,7 @@ def ensemble(predict, model, plan, options, experiment):
         "trace_seed": seeds[rep],
         "pooled_tps": rate,
     }
-    from ..extensions import token_metrics
+    from ..planner.api import token_metrics
 
     rows = []
     for x in runs:

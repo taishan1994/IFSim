@@ -10,7 +10,7 @@ from random import Random
 from ifsim.config import Model
 from ifsim.core import dimensions
 from ifsim.serving.schedule import Incompatible
-from ifsim.extensions.engine import charge, device
+from ifsim.execution_engine.accounting import charge, device
 
 
 def independent(
