@@ -43,16 +43,50 @@ def parameters(model):
                 routed_expert_weights=expert*m.experts, by_module=dict(groups))
 
 
+def _inventory(m, p, options):
+    from ifsim.model.architecture import compile_layers
+
+    specs = ((options.get("experiment") or {}).get("architecture") or {}).get("layers")
+    if specs is None:
+        return parameters(m), []
+    compiled = compile_layers(m, p, specs)
+    groups = Counter(embedding=m.vocab*m.hidden, final_norm=m.hidden,
+                     head=0 if m.tied else m.vocab*m.hidden)
+    rows = []
+    idle = experts = 0
+    for i, (z, tag) in enumerate(compiled):
+        count = 0
+        for op in layer(z, Plan(), tag or bool(z.experts), 1, False, 2, 2,
+                        detailed=bool(m.layer_types or options.get("detailed"))):
+            if op.weights:
+                groups[f"{i}.{op.name}"] += op.weights
+                count += op.weights
+        if z.experts:
+            one = 3*z.hidden*z.expert_dim
+            idle += one*(z.experts-z.top)
+            experts += one*z.experts
+        width = kv_width(z, options.get("kv_dtype", "bf16"), options.get("kv_group_size"))
+        n = z.latent+z.rope+z.index_dim if z.latent else 2*kv_heads(z, p)*z.dim
+        kv = 0 if tag == "linear_attention" else width*n*p.batch/p.kv_ranks
+        rows.append(dict(layer=i, attention=specs[i]["attention"], logical=count,
+                         kv_bytes_per_position=kv, experts=z.experts, window=z.window))
+    total = sum(groups.values())
+    active = total-idle-(0 if m.tied else (m.vocab-1)*m.hidden)
+    return dict(total=total, active_per_token=active, routed_layers=sum(bool(z.experts) for z,_ in compiled),
+                routed_expert_weights=experts, by_module=dict(groups)), rows
+
+
 def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
     """Single-plan accounting, thresholds and conditional estimates."""
     m, p = model, plan
     if options.get("sliding_window") is not None:
         m = replace(m, window=options["sliding_window"])
     result = predict(m, p, **options)
+    inventory, layers = _inventory(m, p, options)
     if options.get("traffic") is not None or options.get("requests") is not None or options.get("pd") is not None or options.get("prefix_cache") is not None:
         if overlap_fraction:
             raise ValueError("continuous replay uses serial kernel timing")
-        return dict(prediction=asdict(result), parameters=parameters(m))
+        return dict(prediction=asdict(result), parameters=inventory)
     device = options.get("device", DEVICES["h100"])
     dtype = options.get("dtype", "bf16")
     w = WIDTH[dtype]
@@ -77,12 +111,21 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
         critical = tensor_crossover(k, n, spec, hw)
     else:
         critical = critical_rows(n, k, hw, w)
-    report = dict(prediction=asdict(result), parameters=parameters(m),
+    report = dict(prediction=asdict(result), parameters=inventory,
                   global_requests=p.requests, cards=p.cards, peak_gib=result.peak.total/GIB,
                   ridge_flop_per_byte=hw.tensor/hw.hbm,
                   projection=name, critical_projection_rows=critical,
                   kv_bytes_per_position=per_position,
                   resident_parameters_by_stage=list(result.stage_parameters))
+    if layers:
+        per_position = sum(x["kv_bytes_per_position"] for x in layers)
+        for item, info in zip(layers, result.extensions["architecture"]["layers"]):
+            item.update({k:info[k] for k in ("stage","storage","cache_bytes","state_bytes","weights") if k in info})
+        report.update(layers=layers, kv_bytes_per_position=per_position,
+                      resident_storage_by_stage=list(result.stage_storage))
+        # No single projection describes mixed layer geometries.
+        report.pop("critical_projection_rows")
+        report["projection"] = "per_layer"
     report["schedule"] = dict(chunks=len(result.chunk_report),
                               prefill_tokens=sum(r["query"] for r in result.chunk_report)*p.requests,
                               background_tokens=result.background_tokens,
@@ -95,12 +138,12 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
         report["conversion_tops"] = (hw.conversion or hw.scalar)/1e12
         report["quantization"] = dict(default=asdict(policy(quant or "bf16")),
                                       overrides={k: asdict(policy(v)) for k, v in overrides.items()})
-    if m.layer_types:
+    if m.layer_types and not layers:
         report["gdn_state_bytes"] = sum(v for k, v in result.prefill_work.items()
                                         if k.endswith(".state_bytes"))
         report["gdn_layers"] = m.gdn_layers
         report["gated_gqa_layers"] = m.layers-m.gdn_layers
-    if m.experts:
+    if m.experts and not layers:
         report["decode_expert_coverage_per_group"] = expert_coverage(
             m.experts, m.top, p.batch*p.ep)
     for phase, times, work in (("prefill", result.prefill_ms, result.prefill_work),
@@ -125,7 +168,7 @@ def analyze(model, plan=Plan(), *, overlap_fraction=0, **options):
                 report[phase+"_scenario_ms"]["cuda_submit"] = submit
             if options.get("moe") is not None:
                 report[phase+"_scenario_ms"].update(moe_hidden=hidden, scheduled=sum(times.values()))
-    if not m.latent and result.decode_work and result.background_tokens <= sum(
+    if not layers and not m.latent and result.decode_work and result.background_tokens <= sum(
             r["decode_batch"] for r in result.chunk_report)*p.dp*p.ep:
         # Compare local matrix weight traffic against the history read across all layers.
         accessed = result.decode_work["matrix_bytes"]

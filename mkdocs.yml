@@ -42,6 +42,7 @@ nav:
   - 快速开始: index.md
   - 从算子到多机的统一公式: unified.md
   - 架构与计算约定: architecture.md
+  - v2 理论建模与验证: theory-v2.md
   - 纯理论分析:
       - Planner 理论模型扩展: extensions.md
       - 分析报告与参数扫描: analysis.md
