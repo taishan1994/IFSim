@@ -53,6 +53,7 @@ def extended_predict(fn):
         from ..config import Plan
 
         plan = plan or Plan()
+        experiment = options.pop("experiment", None)
         review = options.pop("review_decode", False)
         audit = options.pop("_candidate_log", None)
         slo = options.pop("token_slo", None)
@@ -65,12 +66,20 @@ def extended_predict(fn):
             options["exact_decode"] = True
         try:
             result = fn(model, plan, **options)
+            if experiment is not None:
+                from .engine import run
+
+                if not static:
+                    raise ValueError("experiment requires static Planner inputs")
+                result = run(result, model, options, experiment)
         except ValueError as exc:
             if audit is not None:
                 audit[0].append(dict(plan=vars(plan), reason=str(exc)))
             raise
         if review:
             approximate = fn(model, plan, **dict(options, exact_decode=False))
+            if experiment is not None:
+                approximate = run(approximate, model, dict(options, exact_decode=False), experiment)
             window = options.get("sliding_window", model.window)
             if window is None:
                 window = model.window

@@ -29,3 +29,7 @@ print(r.extensions["tokens"])
 ## v1.15.12 跨入口对照
 
 `ifsim.crosscheck(m, prompt=32, output=4)` 以相同硬件、单请求、无前缀共享条件运行静态逐步、连续批处理和单 H。`snapshot` 记录配置与种子，`deltas_ms` 比较首 token 和步均值，`aligned` 同时检查输出间隔数与绝对误差。该基准用于同条件回归，真实异构部署无需强制对齐。
+
+## v1.16.0 统一依赖图与资源仲裁
+
+静态 predict、analyze、search 使用 `experiment={"graph":{"prefill":[{"id":"copy","ms":2,"load":{"hbm":1}}]}}`，命令行使用 --experiment JSON文件。报告位于 extensions.graph。prefill 和 decode 可分别设置。节点提供 deps、stream 与资源占比 load；operator 可引用阶段账本中的 GEMM、Attention 或通信项并替换原耗时，不得重复引用。未引用的项目仍串行，显式 ms 为附加工作。默认图按原账本串行展开。独立节点按共享容量最大最小公平推进，输出资源忙时、含争用的完成时间及依赖关键路径。图粒度是汇总算子或用户拆分的事件，开放流量仍走原事件时钟。

@@ -48,3 +48,16 @@ class ExtensionTests(unittest.TestCase):
             x = crosscheck(M, prompt=32, output=n)
             self.assertTrue(x["aligned"], x["deltas_ms"])
             self.assertEqual(x["rows"]["hybrid"]["intervals"], n - 1)
+
+    def test_graph(self):
+        from ifsim.extensions.graph import schedule
+
+        nodes = [dict(id="gemm", ms=2, load={"hbm": 1}), dict(id="dma", ms=2, load={"hbm": 1})]
+        self.assertEqual(schedule(nodes)["ms"], 4)
+        nodes[1]["load"] = {"nic": 1}
+        self.assertEqual(schedule(nodes)["ms"], 2)
+        x = predict(M, experiment={"graph": {"prefill": nodes}})
+        self.assertAlmostEqual(x.ttft_ms, predict(M).ttft_ms + 2)
+        with self.assertRaises(ValueError):
+            schedule([dict(id=1, ms=2, deps=[1])])
+        self.assertAlmostEqual(predict(M, experiment={"graph": {}}).ttft_ms, predict(M).ttft_ms)
