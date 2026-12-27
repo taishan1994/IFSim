@@ -605,6 +605,66 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v1207-pp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.7 不排空的 PP 连续调度
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1208" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.8 投机解码各微批独立接受路径
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1209-cppcpdcp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.9 逐层架构与 CP、PCP、DCP
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12010-grouped-moe-cp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.10 逐层 Grouped MoE 与 CP 联合计费
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12011-cpgrouped-moe-graph" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.11 逐层架构联合 CP、Grouped MoE 与 Graph 私有池
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="v1.20.11 逐层架构联合 CP、Grouped MoE 与 Graph 私有池">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      如何核对池大小
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2888,6 +2948,66 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#v1207-pp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.7 不排空的 PP 连续调度
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1208" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.8 投机解码各微批独立接受路径
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v1209-cppcpdcp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.9 逐层架构与 CP、PCP、DCP
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12010-grouped-moe-cp" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.10 逐层 Grouped MoE 与 CP 联合计费
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#v12011-cpgrouped-moe-graph" class="md-nav__link">
+    <span class="md-ellipsis">
+      v1.20.11 逐层架构联合 CP、Grouped MoE 与 Graph 私有池
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="v1.20.11 逐层架构联合 CP、Grouped MoE 与 Graph 私有池">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      如何核对池大小
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2916,6 +3036,7 @@
 <span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">extensions</span><span class="p">[</span><span class="s2">"tokens"</span><span class="p">])</span>
 </code></pre></div>
 <h2 id="_1">如何选择入口<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>运行 <code>python examples/planner_joint.py</code> 可复核不排空流水、独立接受路径和逐层混合并行三个算例。</p>
 <table>
 <thead>
 <tr>
@@ -2947,7 +3068,7 @@
 </tr>
 </tbody>
 </table>
-<p>静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 可按 v1.20.4 的同步验证策略组合。开放流量和 PD 支持分阶段依赖图，见 v1.20.2。</p>
+<p>静态扩展按原账本加减耗时。原始算子明细仍作为对照，通用 Decode 增量按每步相同处理，单独生成时间线的模块以其报告为准。不同模块不能重复替换同一阶段的同一算子。pipeline 和 speculation 可按 v1.20.4 的同步策略或 v1.20.8 的独立路径组合。开放流量和 PD 支持分阶段依赖图，见 v1.20.2。</p>
 <p>在已安装当前版本的环境里，从仓库根目录运行以下命令。</p>
 <div class="highlight"><pre><span></span><code>ifsim<span class="w"> </span>analyze<span class="w"> </span>examples/qwen3-8b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--batch<span class="w"> </span><span class="m">4</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">128</span><span class="w"> </span>--output<span class="w"> </span><span class="m">16</span><span class="w"> </span>--experiment<span class="w"> </span>examples/graph-lifetime.json<span class="w"> </span>--review-decode
 ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--cards<span class="w"> </span><span class="m">1</span><span class="w"> </span>--batches<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="m">4</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">128</span><span class="w"> </span>--output<span class="w"> </span><span class="m">16</span><span class="w"> </span>--frontier<span class="w"> </span>examples/frontier.json
@@ -3018,11 +3139,11 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <h2 id="v1202">v1.20.2 动态批次执行依赖图<a class="headerlink" href="#v1202" title="Permanent link">&para;</a></h2>
 <p>在 requests、PD、Prefix、Agent 和开放流量共用的轮次计费入口传入 <code>experiment={"graph":{"prefill":[{"id":"dma","ms":1}],"decode":[],"mixed":[]}}</code>。各 EP rank 先按真实 lane 形状计价，再把命中的 operator 总时长替换为共享资源 DAG 的完工时间，最后取最慢 rank。未配置的阶段保留原时钟，混合轮不重复套用纯 P 或 D。显式 ms 是新增事件。连续批次 timeline 和启用 trace 的 PD 事件含 graph，ops_ms.graph_delta 为净增量。逐层 PD 的 DMA 仲裁按调整后的轮长等比例映射原内核边界，未推导单个辅助节点的 HBM 字节。</p>
 <h2 id="v1203-ep">v1.20.3 连续流水逐微批提交与 EP 屏障<a class="headerlink" href="#v1203-ep" title="Permanent link">&para;</a></h2>
-<p><code>experiment={"pipeline":{"microbatch_size":1}}</code> 配合 requests 使用。每个微批从各 EP 源最多取指定条数，保留整轮 KV 页，重新分配专家并按阶段取各 rank 最大耗时。设阶段服务时间为 t，完成时刻 F(i,s)=max(F(i−1,s),F(i,s−1))+t(i,s)。请求实际发出时间为整轮结束减去末微批和该微批的完工差，TTFT、ITL 与违约记录均使用该时间。timeline 内 pipeline.release_ms 是相对流水起点的偏移，expert_groups 给出分组路由。下一轮调度仍在流水排空后执行。支持整轮 CUDA Graph 提交，关闭串行 kernel_trace、copy_streams 与 dma_engines。</p>
+<p><code>experiment={"pipeline":{"microbatch_size":1}}</code> 配合 requests 使用。每个微批从各 EP 源最多取指定条数，保留整轮 KV 页，重新分配专家并按阶段取各 rank 最大耗时。设阶段服务时间为 t，完成时刻 F(i,s)=max(F(i−1,s),F(i,s−1))+t(i,s)。请求实际发出时间为整轮结束减去末微批和该微批的完工差，TTFT、ITL 与违约记录均使用该时间。timeline 内 pipeline.release_ms 是相对流水起点的偏移，expert_groups 给出分组路由。默认排空后补位。设置 streaming=True 可使用 v1.20.7 的事件调度。支持整轮 CUDA Graph 提交，关闭串行 kernel_trace、copy_streams 与 dma_engines。</p>
 <h2 id="v1204-pp">v1.20.4 PP 与投机解码共用验证时钟<a class="headerlink" href="#v1204-pp" title="Permanent link">&para;</a></h2>
 <p>以 batch=3、pp=2 为例，传入 <code>experiment={"pipeline":{"batches":[1,2]},"speculation":{"k":2,"acceptance":0.7}}</code>。先计整批 Draft 初始化，再流水执行目标 Prefill。每个可达深度 h 用 1+Σwidth 个查询重新生成 Verify 各阶段内核，按微批流水排队。每轮时间为整批提议耗时 + Verify 末微批完工时间 + 拒绝节点数 × rollback_us/1000。所有微批共享接受路径，验证结束后同步提交，首 token 则按各自 Prefill 完工时间可见。verify_flows 记录各深度的局部事件，pipeline.token_ms 是期望释放时刻，概率输入下的分位数仅描述期望时间线。需要确定性路径时指定 accepted。</p>
 <h2 id="v1205">v1.20.5 逐层架构原生计费与并行量化<a class="headerlink" href="#v1205" title="Permanent link">&para;</a></h2>
-<p><code>experiment={"architecture":{"layers":[{"attention":"gqa","ffn":"dense"},{"attention":"gqa","ffn":"moe","experts":{"experts":4,"top":1,"expert_dim":128}}]}}</code> 用于两层模型。可与 Plan(tp=2,pp=2,ep=2)、B200、quant="nvfp4"、kv_dtype="fp8" 和 prefill_chunk_size=8 一起使用。各层在实际 chunk 与历史长度下生成算子，再由 Planner 按 quant_overrides、EP 分派及 TP 集合通信计价。各 PP 段按连续层分配。段权重按 payload、scales、zeros 累加，KV 和 GDN 状态按层求和，临时区取段内最大值。layers 数组给出每层归属、算子参数、物理存储、缓存字节及 Prefill 时间。适用于静态、ideal Attention 和常规 EP 路由，暂不混用 CP、Grouped MoE、Graph 私有池或背景 Decode。</p>
+<p><code>experiment={"architecture":{"layers":[{"attention":"gqa","ffn":"dense"},{"attention":"gqa","ffn":"moe","experts":{"experts":4,"top":1,"expert_dim":128}}]}}</code> 用于两层模型。可与 Plan(tp=2,pp=2,ep=2)、B200、quant="nvfp4"、kv_dtype="fp8" 和 prefill_chunk_size=8 一起使用。各层在实际 chunk 与历史长度下生成算子，再由 Planner 按 quant_overrides、EP 分派及 TP 集合通信计价。各 PP 段按连续层分配。段权重按 payload、scales、zeros 累加，KV 和 GDN 状态按层求和，临时区取段内最大值。layers 数组给出每层归属、算子参数、物理存储、缓存字节及 Prefill 时间。从 v1.20.9 到 v1.20.11 依次接入 CP、Grouped MoE 和 CUDA Graph 池。自定义层使用静态请求，不混入背景 Decode 或外部 KV。</p>
 <h2 id="v1206">v1.20.6 从理论输入推导接受率、命中率与能耗区间<a class="headerlink" href="#v1206" title="Permanent link">&para;</a></h2>
 <p>在根目录运行以下示例。</p>
 <div class="highlight"><pre><span></span><code>ifsim<span class="w"> </span>predict<span class="w"> </span>examples/qwen3-8b<span class="w"> </span>--device<span class="w"> </span>b200<span class="w"> </span>--batch<span class="w"> </span><span class="m">3</span><span class="w"> </span>--pp<span class="w"> </span><span class="m">2</span><span class="w"> </span>--prompt<span class="w"> </span><span class="m">6</span><span class="w"> </span>--output<span class="w"> </span><span class="m">7</span><span class="w"> </span>--block<span class="w"> </span><span class="m">2</span><span class="w"> </span>--experiment<span class="w"> </span>examples/spec-pp.json
@@ -3032,6 +3153,22 @@ ifsim<span class="w"> </span>search<span class="w"> </span>examples/qwen3-8b<spa
 <li><strong>前缀复用</strong>。assumptions.cache.history 逐条访问完整块，以父前缀和当前块共同标识内容，按 LRU 淘汰。capacity 是块数。current 从头连续命中并保留所需 logits，示例两块容量下命中 2/6。静态批次复制相同的目标模型命中条件，草稿冷启动。只模拟当前查询前已驻留的前缀，不为旧请求保留额外显存。</li>
 <li><strong>能耗</strong>。search 的 <code>frontier={"watts":[100,400]}</code> 假设每卡平均功耗位于给定区间。按每请求卡秒数区间乘功耗上下端点，得到焦耳区间，样本列按上端计价。若未给功耗，保留 joules_per_watt 系数，不填实际焦耳。可以用 cases 替换完整 experiment，逐个比较缓存容量和候选分布。区间覆盖输入情景，不包含未给定的工作负载。</li>
 </ul>
+<h2 id="v1207-pp">v1.20.7 不排空的 PP 连续调度<a class="headerlink" href="#v1207-pp" title="Permanent link">&para;</a></h2>
+<p><code>predict(m, Plan(pp=2,batch=4), requests=trace, experiment={"pipeline":{"microbatch_size":1,"streaming":True}})</code>。每个副本维护各阶段可用时刻 F，按到达、首段释放和末段完成事件推进。微批每段起点为 max(上一段结束,F)，按各 EP 源重新计价并取阶段最大值。首段可用即可接入其他就绪请求。相同请求的后续 chunk 或 token 必须等该请求离开末段。timeline 中的 pipeline.events 使用绝对毫秒，metrics.pipeline 给出最大在途微批数和阶段忙时。DP 活跃时长按区间并集合计。默认 streaming=False 保留轮末补位。</p>
+<p>固定放置，按已知输出长度预留完整 KV 页直至请求完成，满额时排队。支持分块、闭环、TP、EP 与 CUDA Graph，SLO 用于排序和结果过滤。此路径不做抢占、动态迁移、自动 CP 布局和串行内核重放。</p>
+<h2 id="v1208">v1.20.8 投机解码各微批独立接受路径<a class="headerlink" href="#v1208" title="Permanent link">&para;</a></h2>
+<p><code>experiment={"pipeline":{"batches":[1,2]},"speculation":{"k":2,"seed":7,"paths":[{"accepted":[1,2,1]},{"acceptance":[0.7,0.4]}]}}</code> 适用于 batch=3、output=8。每个微批给定逐轮接受数或逐深度条件概率，后者用 seed 与微批序号生成独立可复现的样本。每轮剩余 R 个输出时，深度取 min(k,R−1)，接受 a 个则提交 a+1 个。按本微批已提交长度重算草稿 Decode 和目标 Verify。拒绝节点回滚占用末段。各微批独立返回首段，按就绪时刻竞争同一组 PP 阶段。支持 MTP heads 和树宽上界，省略 paths 时沿用同步期望模型。</p>
+<p>speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微批实际模拟时刻。整批输出吞吐为请求数 × 输出长度 / 最晚完成秒数。整批 TTFT 取最慢首 token，token_slo 按微批大小加权。概率路径是单种子样本，同一微批内请求共享路径。草稿和验证共享各阶段，草稿模型需兼容相同并行度，临时 KV 按全批最大树宽总行数保守预留。</p>
+<h2 id="v1209-cppcpdcp">v1.20.9 逐层架构与 CP、PCP、DCP<a class="headerlink" href="#v1209-cppcpdcp" title="Permanent link">&para;</a></h2>
+<p><code>predict(m, Plan(cp=2,pp=2), experiment={"architecture":{"layers":layers}}, attention_backend="split_kv",kv_splits=2)</code>。按各层几何校验 KV 复制和 DCP 整除。GQA 用 Ring 或指定布局，MLA、DSA 和窗口层按位置分片，GDN 可用 handoff 逐段传状态。若有专家、潜变量、窗口或常规递归层，整段沿用原生保守策略复制稠密投影，否则按 CP×PCP 划分。KV 每卡块数为 ceil(有效上下文/(block×CP×DCP))，逐层累加，页表每阶段只计最大一份。layers 中 dense_ranks 和 kv_ranks 区分两种并行度。</p>
+<h2 id="v12010-grouped-moe-cp">v1.20.10 逐层 Grouped MoE 与 CP 联合计费<a class="headerlink" href="#v12010-grouped-moe-cp" title="Permanent link">&para;</a></h2>
+<p>对上文 layers 中的 moe 层设置 <code>experts={"experts":8,"top":2,"expert_dim":128}</code>，在 predict 或 search 同时指定 <code>moe={}</code>、<code>Plan(pp=2,ep=2,cp=2)</code> 或对应搜索轴。每层独立生成分组 GEMM、Dispatch 与 Combine 账本，定价缓存键包含该层几何、量化、路由与形状。常规 CP 的专家层按复制的稠密输入计价，单个 EP 组每个 Prefill chunk 的总分派数为本地 token × EP × 该层 top。分片 handoff 使用本地分片行数。各 rank 接收行数与分派数求和一致。每层 expert_chunks 记录分派、各卡接收量、工作区和不可隐藏的通信，expert_workspace_bytes 取该层最大临时需求。</p>
+<h2 id="v12011-cpgrouped-moe-graph">v1.20.11 逐层架构联合 CP、Grouped MoE 与 Graph 私有池<a class="headerlink" href="#v12011-cpgrouped-moe-graph" title="Permanent link">&para;</a></h2>
+<p>在逐层配置上同时传入 <code>moe={}</code>、<code>cuda={"cuda_graph":True,"graph_pool":"private"}</code> 以及 CP、PP 和 EP 并行度。每次提交记录各层的量化临时区、注意力工作区和专家工作区，按原内存公式求层内需求，再取每段最大值 W。对于图签名 g 和阶段 s，保留量为该签名历次 align(W+graph_extra_bytes) 的最大值。private 对各签名求和，shared 取最大值。未捕获的提交在已有池之上加临时区，捕获时不重复叠加。KV、状态和权重始终驻留。逐阶段峰值参加 fits 与 search 的容量筛选。</p>
+<p><code>execution.submissions</code> 含 workspace_by_stage、pool_by_stage，<code>execution.cuda_totals.pool_bytes_by_stage</code> 为最终预留。使用 exact_decode=True 可以检查全部 Decode 形状。仓库示例 <code>python examples/planner_joint.py</code> 使用合成两层模型和 B200 参数，在 CP2、PP2、EP2、NVFP4 与 Split-KV 下，两段私有池分别为 79,616 和 241,408 字节。数值是该配置的理论结果。</p>
+<h3 id="_2">如何核对池大小<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h3>
+<p>在 Qwen3.8-27B、B200、CP2、PP2、handoff、NVFP4、输入 128、输出 4、分块 64、exact_decode=True 下，先用 <code>architecture={}</code> 导出 layers，再将其作为自定义层传回。两条路径的 TTFT 约 4.7972 ms，TPOT 约 1.9180 ms，权重及 KV 相同。原生阶段估算把阶段内最大注意力工作区加到阶段临时区，逐层路径按每层同时存活的部分计费，再取最大值。因此 GDN 和 Gated GQA 混合时，两条路径的私有池可以不同。逐层路径假定阶段内串行层能复用临时区。</p>
+<p>检查私有池时，对每个签名先取该阶段对齐后的最大需求，再累加不同签名。重复回放相同大小不会增长。测试 test_custom_graph_joint 还验证了容量等于峰值时保留方案、比峰值少 1 字节时拒绝。测试 test_qwen_layer_pool 按捕获记录复核本例中无后续扩容的池。</p>
 
 
 
