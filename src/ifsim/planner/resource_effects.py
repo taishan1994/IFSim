@@ -17,12 +17,14 @@ def build(fine_effects, resource_arbitration=None):
             capacity_evidence=bool(resources or reserved),
             source="committed_resource_ledger",
         )
+    allocated = sum(x["resource_ms"] for x in rows.values())
+    unattributed = max(0.0, total - allocated)
     return dict(
         resources=resources,
         reserved_work_ms=reserved,
         total_resource_ms=total,
         models=rows,
-        conservation_error=sum(x["resource_ms"] for x in rows.values())
-        - sum(x["resource_ms"] for x in rows.values()),
+        unattributed_resource_ms=unattributed,
+        conservation_error=total - allocated - unattributed,
         source="theoretical_fine_resource_effects",
     )

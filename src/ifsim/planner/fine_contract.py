@@ -5,6 +5,8 @@ def build(models, effects):
     rows = {}
     missing = []
     for name, payload in (models or {}).items():
+        if name in {"kernel_attribution", "resource_effects"}:
+            continue
         effect = (effects or {}).get("models", {}).get(name, {})
         unresolved = int(payload.get("unresolved", 0)) if isinstance(payload, dict) else 0
         row = dict(

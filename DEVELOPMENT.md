@@ -4,25 +4,25 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
-## 2026-12-28 · v2.24.7（开发中）
+## 2026-12-28 · v2.24.10（开发中）
 
-- **精细模型效果账本**。新增 `pricing.fine_effects`，统一登记 lowering、并行布局、Graph、Cache、Agent、抢占以及 Fusion/Tile 的选中候选、理论时间、收费证据和端到端状态。候选搜索不会被自动冒充运行时收费。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
-
-## 2026-12-28 · v2.24.8（开发中）
-
-- **逐 Kernel 归属**。新增 `fine_models.kernel_attribution`，把统一时钟跨度按理论 lowering 注册表守恒分摊到层和算子，并报告总时长与守恒误差。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+- **精细模型证据闭环**。新增 `pricing.fine_contract`，逐模型记录调度、收费、端到端生效、未解析层和严格就绪状态，保留旧证据与搜索 API。
+- 同步 docs/execution-search.md。59 项统一执行专项测试、755 项全量测试、Ruff 和双模式严格文档构建通过。
 
 ## 2026-12-28 · v2.24.9（开发中）
 
 - **精细模型资源与容量影响**。新增 `fine_models.resource_effects`，把精细模型理论时间映射到已提交资源和预留工作量，保留容量证据并报告分摊结果。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+- 同步 docs/execution-search.md。58 项统一执行专项测试、754 项全量测试和 Ruff 通过。
 
-## 2026-12-28 · v2.24.10（开发中）
+## 2026-12-28 · v2.24.8（开发中）
 
-- **精细模型证据闭环**。新增 `pricing.fine_contract`，逐模型记录调度、收费、端到端生效、未解析层和严格就绪状态，保留旧证据与搜索 API。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+- **逐 Kernel 归属**。新增 `fine_models.kernel_attribution`，把统一时钟跨度按理论 lowering 注册表守恒分摊到层和算子，并报告总时长与守恒误差。
+- 同步 docs/execution-search.md。57 项统一执行专项测试、753 项全量测试和 Ruff 通过。
+
+## 2026-12-28 · v2.24.7（开发中）
+
+- **精细模型效果账本**。新增 `pricing.fine_effects`，统一登记 lowering、并行布局、Graph、Cache、Agent、抢占以及 Fusion/Tile 的选中候选、理论时间、收费证据和端到端状态。候选搜索不会被自动冒充运行时收费。
+- 同步 docs/execution-search.md。56 项统一执行专项测试、752 项全量测试和 Ruff 通过。
 
 ## 2026-12-28 · v2.24.6（开发中）
 

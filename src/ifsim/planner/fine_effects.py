@@ -32,6 +32,8 @@ def build(models, report=None):
     rows = {}
     total_ms = 0.0
     for name, payload in (models or {}).items():
+        if name in {"kernel_attribution", "resource_effects"}:
+            continue
         if not isinstance(payload, dict):
             continue
         selected = _selected(payload)
