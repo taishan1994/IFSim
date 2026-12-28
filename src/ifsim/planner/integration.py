@@ -187,12 +187,16 @@ class Allocation:
     stage: int | None = None
     page: int | None = None
     delay_ms: float = 0
+    cancel_ms: float | None = None
 
     def __post_init__(self):
         dimensions(size=self.bytes)
         if self.page is not None:
             dimensions(page=self.page)
         nonnegative(start=self.start, end=self.end, delay_ms=self.delay_ms)
+        if self.cancel_ms is not None:
+            nonnegative(cancel_ms=self.cancel_ms)
+            object.__setattr__(self, "end", min(self.end, self.cancel_ms))
         if (
             self.end <= self.start
             or self.storage is not None
@@ -208,6 +212,9 @@ class Arena:
     page: int = 256
     capacity_bytes: int | None = None
     allocations: tuple = ()
+    mode: str = "legacy"
+    release_us: float = 0.
+    leases: tuple = ()
 
     def __post_init__(self):
         dimensions(page=self.page)
@@ -218,6 +225,13 @@ class Arena:
             for a in self.allocations
         )
         object.__setattr__(self, "allocations", blocks)
+        if self.mode not in ("legacy", "reserved", "simultaneous"):
+            raise ValueError("invalid arena mode")
+        nonnegative(release_us=self.release_us)
+        if self.mode == "legacy" and (self.release_us or self.leases):
+            raise ValueError("asynchronous leases require lifecycle mode")
+        leases = tuple(v if isinstance(v, Allocation) else Allocation(**v) for v in self.leases)
+        object.__setattr__(self, "leases", leases)
 
 
 @dataclass(frozen=True)
@@ -386,9 +400,14 @@ class Integration:
         section(self, "buffering", Buffering, self.auto)
         section(self, "transactions", Transactions, self.auto)
         section(self, "fusion", Fusion, self.auto)
-        section(self, "tensors", TensorGraph, False)
+        lifecycle = self.arena and self.arena.mode != "legacy"
+        section(self, "tensors", TensorGraph, bool(lifecycle))
+        if lifecycle and not self.tensors:
+            raise ValueError("lifecycle requires tensor lifetimes")
         from ifsim.execution_engine.clock import Timeline
-        section(self, "timeline", Timeline, False)
+        section(self, "timeline", Timeline, bool(lifecycle))
+        if self.arena and self.arena.leases and not self.timeline:
+            raise ValueError("leases require timeline")
         section(self, "ledger", Ledger, bool(self.timeline))
         section(self, "operators", Operators, False)
         from ifsim.operators.routing import Routing

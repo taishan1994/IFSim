@@ -348,9 +348,18 @@ def predict(
     from ..execution_engine.reservation import charge, aligned_size
     arena = integration.arena if integration else None
     capacity = resources.capacity
+    lifecycle = bool(arena and arena.mode != "legacy")
+    if lifecycle:
+        exact_decode = True
+        if _streaming and arena.mode == "simultaneous" and serving and serving.kv_lookahead is None:
+            serving = replace(serving, kv_lookahead=0)
+        if any(a.stage is not None and a.stage >= plan.pp for a in arena.leases):
+            raise Incompatible("lease stage outside PP layout")
     if arena:
         if arena.capacity_bytes:
             capacity = min(capacity, arena.capacity_bytes)
+        if lifecycle:
+            arena = replace(arena, capacity_bytes=int(capacity))
         if any(a.stage is not None and a.stage >= plan.pp for a in arena.allocations):
             raise Incompatible("arena stage outside PP layout")
     if kernel_details and not (profile or tiled or moe or cp):
@@ -639,22 +648,26 @@ def predict(
     static_pools = []
 
     def submit_static(program, times, batch, segment, work, weight=1):
+        if not cuda:
+            static_pools.append((None, segment, batch[0] == "decode", work["attention_workspace_bytes"],
+                                 work["moe_workspace_bytes"], work["checkpoint_bytes"], layer_usage.copy(), work))
+            return
         path = program.expand(keys, p.pp, graph.depths)
         key = signature(path, batch) if cuda.cuda_graph else None
         info = submission(
             cuda, len(path), key not in seen_graphs, batch[0] == "decode", weight
         )
         seen_graphs.add(key)
-        if pooled:
+        if pooled or lifecycle:
             static_pools.append(
                 (
-                    key if info["mode"] == "graph" else None,
+                    key if pooled and info["mode"] == "graph" else None,
                     segment,
                     batch[0] == "decode",
                     work["attention_workspace_bytes"],
                     work["moe_workspace_bytes"],
                     work["checkpoint_bytes"],
-                    layer_usage.copy(),
+                    layer_usage.copy(), work,
                 )
             )
         times["cuda_submit"] += info["overhead_ms"]
@@ -686,7 +699,7 @@ def predict(
             execution.setdefault("routes", []).extend(program.routes)
         if program and program.cache:
             program.cache.commit()
-        if program and cuda:
+        if program and cuda or lifecycle and requests is None:
             submit_static(
                 program,
                 times,
@@ -704,7 +717,7 @@ def predict(
             work["local_ms"] += event["read_ms"] + event["write_ms"]
         pre.update(times)
         for name, value in work.items():
-            if name.startswith(("integrated_tensor_peak_", "integrated_accumulator_peak_")) or name.endswith(".state_bytes") or name in (
+            if name.startswith(("integrated_tensor_peak_", "integrated_tensor_extent_", "integrated_tensor_live_", "integrated_accumulator_peak_")) or name.endswith(".state_bytes") or name in (
                 "cp_pair_imbalance_max",
                 "checkpoint_bytes",
                 "attention_workspace_bytes",
@@ -798,14 +811,14 @@ def predict(
             )
 
     def layer_memory(
-        j, last, scratch, segments, att_bytes, expert_bytes, decoding=False
+        j, last, scratch, segments, att_bytes, expert_bytes, decoding=False, current_rows=None
     ):
         z, tag = custom[j]
         return memory(
             z,
             p,
-            prompt,
-            output,
+            current_rows or prompt,
+            1 if current_rows else output,
             0,
             kv_width(z, kv_dtype, kv_group_size),
             reserve,
@@ -821,7 +834,7 @@ def predict(
             gather_logits,
             last,
             chunk,
-            decode_history + active_steps,
+            segments[0].decode_history + 1 if current_rows else decode_history + active_steps,
             attention_config=attn,
             custom_tag=tag,
             handoff=handoff,
@@ -1176,6 +1189,9 @@ def predict(
                 costs[rank] = cost
             critical = max(costs, key=lambda i: costs[i]["ms"])
             result = dict(costs[critical])
+            if lifecycle and not pooled:
+                result["integrated_memory"] = [dict(a, rank=i) for i in range(p.ep)
+                                               for a in costs[i]["integrated_memory"]]
             if cache_domain:
                 result["_cache_pending"] = [v for c in costs.values() for v in c.get("_cache_pending", ())]
             if pooled:
@@ -1379,6 +1395,7 @@ def predict(
                     routes.append((dst % (kv_source.dp * kv_source.ep), dst, count))
             return importer(tuple(routes)) if routes else None
 
+        evaluate.arena = arena if lifecycle else None
         result = simulate(
             requests,
             stream_plan,
@@ -1455,7 +1472,7 @@ def predict(
                 program.cache.commit()
             if integration and program and program.breakdown:
                 execution.setdefault('integrated_trace',[]).append(dict(program.breakdown,step=step,weight=length/len(steps)))
-            if program and cuda:
+            if program and cuda or lifecycle:
                 submit_static(
                     program,
                     times,
@@ -1482,7 +1499,7 @@ def predict(
                 )
             for totals, values in ((dec, times), (dec_work, work)):
                 for name, value in values.items():
-                    if name.startswith(("integrated_tensor_peak_", "integrated_accumulator_peak_")) or name in (
+                    if name.startswith(("integrated_tensor_peak_", "integrated_tensor_extent_", "integrated_tensor_live_", "integrated_accumulator_peak_")) or name in (
                         "cp_pair_imbalance_max",
                         "checkpoint_bytes",
                         "attention_workspace_bytes",
@@ -1533,17 +1550,19 @@ def predict(
             replace(s, activation=s.activation + extra) if depth > gdn else s
             for s, (_, depth, _, gdn, _) in zip(stages, layout)
         ]
-    if pooled:
+    if pooled or lifecycle:
         pool = GraphPool(cuda, p.pp)
         peaks = [replace(x, activation=0) for x in stages]
-        for info, (key, seg, decode, att_bytes, expert_bytes, checkpoint, usage) in zip(
-            execution["submissions"], static_pools
-        ):
+        concurrent = [None] * p.pp
+        resident = []
+        for seqno, (key, seg, decode, att_bytes, expert_bytes, checkpoint, usage, bill) in enumerate(static_pools):
+            info = execution["submissions"][seqno] if cuda else {}
+            rows_now = seg.history + seg.query if lifecycle else None
             local = []
             start = 0
             for i, (weights, depth, routed, gdn_count, last) in enumerate(layout):
                 if custom:
-                    peak = 0
+                    peak = cache_now = table_now = 0
                     for j in range(start, start + depth):
                         scratch, att, experts = usage[keys[j]]
                         if last and j == model.layers - 1:
@@ -1555,12 +1574,21 @@ def predict(
                             [seg],
                             att,
                             experts,
-                            decode,
+                            decode, rows_now,
                         )
+                        cache_now += mem.cache
+                        if lifecycle and attn.paged and custom[j][1] != "linear_attention":
+                            z = custom[j][0]
+                            entries = p.batch * ceil(min(rows_now, z.window or z.context) / (block * p.kv_ranks))
+                            entries += seg.decode_batch * ceil(min(seg.decode_history+1, z.window or z.context) / (block*p.kv_ranks))
+                            size = entries * attn.page_bytes
+                            cache_now -= min(size, table_now)
+                            table_now = max(size, table_now)
                         peak = max(peak, mem.activation)
                     local.append(
                         replace(
                             stages[i],
+                            cache=cache_now if lifecycle else stages[i].cache,
                             activation=peak,
                             checkpoint=checkpoint_at(i, checkpoint),
                         )
@@ -1572,8 +1600,8 @@ def predict(
                 mem = memory(
                     m,
                     p,
-                    prompt,
-                    output,
+                    rows_now or prompt,
+                    1 if rows_now else output,
                     weights,
                     kv,
                     reserve,
@@ -1589,7 +1617,7 @@ def predict(
                     gather_logits,
                     last,
                     chunk,
-                    decode_history + active_steps,
+                    seg.decode_history + 1 if lifecycle else decode_history + active_steps,
                     attention_config=attn,
                     handoff=handoff,
                     attention_workspace=att_bytes,
@@ -1599,15 +1627,25 @@ def predict(
                 local.append(
                     replace(
                         stages[i],
+                        cache=mem.cache if lifecycle else stages[i].cache,
                         activation=mem.activation,
                         checkpoint=checkpoint_at(i, checkpoint),
                     )
                 )
             if integration and (integration.tensors or integration.access):
                 from ifsim.model.inventory import ensure_live
-                local = ensure_live(local, dec_work if decode else pre_work)
+                local = ensure_live(local, bill if lifecycle else (dec_work if decode else pre_work))
             priced, pending = pool.preview(key, local)
             pool.commit(pending)
+            if lifecycle:
+                from ..execution_engine.reservation import physical_size
+                row = [physical_size(m0, arena, i) for i, m0 in enumerate(priced)]
+                resident.append(dict(round=seqno, rows=rows_now, bytes=row,
+                                     kv=[x.cache for x in priced], pool=list(pool.reserved)))
+                for i, n in enumerate(row):
+                    if concurrent[i] is None or n > physical_size(concurrent[i], arena, i):
+                        concurrent[i] = priced[i]
+                priced = [replace(x, cache=max(x.cache, base.cache)) for x, base in zip(priced, stages)]
             info["pool_bytes"] = max(pool.reserved)
             if custom:
                 info["pool_by_stage"] = list(pool.reserved)
@@ -1624,14 +1662,22 @@ def predict(
             else:
                 peaks = [max(a, b, key=lambda x: x.total) for a, b in zip(peaks, priced)]
         stages = peaks
-        execution["cuda_totals"]["pool_bytes_by_stage"] = pool.reserved
+        if pooled:
+            execution["cuda_totals"]["pool_bytes_by_stage"] = pool.reserved
+        if lifecycle:
+            execution["residency"] = dict(
+                mode=arena.mode, rounds=resident,
+                simultaneous_bytes=[physical_size(x, arena, i) for i, x in enumerate(concurrent)],
+                reserved_bytes=[physical_size(x, arena, i) for i, x in enumerate(peaks)])
+            if arena.mode == "simultaneous":
+                stages = concurrent
     elif sm:
         checkpoint = max(pre_work["checkpoint_bytes"], dec_work["checkpoint_bytes"])
         stages = [
             replace(x, checkpoint=checkpoint_at(i, checkpoint))
             for i, x in enumerate(stages)
         ]
-    if integration and (integration.tensors or integration.access) and not pooled:
+    if integration and (integration.tensors or integration.access) and not pooled and not lifecycle:
         from ifsim.model.inventory import ensure_live
         stages = ensure_live(stages, pre_work, dec_work)
     if arena:

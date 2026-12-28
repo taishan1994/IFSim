@@ -162,6 +162,8 @@ def extended_predict(fn):
             if not static and any(options.get(k) is not None for k in ("traffic","agent","pd","prefix_cache")):
                 raise ValueError("pp_depths requires static or continuous input")
             options["_layers"]=dict(depths=tuple(options.pop("pp_depths")),layers=options.get("_layers"))
+        if static and policy and policy.arena and policy.arena.leases:
+            raise ValueError("wall-clock leases require streaming requests")
         if static and slo is not None:
             options["exact_decode"] = True
         if review:

@@ -109,11 +109,22 @@ def arena(
                 extent = max(extent, hole + size)
             used = base + sum(b - a for a, b, _ in live.values())
             peak = max(peak, used)
+            pos, largest = base, 0
+            for a0, b0, _ in sorted(live.values()) + [(capacity, capacity, 0)]:
+                largest = max(largest, a0 - pos)
+                pos = b0
             trace.append(
                 dict(
                     time=t,
                     storage=k,
                     used=used,
+                    refcount=refs[k],
+                    delta=sign,
+                    offset=live[k][0] if k in live else None,
+                    reserved=extent,
+                    free=capacity-used,
+                    largest=largest,
+                    external=capacity-used-largest,
                     waste=sum(b - a - n for a, b, n in live.values()),
                 )
             )

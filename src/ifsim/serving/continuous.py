@@ -708,6 +708,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         metrics["pipeline"]["compute_stall_ms"] = sum(e["resource_wait_ms"] for r in timeline for e in r["pipeline"]["events"])
         metrics["pipeline"]["imports"] = async_imports
         from ifsim.planner.integration import current
+        if current() and current().arena and current().arena.mode != "legacy":
+            from ifsim.execution_engine.calendar import pins
+            metrics["residency"] = dict(source_pins=pins(streaming_moves),
+                                        wait_ms=sum(row.get("memory_wait_ms", 0) for row in timeline))
         if current() and current().timeline and serving.dma_policy == "kernel":
             from ifsim.execution_engine.clock import report
             metrics["resource_clock"] = report(timeline, metrics["pipeline"], current().timeline)

@@ -90,6 +90,11 @@ def charge(memory, cfg, stages):
                 extra_extent_bytes=extra,
                 holes_bytes=extra - live,
                 peak_bytes=charged.total,
+                **(dict(used_bytes=base+live, reserved_bytes=charged.total,
+                        largest_free_bytes=max(0, cfg.capacity_bytes-charged.total)
+                        if cfg.capacity_bytes else None, graph_pool_bytes=m.graph_pool,
+                        kv_bytes=m.cache, workspace_bytes=m.activation)
+                   if cfg.mode != "legacy" else {}),
             )
         )
     return priced, rows

@@ -97,6 +97,8 @@ def replay(
         dma.timeline = current().timeline
         dma.windows = tuple(dict(start=w.start_ms, end=w.end_ms, load={w.resource: w.fraction})
                             for w in dma.timeline.reservations)
+    arena = getattr(evaluate, "arena", None)
+    blocked = [None] * plan.dp
     loaded = set()
     importing = []
     prices = {}
@@ -348,6 +350,7 @@ def replay(
             if limit is not None and max(reserved[d]) > limit:
                 raise Incompatible("forecast exceeds KV capacity")
             candidates = []
+            retry = inf
             evaluate.replica = d
             from . import deadlines
             from .continuous import Lane
@@ -504,6 +507,12 @@ def replay(
                         if inflight or dma.windows or dma.running or dma.queue or dma.compute or any(dma.queues.values()):
                             future_events, projected = forecast(dma, d, now, events, inflight)
                             t = future_events[-1]["end_ms"]
+                    if arena and arena.leases:
+                        from ifsim.execution_engine.calendar import leases
+                        release = leases(cost, arena, now, t, arena.capacity_bytes)
+                        if release != inf:
+                            retry = min(retry, release)
+                            continue
                     if protected:
                         rollback = spec.rollback * sum(l.query - 1 for _, l in chosen if l.emit > 1) if spec else 0
                         cost["forecast"] = deadlines.forecast(
@@ -513,10 +522,18 @@ def replay(
                         (score, t, cap, chosen, cost, events, sum(profile))
                     )
             if not candidates:
+                if retry != inf:
+                    if blocked[d] is None:
+                        blocked[d] = now
+                    wake = min(wake, retry)
+                    continue
                 raise Incompatible("no feasible streaming layout")
             _, t, cap, chosen, cost, events, service = min(
                 candidates, key=deadlines.rank
             )
+            if arena:
+                cost["memory_wait_ms"] = now - blocked[d] if blocked[d] is not None else 0.
+                blocked[d] = None
             if "_cache_pending" in cost:
                 from ifsim.hardware.cache_state import commit
                 commit(cost)

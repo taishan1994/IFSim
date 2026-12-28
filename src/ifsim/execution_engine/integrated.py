@@ -273,6 +273,9 @@ def lower(
     if policy.ledger:
         from .ownership import lower_events
         events = lower_events(steps, inventory, policy.ledger, stats)
+    if policy.arena and policy.arena.mode != "legacy":
+        from .calendar import lifetime
+        lifetime(steps, inventory.table, policy.arena, stats)
     # Preserve split intra/inter names and CUDA submission ownership.
     settled = Counter()
     local = 0.0
