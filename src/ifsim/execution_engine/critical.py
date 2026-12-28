@@ -1,6 +1,5 @@
 """Shared critical-path accounting for static and streaming results."""
 
-from collections import defaultdict
 
 
 def _interval(row):

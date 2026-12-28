@@ -713,7 +713,6 @@ class Unified(unittest.TestCase):
         )
 
     def test_participation_registry(self):
-        from ifsim.planner.participation import build
 
         for route in pm.cases:
             x = pm.run(route, "operators", True)
@@ -732,7 +731,6 @@ class Unified(unittest.TestCase):
         )
 
     def test_unified_clock(self):
-        from ifsim.execution_engine.critical import trace
 
         for route in pm.cases:
             x = pm.run(route, "operators", True)
@@ -814,7 +812,6 @@ class Unified(unittest.TestCase):
         self.assertEqual(coverage({"models": {}})["enabled"], 0)
 
     def test_freeze_contract(self):
-        from ifsim.planner.finalize import freeze
 
         for route in pm.cases:
             x = pm.run(route, "operators", True)
