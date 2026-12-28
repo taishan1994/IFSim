@@ -333,3 +333,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.22.7 · 全局 Fusion 候选搜索
 
 增加有界全局融合候选、穷举标志和局部最优界限报告。
+
+
+## v2.22.8 · 模型到 Kernel Lowering
+
+根据 layer_types 生成可追踪的算子和 Kernel 注册表，标记未解析层。
