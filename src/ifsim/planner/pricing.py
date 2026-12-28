@@ -270,6 +270,12 @@ def finish(result, policy, source, audit, options):
         if options.get("device") is not None
         else {"source": "theoretical"}
     )
+    from ..execution_engine.arbitration import window_overlaps
+
+    reservations = policy.timeline.reservations if policy and policy.timeline else ()
+    report["resource_arbitration"] = window_overlaps(
+        report["clock_trace"].get("spans", ()), reservations
+    )
     report["attribution"] = build_attribution(result, report)
     report["participation"] = build_participation(
         policy, report, result, options, audit

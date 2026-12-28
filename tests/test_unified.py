@@ -766,3 +766,12 @@ class Unified(unittest.TestCase):
         x = pm.run("continuous", "operators", True)
         self.assertEqual(x.pricing["hardware_runtime"]["source"], "theoretical")
         self.assertIn("rates", x.pricing["hardware_runtime"])
+
+    def test_resource_arbitration(self):
+        from ifsim.execution_engine.arbitration import window_overlaps
+
+        x = pm.run("continuous", "host", True)
+        a = x.pricing["resource_arbitration"]
+        self.assertEqual(a["source"], "committed_event_clock")
+        self.assertIn("events", a)
+        self.assertEqual(window_overlaps([], [])["events"], 0)
