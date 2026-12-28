@@ -154,3 +154,32 @@ class Unified(unittest.TestCase):
             rows[1]["cache_namespace"]="other"
             with self.assertRaises(ValueError):
                 predict(route,requests=rows,**pm.setups["vision"])
+
+    def test_combo(self):
+        exp={}
+        for key in ("formats","lifetime","locality","sampling","network","pipeline","graph"):
+            exp.update(pm.setups[key]["experiment"])
+        for r in ("continuous","pd","open","open_pd"):
+            x=predict(r,dict(contract=True),experiment=exp)
+            self.assertTrue(x.metrics["dynamic_events"])
+            self.assertEqual(x.metrics["contract"]["status"],"checked")
+
+    def test_limits_negative(self):
+        from unittest.mock import patch
+        import csv
+        with (Path(__file__).resolve().parents[1]/"docs/data/paths-v215.csv").open(encoding="utf8") as f:
+            limits=[r for r in csv.DictReader(f) if r["status"]=="unsupported"]
+        self.assertEqual(len(limits),50)
+        illegal=dict(sampling=dict(output_path=dict(top_p=2)),
+            lifetime=dict(lifetime=dict(allocations=[dict(bytes=1,start=1,end=0)])),
+            formats=dict(formats=dict(tensors=[dict(name="bad",shape=[0,2],source="bf16",wire="int8",target="bf16")])),
+            locality=dict(locality=dict(kernels=[],l2_bytes=-1)),pipeline=dict(pipeline=dict(batches=[0])),
+            graph=dict(graph=dict(prefill=[dict(id="x",ms=1,deps=["x"])])),
+            network=dict(network=dict(links={},flows=[])),
+            vision=dict(multimodal=dict(vision=dict(height=1,width=1,patch=0,hidden=8,layers=1))),
+            lora=dict(multimodal=dict(adapters=[dict(id="a",rank=0)])))
+        for r in limits:
+            flag=r["setting"]
+            with self.subTest(case=(r["route"],flag)),patch.dict(pm.setups,{flag:dict(experiment=illegal[flag])}):
+                with self.assertRaises(ValueError):
+                    pm.run(r["route"],flag)

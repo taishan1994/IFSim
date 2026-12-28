@@ -316,40 +316,13 @@ def baseline(path):
     return records
 
 
-def expected_rejection(route, flag):
-    if route == "static":
-        return False
-    return (
-        flag in ("sampling", "formats", "lifetime", "locality", "pipeline", "network")
-        or flag == "graph"
-        and route in ("open", "stream")
-        or flag == "vision"
-        and route in ("open", "open_pd", "prefix", "agent")
-        or flag == "lora"
-        and route in ("open", "open_pd")
-    )
-
-
 def compare(row, prior):
     route, flag = row["route"], row["setting"]
-    if row["status"] in ("checked", "unsupported", "legacy"):
-        # Regressions must not silently turn into "unsupported".
-        assert (row["status"] == "unsupported") == expected_rejection(route, flag), row
-    if row["status"] == "unsupported":
-        reason = "experiment requires static Planner inputs"
-        if route == "open" and flag != "pipeline":
-            reason = "streaming supports architecture, speculation and pipeline"
-        if flag == "vision" and route == "prefix":
-            reason = "parent and child must share a cache namespace"
-        if flag == "vision" and route == "agent":
-            reason = "missing or incompatible parent"
-        assert row["reason"] == reason, row
+    # All original fixtures have valid dynamic semantics as of 2.18.3.
+    assert row["status"] != "unsupported", row
     prev = prior.get((route, flag))
     if prev is None:
         return "new_test"
-    if row["status"] == "unsupported":
-        assert prev["error"]
-        return "still_unsupported"
     if prev["error"]:
         return "newly_supported"
     return (
@@ -373,10 +346,18 @@ def main():
     prior = baseline(args.baseline)
     comparison = Counter()
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    with Path("docs/data/paths-v215.csv").open(encoding="utf8") as f:
+        restricted={(r["route"],r["setting"]):r for r in csv.DictReader(f) if r["status"]=="unsupported"}
+    assert len(restricted)==50
+    resolved=[]
     records = Counter()
     with args.output.open("w", newline="", encoding="utf-8") as out:
         for row in matrix():
             row["vs_v2828"] = compare(row, prior)
+            old=restricted.get((row["route"],row["setting"]))
+            if old:
+                assert row["status"]=="checked",row
+                resolved.append(dict(row,previous_reason=old["reason"]))
             comparison[row["vs_v2828"]] += 1
             if not records:
                 table = csv.DictWriter(out, fieldnames=list(row), lineterminator="\n")
@@ -391,6 +372,11 @@ def main():
                     row["reason"],
                     flush=True,
                 )
+    assert len(resolved)==50
+    with args.output.with_name(args.output.stem+"-resolved.csv").open("w",newline="",encoding="utf8") as f:
+        table=csv.DictWriter(f,fieldnames=list(resolved[0]),lineterminator="\n")
+        table.writeheader()
+        table.writerows(resolved)
     config_path = args.output.with_name(args.output.stem + "-settings.json")
     config_path.write_text(
         json.dumps({k: overrides(k) for k in setups}, allow_nan=False, indent=2) + "\n",
