@@ -112,6 +112,8 @@ def replay(
         dma.windows = tuple(dict(start=w.start_ms, end=w.end_ms, load={w.resource: w.fraction})
                             for w in dma.timeline.reservations)
     arena = getattr(evaluate, "arena", None)
+    from ifsim.execution_engine.calendar import Retirement
+    fences=Retirement(arena) if arena and arena.retire_us else None
     from ifsim.planner.pricing import active as price_context
     state = price_context.get() or {}
     host = current().host if current() else None
@@ -133,6 +135,8 @@ def replay(
             )
         while inflight and inflight[0][0] <= now:
             finish, chosen, record = inflight.pop(0)
+            if fences:
+                fences.complete(record["replica"],record["integrated_memory"],finish)
             for job, lane in chosen:
                 busy.remove(lane.id)
                 held.pop(lane.id, None)
@@ -542,9 +546,10 @@ def replay(
                         if inflight or dma.windows or dma.running or dma.queue or dma.compute or any(dma.queues.values()):
                             future_events, projected = forecast(dma, d, now, events, inflight)
                             t = future_events[-1]["end_ms"]
-                    if arena and arena.leases:
+                    available=fences.at(d,now) if fences else arena
+                    if available and available.leases:
                         from ifsim.execution_engine.calendar import leases
-                        release = leases(cost, arena, now, t, arena.capacity_bytes)
+                        release = leases(cost, available, now, t, arena.capacity_bytes)
                         if release != inf:
                             retry = min(retry, release)
                             continue

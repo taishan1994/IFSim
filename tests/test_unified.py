@@ -228,3 +228,12 @@ class Unified(unittest.TestCase):
         self.assertEqual(report["assignments"],report["accepted"]+report["dropped"])
         self.assertGreater(report["assignments"],2*19*2*2)
         self.assertEqual(report["blocks"][0]["request_nodes"][0][0][0],"one")
+
+    def test_release_fence(self):
+        cfg=dict(contract=True,arena=dict(mode="simultaneous",retire_us=1000,
+                           allocations=[dict(bytes=8192,start=0,end=1)]))
+        for r in ("continuous","pd","prefix"):
+            x=predict(r,cfg)
+            held=[e.get("lease_extent_bytes",0) for t in x.timeline for e in t.get("integrated_memory",())]
+            self.assertGreaterEqual(max(held),8192)
+            self.assertEqual(x.metrics["contract"]["status"],"checked")

@@ -76,3 +76,33 @@ def pins(moves):
                  src=(e["src_replica"], e["src_rank"]), dst=(e["dst_replica"], e["dst_rank"]),
                  start_ms=e["queued_ms"], release_ms=e["end_ms"], bytes=e["bytes"])
             for e in moves]
+
+
+class Retirement:
+    """Per-worker fences for scratch extents, never persistent model/graph bytes."""
+
+    def __init__(self, arena):
+        self.cfg=arena
+        self.retired={}
+        self.serial=0
+
+    def complete(self,worker,rows,now):
+        from ifsim.planner.integration import Allocation
+        self.serial+=1
+        span=self.cfg.retire_us/1000
+        if not span:
+            return
+        sizes={}
+        for row in rows:
+            stage=row["stage"]
+            amount=row["extra_extent_bytes"]-row.get("lease_extent_bytes",0)
+            sizes[stage]=max(sizes.get(stage,0),amount)
+        self.retired.setdefault(worker,[]).extend(
+            Allocation(bytes=int(size),storage=f"retired/{self.serial}/{stage}",stage=stage,
+                       start=now,end=now+span,page=1) for stage,size in sizes.items() if size)
+
+    def at(self,worker,now):
+        from dataclasses import replace
+        held=[x for x in self.retired.get(worker,()) if x.end>now]
+        self.retired[worker]=held
+        return replace(self.cfg,leases=self.cfg.leases+tuple(held)) if held else self.cfg

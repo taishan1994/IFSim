@@ -230,6 +230,7 @@ class Arena:
     mode: str = "legacy"
     release_us: float = 0.
     leases: tuple = ()
+    retire_us: float = 0.
 
     def __post_init__(self):
         dimensions(page=self.page)
@@ -243,7 +244,8 @@ class Arena:
         if self.mode not in ("legacy", "reserved", "simultaneous"):
             raise ValueError("invalid arena mode")
         nonnegative(release_us=self.release_us)
-        if self.mode == "legacy" and (self.release_us or self.leases):
+        nonnegative(retire_us=self.retire_us)
+        if self.mode == "legacy" and (self.release_us or self.leases or self.retire_us):
             raise ValueError("asynchronous leases require lifecycle mode")
         leases = tuple(v if isinstance(v, Allocation) else Allocation(**v) for v in self.leases)
         object.__setattr__(self, "leases", leases)

@@ -435,7 +435,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     from ifsim.planner.pricing import active as pricing_context
     policy=current()
     windows=policy.timeline.reservations if policy and policy.timeline else ()
-    leases_cfg=policy.arena if policy and policy.arena and policy.arena.leases else None
+    from ifsim.execution_engine.calendar import Retirement
+    leases_cfg=policy.arena if policy and policy.arena and (policy.arena.retire_us or policy.arena.leases) else None
+    fences=Retirement(leases_cfg) if leases_cfg else None
     pattern=(pricing_context.get() or {}).get("batches")
     launched=Counter()
 
@@ -470,7 +472,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             initial=bill
             while True:
                 bill=dict(initial, integrated_memory=[dict(x) for x in initial["integrated_memory"]])
-                retry=leases(bill,leases_cfg,release_time,release_time+bill["ms"],unit.capacity)
+                retry=leases(bill,fences.at(origin,release_time),release_time,release_time+bill["ms"],unit.capacity)
                 if retry==inf:
                     break
                 release_time=retry
@@ -750,6 +752,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 continue
             del clocks[key]
             clock.event.update(end_ms=now, hbm_stall_ms=clock.delay)
+            if fences:
+                fences.complete(clock.event["physical_start"],clock.event["integrated_memory"],now)
             if clock.event["kind"] != "decode":
                 pre_ms += now-clock.event["start_ms"]
             else:
