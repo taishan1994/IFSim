@@ -30,3 +30,23 @@ def apply(events, at_ms, duration_ms, mode="suspend"):
         mode=mode,
         source="theoretical_preemption",
     )
+
+
+def cancel(events, request_id):
+    """Cancel future work while preserving already completed service."""
+    rows = []
+    reclaimed = 0.0
+    for event in events or ():
+        row = dict(event)
+        if row.get("id") == request_id or row.get("request_id") == request_id:
+            now = float(row.get("start_ms", 0))
+            end = float(row.get("end_ms", now))
+            reclaimed += max(0, end - now)
+            row.update(cancelled=True, end_ms=now, reclaimed_ms=max(0, end - now))
+        rows.append(row)
+    return dict(
+        events=rows,
+        reclaimed_ms=reclaimed,
+        request_id=request_id,
+        source="theoretical_cancel_reclaim",
+    )

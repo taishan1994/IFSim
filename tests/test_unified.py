@@ -909,3 +909,9 @@ class Unified(unittest.TestCase):
             ]
         )
         self.assertEqual(x["union_ms"]["dma"], 3)
+
+    def test_preemption_cancel(self):
+        from ifsim.execution_engine.preemption import cancel
+
+        x = cancel([{"id": "a", "start_ms": 1, "end_ms": 3}], "a")
+        self.assertEqual(x["reclaimed_ms"], 2)
