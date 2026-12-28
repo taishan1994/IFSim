@@ -6,6 +6,8 @@ from math import ceil, isfinite
 
 from ifsim.hardware.core import dimensions
 from ifsim.execution_engine.accounting import device
+from .reservation import logical_stage, physical_size, reprice
+from ifsim.planner.integration import current
 
 
 def apply(
@@ -36,11 +38,15 @@ def apply(
         if end <= start:
             raise ValueError("empty lifetime")
         changes[key[0]].extend([(start, 1, i), (end, -1, i)])
-    cap = device(o).gib * 2**30
+    execution = r.execution or {}
+    previous = execution.get("integrated_memory")
+    cfg = current().arena if previous else None
+    cap = execution.get("integrated_capacity_bytes", device(o).gib * 2**30)
     stages = []
     reports = []
     for idx, s in enumerate(r.stages):
         base = replace(s, activation=0) if replace_workspace else s
+        logical = logical_stage(base, previous[idx]) if previous else base
         refs = defaultdict(int)
         peak = used = raw = 0
         timeline = []
@@ -55,12 +61,17 @@ def apply(
                 used += sign * ceil(a["bytes"] / alignment) * alignment
             if used > peak:
                 peak, at = used, t
-            if used + base.total > cap and oom is None:
+            resident = physical_size(
+                replace(logical, activation=logical.activation + used), cfg, idx % r.plan.pp
+            )
+            if resident > cap and oom is None:
                 oom = {"at_ms": t, "allocation": a.get("name", i)}
+
             timeline.append(
                 {
                     "at_ms": t,
                     "used_bytes": used,
+                    "resident_bytes": resident,
                     "fragment_bytes": used - raw,
                     "allocation": i,
                     "delta_ref": sign,
@@ -76,9 +87,8 @@ def apply(
                 "timeline": timeline,
             }
         )
-    return replace(
-        r,
-        stages=tuple(stages),
-        fits=all(s.total <= cap for s in stages),
-        extensions={**r.extensions, "lifetime": reports},
-    )
+    out = replace(r, extensions={**r.extensions, "lifetime": reports})
+    if previous:
+        return reprice(out, stages)
+    return replace(out, stages=tuple(stages),
+                   fits=(r.fits or replace_workspace) and all(s.total <= cap for s in stages))

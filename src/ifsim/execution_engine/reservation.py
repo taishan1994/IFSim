@@ -54,6 +54,18 @@ def aligned_size(m, cfg):
     return sum(ceil(n / cfg.page) * cfg.page for n in vars(m).values())
 
 
+def logical_stage(m, row):
+    """Undo exactly the physical surcharge attached to one inventory."""
+    return replace(m, reserve=m.reserve - row["padding_bytes"] - row["extra_extent_bytes"])
+
+
+def physical_size(m, cfg, stage):
+    if not cfg:
+        return m.total
+    base = aligned_size(m, cfg)
+    return base + (_scratch(cfg, stage, base)[1] if cfg.allocations else 0)
+
+
 def charge(memory, cfg, stages):
     if not cfg:
         return memory, []
@@ -90,12 +102,9 @@ def reprice(result, stages):
     from ifsim.planner.integration import current
 
     cfg = current().arena
-    logical = [
-        replace(
-            m, reserve=m.reserve - prev["padding_bytes"] - prev["extra_extent_bytes"]
-        )
-        for m, prev in zip(stages, existing)
-    ]
+    if len(existing) != len(stages):
+        raise ValueError("residency stage count changed during repricing")
+    logical = [logical_stage(m, prev) for m, prev in zip(stages, existing)]
     priced, rows = charge(logical, cfg, result.plan.pp)
     fits = all(m.total <= execution["integrated_capacity_bytes"] for m in priced)
     return replace(
