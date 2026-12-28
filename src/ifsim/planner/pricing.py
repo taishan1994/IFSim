@@ -410,6 +410,16 @@ def finish(result, policy, source, audit, options):
     report["fine_projection"] = project_fine(
         result, report["fine_charge"], options, baseline
     )
+    if fine_cfg and fine_cfg.get("require"):
+        from .fine_require import missing as missing_fine
+
+        report["missing"].extend(
+            missing_fine(
+                report["fine_charge"],
+                report["fine_projection"],
+                report["fine_effects"],
+            )
+        )
     if report["fine_charge"]["enabled"]:
         report["attribution"] = build_attribution(result, report)
     from .evidence_api import normalize

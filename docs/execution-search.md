@@ -536,3 +536,8 @@ print(x.pricing["fine_charge"])
 ## v2.24.13 · Cache 与 Agent 场景适配
 
 Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、预取和等待理论时间。Agent 现在从 `tool_stats` 与 Monte Carlo 任务摘要读取工具忙时、任务延迟、有效吞吐和成功率，再进入 `fine_effects` 与 `fine_charge`。
+
+
+## v2.24.14 · 严格精细计价守卫
+
+将 `fine_charge.require=True` 接入统一 Planner。指定模型没有精细效果证据，或当前结果不支持 TTFT/TPOT 投影时，Planner 会把 `fine_charge:<model>` 或 `fine_charge@prediction` 加入统一 `missing` 并拒绝候选。默认 `require=False` 保持兼容。

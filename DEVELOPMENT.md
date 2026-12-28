@@ -24,6 +24,11 @@
 - **Cache 与 Agent 场景适配**。Prefix Cache 读取已提交的回读、卸载、预取和等待时间，Agent 读取工具忙时与 Monte Carlo 任务摘要，接入精细效果和显式计价。
 - 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
 
+## 2026-12-28 · v2.24.14（开发中）
+
+- **严格精细计价守卫**。新增 `fine_charge.require`，对缺少精细模型证据或不支持 TTFT/TPOT 投影的候选接入统一 `missing` 拒绝路径，默认关闭保持 API 和旧结果兼容。
+- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+
 ## 2026-12-28 · v2.24.9（开发中）
 
 - **精细模型资源与容量影响**。新增 `fine_models.resource_effects`，把精细模型理论时间映射到已提交资源和预留工作量，保留容量证据并报告分摊结果。

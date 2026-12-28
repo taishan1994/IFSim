@@ -1014,3 +1014,13 @@ class Unified(unittest.TestCase):
         self.assertTrue(x["slo"]["ttft"])
         self.assertTrue(x["slo"]["tpot"])
 
+    def test_strict_fine_require(self):
+        from ifsim.planner.fine_require import missing
+
+        x = missing(
+            {"enabled": True, "selected": ("graph",)},
+            {"supported": True},
+            {"models": {}},
+        )
+        self.assertEqual(x, ["fine_charge:graph"])
+
