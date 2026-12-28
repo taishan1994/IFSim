@@ -101,12 +101,27 @@ class Buffering:
     bank_conflict: int = 1
     smem_bytes: int | None = None
     loader_fraction: float | None = None
+    staged: bool = False
+    queue_depth: int | None = None
+    conversion_gops: float | None = None
+    vector_gops: float | None = None
+    sfu_gops: float | None = None
+    tail: str = "actual"
+    keep_steps: bool = False
 
     def __post_init__(self):
         from ifsim.hardware.core import positive
 
         dimensions(bank_conflict=self.bank_conflict)
-        for k in ("buffers", "tile_k", "smem_bytes"):
+        if self.tail not in ("actual", "equal") or type(self.staged) is not bool or type(self.keep_steps) is not bool:
+            raise ValueError("invalid inner pipeline options")
+        for rate in (self.conversion_gops, self.vector_gops, self.sfu_gops):
+            if rate is not None:
+                positive(gops=rate)
+        if self.queue_depth or self.keep_steps or self.tail != "actual" or any(
+                x is not None for x in (self.conversion_gops, self.vector_gops, self.sfu_gops)):
+            object.__setattr__(self, "staged", True)
+        for k in ("buffers", "tile_k", "smem_bytes", "queue_depth"):
             v = getattr(self, k)
             if v is not None:
                 dimensions(**{k: v})

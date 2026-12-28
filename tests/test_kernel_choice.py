@@ -60,3 +60,43 @@ class CacheState(unittest.TestCase):
         x, y = stream(None), stream(30)
         self.assertEqual(x.execution["l2_snapshot"], y.execution["l2_snapshot"])
         self.assertEqual(x.elapsed_ms, y.elapsed_ms)
+
+
+class StagedPipeline(unittest.TestCase):
+    def test_equal_and_ragged(self):
+        from ifsim.hardware.inner_loop import pipeline_time
+        from ifsim.hardware.stages import schedule
+        for buffers in (1, 2, 4):
+            for load, compute in ((2, 5), (4, 1)):
+                ts, _ = schedule([(load, 0, 0, compute, 0)]*7, buffers, 1)
+                self.assertEqual(ts, pipeline_time(7, buffers, load, compute))
+        ts, steps = schedule([(2, 1, 1, 5, 1), (3, 2, 1, 2, 1), (1, 1, 1, 1, 1)], 2, 1, trace=True)
+        self.assertEqual(steps, [[0, 2, 3, 4, 9, 10], [2, 5, 7, 8, 11, 12], [10, 11, 12, 13, 14, 15]])
+        self.assertEqual(ts, 15)
+
+    def test_queue_reaches_planner(self):
+        def price(q):
+            return run(prompt=256, performance_model="hardware_aware",
+                       integrated=dict(required=["staged"], trace=True,
+                                       buffering=dict(latency_us=.1, buffers=3, queue_depth=q, keep_steps=True)),
+                       theory=dict(verification=dict(strict=True)))
+        a, b = price(1), price(3)
+        self.assertGreater(a.ttft_ms, b.ttft_ms)
+        self.assertGreater(a.tpot_ms, b.tpot_ms)
+        k = next(x for x in b.execution["integrated_trace"][0]["kernels"] if "tail_k" in x)
+        self.assertIsNone(k["sfu_ms"])
+        self.assertEqual(len(k["pipeline_timepoints"]), k["k_tiles"])
+        self.assertEqual(k["selected_tile"]["stages"], 3)
+
+    def test_candidate_uses_staged_price(self):
+        from ifsim.hardware.execution import kernel_cost
+        from ifsim.planner.integration import Buffering
+        from dataclasses import replace
+        p = s.PROFILES["b200_sxm"]
+        cfg = Buffering(staged=True, latency_us=.4, queue_depth=2)
+        def quote(tiles):
+            return kernel_cost(s.Work(2*257*130*128, 2*(257*130 + 130*128 + 257*128)),
+                               B.hardware(), replace(p, tiles=tiles), s.Scenario(),
+                               (257, 130, 128, 1, 1), buffering=cfg)
+        trials = [quote([t]) for t in p.tiles]
+        self.assertEqual(min(x["pipeline_us"] for x in trials), quote(p.tiles)["pipeline_us"])

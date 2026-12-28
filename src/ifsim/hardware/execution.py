@@ -232,4 +232,8 @@ def kernel_cost(work, hw, profile, scenario, shape=(), input_bytes=None, operand
     if not candidates:
         raise Incompatible("no feasible GEMM tile for the execution profile" +
                            (" and pipeline buffer limits" if buffering else ""))
-    return min(candidates, key=lambda r: (r["us"], r["padded_flops"], r["l2_bytes"]))
+    if buffering and buffering.staged:
+        from .stages import quote
+        for c in candidates:
+            c["pipeline_us"] = quote(buffering, k, 2*m*n, work, c)
+    return min(candidates, key=lambda r: (r.get("pipeline_us", r["us"]), r["padded_flops"], r["l2_bytes"]))

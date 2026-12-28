@@ -24,6 +24,10 @@ class Demand:
     state_bytes: float = 0
     precision: object = None
     history_bytes: float = 0
+    auxiliary: float = 0
+    special: float = 0
+    vector: float = 0
+    vector_ms: float = 0
 
 
 def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None, history_bytes=0):
@@ -58,6 +62,10 @@ def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_by
         op.work.state_bytes,
         precision,
         history_bytes,
+        op.work.auxiliary_ops,
+        sum(v for _, v in op.work.special),
+        op.work.flops if not op.matrix else 0,
+        compute if not op.matrix else 0,
     )
 
 

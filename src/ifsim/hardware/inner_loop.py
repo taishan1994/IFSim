@@ -49,7 +49,33 @@ def price_pipeline(steps, resources, cfg, stats):
                 load - cfg.latency_us / 1000
             ) / cfg.loader_fraction + cfg.latency_us / 1000
             compute /= 1 - cfg.loader_fraction
-        timed = pipeline_time(parts, live, load, compute) + store + d.delay
+        if cfg.staged:
+            from .stages import service as stages_time
+            res = estimate.get("resource_us", {})
+            sfu_rate = cfg.sfu_gops or (resources.profile and resources.profile.sfu_gops)
+            sfu = d.special/(sfu_rate*1e6) if sfu_rate else 0.
+            cvt = d.auxiliary/(cfg.conversion_gops*1e6) if cfg.conversion_gops else (
+                res.get("scalar", 0.)/1000 if estimate else
+                d.auxiliary * 1000/(resources.compute().conversion or resources.compute().scalar))
+            vector = d.vector/(cfg.vector_gops*1e6) if cfg.vector_gops else d.vector_ms
+            tensor = res.get("tensor", 0.)/1000 if estimate else max(0, d.compute-d.vector_ms)
+            l2 = res.get("l2", 0.)/1000
+            if d.other > max(l2, service):
+                l2 = d.other
+            timed, ticks = stages_time(
+                cfg, k, tk, live, max(d.hbm-store, l2), cvt,
+                service * cfg.bank_conflict, max(issue, tensor), max(vector, sfu),
+                store, padded=bool(tile), trace=cfg.keep_steps)
+            timed += d.delay
+            x.detail.update(staged_ms=timed, conversion_ms=cvt,
+                            onchip_ms=service * cfg.bank_conflict, tensor_ms=tensor,
+                            vector_ms=vector, sfu_ms=sfu if sfu_rate else None,
+                            sfu_gops=sfu_rate, tail_k=k-(parts-1)*tk,
+                            queue_depth=min(parts, cfg.queue_depth or live),
+                            selected_tile=tile or None, pipeline_timepoints=ticks)
+            stats["staged_kernels"] += 1
+        else:
+            timed = pipeline_time(parts, live, load, compute) + store + d.delay
         stats.update(
             pipeline_delta_ms=timed - x.op.ms, pipeline_kernels=1, pipeline_steps=parts
         )

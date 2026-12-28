@@ -94,6 +94,10 @@ def merge(a, b, edge, resources, cfg, buffering=None):
         other=other,
         delay=delay,
         flops=left.flops * repeats + right.flops,
+        vector=left.vector * repeats + right.vector,
+        vector_ms=left.vector_ms * repeats + right.vector_ms,
+        auxiliary=left.auxiliary * repeats + right.auxiliary,
+        special=left.special * repeats + right.special,
     )
     op = matrix.op._replace(ms=max(compute, bus, other) + delay, hbm=traffic)
     return replace(
