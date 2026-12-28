@@ -997,3 +997,16 @@ class Unified(unittest.TestCase):
         self.assertTrue(x.pricing["fine_charge"]["enabled"])
         self.assertGreater(x.pricing["fine_charge"]["total_ms"], 0)
         self.assertGreater(x.ttft_ms, x.pricing["fine_charge"]["prefill_ms"])
+
+    def test_fine_slo_projection(self):
+        from ifsim.planner.fine_projection import project
+
+        x = project(
+            type("R", (), {"ttft_ms": 3.0, "tpot_ms": 2.0, "output_tps": 10.0})(),
+            {"enabled": True},
+            {"output": 4, "target_ttft_ms": 4, "target_tpot_ms": 3},
+            {"ttft_ms": 2.0, "tpot_ms": 1.0},
+        )
+        self.assertEqual(x["delta"]["ttft_ms"], 1)
+        self.assertTrue(x["slo"]["ttft"])
+        self.assertTrue(x["slo"]["tpot"])

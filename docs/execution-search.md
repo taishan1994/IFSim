@@ -526,3 +526,8 @@ x = predict(model, integrated=dict(
 ))
 print(x.pricing["fine_charge"])
 ```
+
+
+## v2.24.12 · 精细计价 SLO 投影
+
+新增 `pricing.fine_projection`，同时保存未计价基线、精细计价后的 TTFT、TPOT、输出吞吐和总时长，并按 `target_ttft_ms`、`target_tpot_ms` 输出投影 SLO 结果。它只读取统一 Prediction 的结果，不引入实测数据。

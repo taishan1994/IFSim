@@ -388,7 +388,13 @@ def finish(result, policy, source, audit, options):
         else None
     )
     report["fine_charge"] = plan_fine_charge(report["fine_effects"], fine_cfg)
+    baseline = dict(ttft_ms=getattr(result, "ttft_ms", 0), tpot_ms=getattr(result, "tpot_ms", 0))
     result = apply_fine_charge(result, options, report["fine_charge"])
+    from .fine_projection import project as project_fine
+
+    report["fine_projection"] = project_fine(
+        result, report["fine_charge"], options, baseline
+    )
     if report["fine_charge"]["enabled"]:
         report["attribution"] = build_attribution(result, report)
     from .evidence_api import normalize
