@@ -93,3 +93,10 @@ class Unified(unittest.TestCase):
         rows=predict("continuous",experiment=dict(locality=cfg)).metrics["dynamic_events"][0]["locality"]
         self.assertEqual(rows[1]["writeback_bytes"],8)
         self.assertEqual(rows[2]["hit_bytes"],0)
+
+    def test_pipeline(self):
+        self.covers("pipeline")
+        x=predict("continuous",experiment=dict(pipeline=dict(batches=[1,2])))
+        self.assertEqual([len(t["lanes"]) for t in x.timeline[:2]],[1,2])
+        with self.assertRaisesRegex(ValueError,"batches"):
+            predict("continuous",experiment=dict(pipeline=dict(batches=[1],streaming=True)))

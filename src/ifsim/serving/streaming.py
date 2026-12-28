@@ -341,7 +341,11 @@ def replay(
                 )
         if copying:
             wake = min(wake, copying[0][1]["end_ms"])
+        from ifsim.planner.pricing import active as pricing_context
+        pattern=(pricing_context.get() or {}).get("batches")
         for d, clock in enumerate(free):
+            if pattern:
+                size=pattern[steps[d]%len(pattern)]
             if joint and dma.occupied(d):
                 continue
             if clock[0] > now:

@@ -431,7 +431,15 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             total += ceil((min(window, length)-reused)/span)
         return total
 
+    from ifsim.planner.pricing import active as pricing_context
+    pattern=(pricing_context.get() or {}).get("batches")
+    launched=Counter()
+
+    def limit(worker,pre):
+        return pattern[launched[worker,pre]%len(pattern)] if pattern else None
+
     def launch(unit, worker, jobs, lanes, prefill):
+        launched[worker,prefill]+=1
         live = (p_live if prefill else d_live)[worker]
         mixed = pooled and service.hybrid(worker)
         if unified or mixed:
@@ -822,6 +830,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             batch, lanes = [], []
             for rank in range(p.plan.ep):
                 prompts = [j for j in live if j.pr == rank and j.first is None and j.cache_ready <= now+EPS]
+                prompts=prompts[:limit(i,True)]
                 remaining = budget
                 if pooled and service.hybrid(i):
                     decoders = d_live[i]
@@ -856,6 +865,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             batch = [j for j in live if j.ready is not None and j.generated < j.req.output
                      and (not client or client.credit(j,now))
                      and not (service and j in service.moving)]
+            batch=batch[:limit(k,False)]
             if spec and batch:
                 batch = spec.issue(batch,k,now)
             if batch:

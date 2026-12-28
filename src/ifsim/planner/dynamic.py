@@ -49,6 +49,14 @@ def lower(options, policy, audit):
     for key in ("formats","locality"):
         if key in exp:
             audit.setdefault("round_work",{})[key]=exp.pop(key)
+    if "batches" in exp.get("pipeline",{}):
+        pipe=dict(exp.pop("pipeline"))
+        groups=tuple(pipe.pop("batches"))
+        if not groups or any(type(x) is not int or x<=0 for x in groups) or pipe:
+            raise ValueError("pipeline.batches needs positive sizes without competing stream policy")
+        audit["batches"]=groups
+        if not any(options.get(k) is not None for k in ("pd","prefix_cache","agent")):
+            exp["pipeline"]=dict(microbatch_size=max(groups),streaming=True)
     if updates:
         updates.update({k:False for k in policy._explicit_off if k not in updates})
         policy=replace(policy,**updates)
