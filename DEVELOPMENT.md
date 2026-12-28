@@ -4,30 +4,30 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
-## 2026-12-28 · v2.24.14（开发中）
+## 2026-12-28 · v2.24.18（开发中）
 
-- **严格精细计价守卫**。新增 `fine_charge.require`，对缺少精细模型证据或不支持 TTFT/TPOT 投影的候选接入统一 `missing` 拒绝路径，默认关闭保持 API 和旧结果兼容。
-- 同步 docs/execution-search.md。63 项统一执行专项测试、759 项全量测试、Ruff 和双模式严格文档构建通过。
-
-## 2026-12-28 · v2.24.15（开发中）
-
-- **跨路径精细计价**。统一 `fine_charge` 支持标量 Prediction、Continuous Batching、PD、Traffic 和 OpenPD 的指标结构，保留分布增量并在可用总时长上调整理论吞吐。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
-
-## 2026-12-28 · v2.24.16（开发中）
-
-- **精细搜索候选摘要**。新增 `pricing.fine_search`，统一输出精细计价后的 TTFT、TPOT、吞吐、SLO 和目标分数，供不同 Planner 搜索入口复用。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+- **精细模型统一证据出口**。将精细计价、SLO 投影、搜索摘要、敏感性扫描和严格契约同步到 `evidence_contract` 与 `freeze`，完成跨路径精细计价阶段闭环。
+- 同步 docs/execution-search.md。67 项统一执行专项测试、763 项全量测试、Ruff 和双模式严格文档构建通过。
 
 ## 2026-12-28 · v2.24.17（开发中）
 
 - **精细计价敏感性**。新增 `pricing.fine_sensitivity`，按理论开销缩放系数输出 TTFT、TPOT、吞吐和总开销扫描，并检查单调性。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+- 同步 docs/execution-search.md。66 项统一执行专项测试、762 项全量测试和 Ruff 通过。
 
-## 2026-12-28 · v2.24.18（开发中）
+## 2026-12-28 · v2.24.16（开发中）
 
-- **精细模型统一证据出口**。将精细计价、SLO 投影、搜索摘要、敏感性扫描和严格契约同步到 `evidence_contract` 与 `freeze`，完成跨路径精细计价阶段闭环。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+- **精细搜索候选摘要**。新增 `pricing.fine_search`，统一输出精细计价后的 TTFT、TPOT、吞吐、SLO 和目标分数，供不同 Planner 搜索入口复用。
+- 同步 docs/execution-search.md。65 项统一执行专项测试、761 项全量测试和 Ruff 通过。
+
+## 2026-12-28 · v2.24.15（开发中）
+
+- **跨路径精细计价**。统一 `fine_charge` 支持标量 Prediction、Continuous Batching、PD、Traffic 和 OpenPD 的指标结构，保留分布增量并在可用总时长上调整理论吞吐。
+- 同步 docs/execution-search.md。64 项统一执行专项测试、760 项全量测试和 Ruff 通过。
+
+## 2026-12-28 · v2.24.14（开发中）
+
+- **严格精细计价守卫**。新增 `fine_charge.require`，对缺少精细模型证据或不支持 TTFT/TPOT 投影的候选接入统一 `missing` 拒绝路径，默认关闭保持 API 和旧结果兼容。
+- 同步 docs/execution-search.md。63 项统一执行专项测试、759 项全量测试、Ruff 和双模式严格文档构建通过。
 
 ## 2026-12-28 · v2.24.13（开发中）
 
