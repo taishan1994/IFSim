@@ -127,11 +127,14 @@ class Pool:
                 item["end_ms"] = end
                 self.pending.difference_update(item["ids"])
 
-    def expand(self, jobs, lanes):
+    def expand(self, jobs, lanes, store=None):
         remaining = self.budget - sum(q.query for q in lanes)
         trial = []
         for j, lane in zip(jobs,lanes):
-            new = self.driver.expand(lane,remaining+1) if lane.decode else lane
+            width = remaining+1
+            if store and store.layout.capture and j.req.generated_ids and any(store.limit):
+                width = min(width, store.width - lane.history % store.width)
+            new = self.driver.expand(lane,width) if lane.decode else lane
             remaining -= new.query - lane.query
             trial.append(new)
         return trial

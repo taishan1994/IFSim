@@ -6,7 +6,12 @@ from ifsim.execution_engine.cuda import Kernel
 
 
 class PrefixPool:
-    def __init__(self, cfg, arrivals, span, window):
+    def __init__(self, cfg, arrivals, span, window, recurrent=False):
+        from .snapshots import Layout, identity
+        self.layout = Layout(span, span, recurrent)
+        self.slots = cfg.pages // self.layout.pages
+        self.written = Counter()
+        span = self.layout.width
         self.cfg = cfg
         self.span = span
         self.trees = defaultdict(OrderedDict)
@@ -22,18 +27,14 @@ class PrefixPool:
         self.geometry = ()
         serial = Counter()
         for t, r in arrivals:
-            namespace = (
-                ("group", t.prefix_group)
-                if cfg.sharing and t.prefix_group
-                else ("tenant", t.name)
-            )
+            namespace = self.layout.key(identity(t, r.cache_namespace, cfg.sharing))
             variant = serial[namespace] % cfg.variants
             serial[namespace] += 1
             length = min(cfg.tokens, window or cfg.tokens, r.prompt - 1) // span
             self.eligible[r.id] = length * span
             self.keys[r.id] = tuple(
                 (namespace, None if i < cfg.common_tokens // span else variant, i)
-                for i in range(min(length, cfg.pages))
+                for i in range(min(length, self.slots))
             )
 
     def match(self, k, d, i):
@@ -55,24 +56,46 @@ class PrefixPool:
             self.trees[d, i].move_to_end(key)
             self.pins[d, i, key] += 1
 
-    def finish(self, j, lane):
-        k = lane.id
+    def bound(self, job, width):
+        start = job.context or job.cached
+        if self.layout.capture and start < len(self.keys[job.request.id]) * self.span:
+            return min(width, self.span-start % self.span)
+        return width
+
+    def through(self, lane):
+        if self.layout.capture:
+            return min(len(self.keys[lane.id]), (lane.history + lane.query)//self.span)
+        return len(self.keys[lane.id]) if lane.emit else 0
+
+    def unpin(self, k):
         if k in self.pending:
             d, i = self.pending.pop(k)
             for key in self.keys[k][: self.read[k]]:
                 self.pins[d, i, key] -= 1
                 if not self.pins[d, i, key]:
                     del self.pins[d, i, key]
-        if not lane.emit or k in self.committed:
+    def finish(self, j, lane):
+        k = lane.id
+        self.unpin(k)
+        if k in self.committed:
             return
-        self.committed.add(k)
+        stop = self.through(lane)
+        if lane.emit:
+            self.committed.add(k)
+        if not stop or self.written[k] >= stop:
+            return
+        self.written[k] = stop
         d, i = j.replica, j.source
         tree = self.trees[d, i]
-        for n, key in enumerate(self.keys[k]):
+        for n, key in enumerate(self.keys[k][:stop]):
             if key in tree:
                 tree.move_to_end(key)
                 continue
-            if len(tree) == self.cfg.pages:
+            if self.layout.capture and n < max(self.read[k], stop-1):
+                # Never reconstruct an old recurrent image from the newest state.
+                self.summary["skipped_writes"] += 1
+                break
+            if len(tree) == self.slots:
                 ancestors = set(tree.values())
                 victim = next(
                     (
@@ -93,6 +116,8 @@ class PrefixPool:
             self.fills[k] += 1
 
     def clear(self, d):
+        if any(a == d for a, _, _ in self.pins):
+            raise RuntimeError("attempt to reclaim a live prefix extent")
         for key in [key for key in self.trees if key[0] == d]:
             self.summary["invalidated"] += len(self.trees.pop(key))
 
@@ -105,12 +130,14 @@ class PrefixPool:
             hit_tokens=hits,
             eligible_tokens=denominator,
             hit_rate=hits / denominator if denominator else 0,
-            fills=sum(self.fills.values()),
+            fills=sum(self.fills.values())*self.layout.pages,
             pool_pages=self.cfg.pages,
-            page_span=self.span,
-            resident_bytes_per_stage=[g * self.cfg.pages for g in self.geometry],
-            peak_possible_tokens=self.span * self.cfg.pages,
-            final_pages=sum(map(len, self.trees.values())),
+            page_span=self.layout.page,
+            resident_bytes_per_stage=[g * self.slots for g in self.geometry],
+            peak_possible_tokens=self.span * self.slots,
+            final_pages=sum(map(len, self.trees.values()))*self.layout.pages,
+            **({"layout": self.layout.report(), "active_pins": sum(self.pins.values())}
+               if self.layout.cfg else {}),
         )
 
     def price(self, program, lanes, work, times, local, bw, policy):
@@ -118,12 +145,11 @@ class PrefixPool:
         # publication reserves the entire candidate image even on a concurrent miss.
         read = sum(self.read.get(l.id, 0) for l in lanes if l.id in self.pending)
         fill = sum(
-            len(self.keys[l.id]) - self.read.get(l.id, 0)
-            for l in lanes
-            if l.emit and l.id not in self.committed
+            max(0, self.through(l) - max(self.written[l.id], self.read.get(l.id, 0)))
+            for l in lanes if l.id not in self.committed
         )
         local = [
-            replace(m, cache=m.cache + self.cfg.pages * stride)
+            replace(m, cache=m.cache + self.slots * stride)
             for m, stride in zip(local, self.geometry)
         ]
         if not (read or fill):
@@ -174,7 +200,7 @@ class PrefixPool:
                                 local_bytes=0,
                                 remote_bytes=0,
                                 origin=(name,),
-                                pages=pages,
+                                pages=pages*self.layout.pages,
                             )
                         )
         if program.breakdown:

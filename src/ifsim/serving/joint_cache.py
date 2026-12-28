@@ -32,7 +32,7 @@ class JointStore(PrefixStore):
         for req in trace:
             if req.generated_ids and req.token_ids and len(req.token_ids) == req.prompt:
                 self.paths[req.id] = self.tree.path(
-                    req.token_ids + req.generated_ids[:-1], req.cache_namespace
+                    req.token_ids + req.generated_ids[:-1], self.layout.key(req.cache_namespace)
                 )
         for rank in range(self.ep):
             info = self.volume(f.p.plan, 0, rank)
@@ -153,6 +153,7 @@ class JointStore(PrefixStore):
             source,
             self.fabric.p.plan,
             self.width,
+            custom=self.custom,
             kv_dtype=self.options.get("kv_dtype", "bf16"),
             kv_group_size=self.options.get("kv_group_size"),
             routes=[(sr, dr, 1)],
@@ -162,10 +163,11 @@ class JointStore(PrefixStore):
         p = self.fabric.p
         span = self.options.get("block", 1) * p.plan.kv_ranks
         pages = ceil(min(length, self.model.window or length) / span)
-        total = 0.0
+        copy = (2*self.state_local/(p.hbm_gbs*1e6) if self.layout.capture and any(self.limit) else 0.)
+        total = copy if start else 0.
         while start < length:
             q = min(length - start, self.cap)
-            if self.model.gdn_layers and any(self.limit) and start < known:
+            if self.state and any(self.limit) and start < known:
                 q = min(q, self.width - start % self.width)
             lane = Lane("forecast", start, q, False, start + q == length, 0)
             bill = p.evaluate([([lane], pages, 0)] + [([], 0, 0)] * (self.ep - 1), 1, p.algorithm)
@@ -173,6 +175,8 @@ class JointStore(PrefixStore):
                 return inf
             total += bill["ms"]
             start += q
+            if start <= known and not start % self.width:
+                total += copy
         return total
 
     def stages(self, site, a, b):
@@ -215,6 +219,8 @@ class JointStore(PrefixStore):
         n = full
         if full and self.cfg.read_policy != "reuse":
             candidates = [i for i in range(full) if fetch[i + 1] > fetch[i]] + [full]
+            if self.layout.capture:
+                candidates = list(range(full+1))
             feasible = [i for i in candidates if estimate(i) <= slack]
             if self.cfg.read_policy == "deadline" and feasible:
                 n = max(feasible)
@@ -279,6 +285,11 @@ class JointStore(PrefixStore):
             "slack_ms": None if slack == inf else slack,
             "latest_start_ms": None if priority == inf else priority,
         }
+        if self.layout.capture and self.cfg.read_policy != "reuse":
+            known = len(self.paths[job.req.id]) * self.width
+            self.decisions[job.req.id].update(
+                cold_ms=self.suffix(job.req.prompt, 0, known),
+                chosen_ms=delay+chosen, restored_tokens=job.hit)
         if self.cfg.replicate_after:
             for e, kind, _ in hits:
                 if self.hot[e.node] >= self.cfg.replicate_after:

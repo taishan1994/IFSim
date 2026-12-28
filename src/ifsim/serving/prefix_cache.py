@@ -122,10 +122,19 @@ class PrefixStore:
         if model.window and self.width > model.window:
             raise Incompatible("cache block exceeds sliding window")
         from ifsim.model.architecture import serving_layers
-        volume = reshard_kv(model, plan, plan, self.width, device=device, custom=serving_layers(model,plan,options),
+        from .snapshots import Layout
+        self.custom = serving_layers(model,plan,options)
+        recurrent = any(tag=="linear_attention" for _,tag in self.custom) if self.custom else model.gdn_layers
+        self.layout = Layout(span, self.width, recurrent)
+        self.width = self.layout.width
+        if self.width > min(model.context, model.window or model.context):
+            raise Incompatible("snapshot extent exceeds cacheable context")
+        volume = reshard_kv(model, plan, plan, self.width, device=device, custom=self.custom,
                             kv_dtype=options.get("kv_dtype", "bf16"),
                             kv_group_size=options.get("kv_group_size"), routes=[(0, 0, 1)])
         self.size, self.local = volume["bytes"], volume["max_receive_bytes"]
+        self.state = volume["state_bytes"]
+        self.state_local = self.state // (plan.tp * plan.prefill_ranks)
         self.limit = (cfg.hbm_bytes//self.local, cfg.dram_bytes//self.size, cfg.nvme_bytes//self.size)
         self.tree = RadixTree(self.width)
         self.paths = {}
@@ -142,7 +151,7 @@ class PrefixStore:
             if cfg.shared_tokens > req.prompt:
                 raise ValueError("shared_tokens exceeds a prompt length")
             tokens = req.token_ids if req.token_ids is not None else range(cfg.shared_tokens)
-            self.paths[req.id] = self.tree.path(tokens, req.cache_namespace)
+            self.paths[req.id] = self.tree.path(tokens, self.layout.key(req.cache_namespace))
 
     def move(self, ports, src, dst, begin, action, node, request):
         # One FIFO per lane and medium. NVMe uses a sequential host staging hop.
@@ -301,7 +310,11 @@ class PrefixStore:
         job.published = job.history//self.width
 
     def report(self):
-        return dict(config=asdict(self.cfg), block_bytes=self.size, per_gpu_block_bytes=self.local,
+        return dict(config=asdict(self.cfg), **({"layout": dict(self.layout.report(), state_bytes=self.state,
+                    kv_bytes=self.size-self.state, save_bytes=self.stats["snapshot_save_bytes"],
+                    restore_bytes=self.stats["snapshot_restore_bytes"],
+                    active_pins=sum(e.pins for site in self.sites.values() for e in site.values()))}
+                    if self.layout.cfg else {}), block_bytes=self.size, per_gpu_block_bytes=self.local,
                     capacity_blocks=dict(zip(TIERS, self.limit)), peak_blocks=dict(self.peaks),
                     radix_nodes=len(self.tree.depth), prompt_tokens=self.total,
                     hit_rate=self.stats["hit_tokens"]/self.total,

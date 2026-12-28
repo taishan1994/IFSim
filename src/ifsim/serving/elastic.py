@@ -17,9 +17,7 @@ from ifsim.serving.stochastic import AgentConfig
 from ifsim.serving.traffic import PDScaling, Replay, TrafficConfig, meets_limits, search_limits
 
 
-def namespace(tenant, original):
-    key = ("group", tenant.prefix_group) if tenant.prefix_group else ("tenant", tenant.name)
-    return repr((*key, original))
+from .snapshots import identity as namespace
 
 
 def workload(cfg, seed, prompt, output, cache, requests, agent):

@@ -61,3 +61,12 @@ print(x.metrics["speculation"]["states"])
 `states` 按请求记录 `proposed = verified + rolled_back + pending`。`verified` 只含投机验证提交的行，`committed` 还包括首 Token 和普通 Decode。首个输入 16、输出 7、链长 2 的算例，全部接受时验证 2 次，提交 6 行，首 Token 另计。全部拒绝时验证 5 次，14 行中提交 5 行，回滚 9 行，最后一个位置用普通 Decode。两者都正好输出 7 个 Token。只有已通过验证的连续位置才能推进前缀树，最后采样的 Token 尚无新 KV。提交前遇到 `host.cancel_after_ms` 时丢弃整批未验证位置，已发出的传输和已执行的验证仍消耗资源。
 
 `speculation.transfers` 记录独立池双向链路和计算时钟，`total_cards` 与认证库存均计入 Draft 卡数。默认独立池的传输受自身接口限制，只有配置同名物理链路才与其他池共享该资源。
+
+## v2.13.3 统一前缀、KV、GDN 快照和动态布局
+
+同一份 `integrated={"snapshots":{"interval":6,"namespace":"weights-v1"}}` 可配合 `prefix_cache`、PD 及开放流量 `integrated.prefix`。`block` 是每个 KV 所有者的物理页长。设逻辑页跨度为 $P=block\times CP\times DCP$，分层缓存的索引块 $B$ 必须是 $P$ 的倍数，普通流量取 $B=P$。对于包含 GDN 的层表，联合存储单元 $U=\mathrm{lcm}(B,I)$，其中 $I$ 是状态保存间隔。连续相同的前缀长为 $h$ 时最多复用 $U\lfloor\min(h,L-1)/U\rfloor$，保留最后一行用于生成。纯 KV 模型仍按 $B$，不受 $I$ 影响。
+
+- 租户、显式共享组、请求命名空间及模型命名空间共同约束身份。开放流量使用共同前缀和变体生成合成键，PD 使用逐块 Token 序列及父节点。缓存只在各自的仿真实例内可见。
+- 每单元存 $U/P$ 页 KV 和一个匹配的卷积及递归状态。以一层 GQA 加一层 GDN 为例，$P=B=4,I=6$，相同的 15 个 Token 只能复用 12 个。每行 128 B 的 KV 加上 2816 B 状态共 4352 B。两单元占 8704 B。普通流量在真实边界分段，复制到私有页计读写双向流量。PD 本地命中可以别名引用固定页，另计可变状态的保存和恢复。
+- `topology={}` 配合 `read_policy="fastest"` 比较分层回读队列加剩余计算与冷算，记录 `cache_decision.cold_ms/chosen_ms`。低带宽回退到冷算。D 返回 P 发布新块与 P 到 D 交接都使用真实层表和重分片。前者按单元发布，后者按请求仅传一次最终状态。活动请求迁移使用当前位置的私有状态，保留源引用直至 DMA 完成，不回退到可共享检查点。
+- `metrics.prefix_cache.layout` 和 `metrics.runs[i].prefix.layout` 给出存储几何。普通流量的尾部不足一单元的页不参与分配。模型按完整共同边界保存，不插值或从未来状态倒推。回读比较使用隔离的后缀预测，最终延迟由事件队列结算。

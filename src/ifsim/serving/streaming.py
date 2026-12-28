@@ -81,6 +81,11 @@ def replay(
             spec.depth.pop(j.request.id, None)
             if spec.independent and spec.independent.cards:
                 spec.independent.release(j.request.id)
+        if fleet and fleet.prefix and j.request.id in fleet.prefix.pending:
+            fleet.prefix.unpin(j.request.id)
+            j.cached = 0
+            fleet.prefix.read[j.request.id] = 0
+            fleet.prefix.hits[j.request.id] = 0
         if j.context:
             j.preemptions += 1
             j.context = 0
@@ -437,6 +442,8 @@ def replay(
                             (limit - required[i] + pages(j)) * block
                             - (j.context or j.cached),
                         )
+                    if fleet and fleet.prefix:
+                        width = fleet.prefix.bound(j, width)
                     lane = j.lane(width)
                     if spec and expand:
                         lane = spec.expand(lane, width)

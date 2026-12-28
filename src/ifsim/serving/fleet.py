@@ -290,7 +290,7 @@ class Fleet(Replay):
                 r["worker"] = r["replica"] // self.plan.dp
                 if self.prefix:
                     r["cached_tokens"] = self.prefix.hits[k]
-                    r["prefix_pages_written"] = self.prefix.fills[k]
+                    r["prefix_pages_written"] = self.prefix.fills[k]*self.prefix.layout.pages
                 self.reports.append(r)
                 self.emitted += sum(lo <= t < hi for t in times)
             for row in x.timeline:
@@ -432,6 +432,8 @@ def simulate(model, plan, options, experiment, policy):
                     arrivals,
                     span,
                     opts.get("sliding_window") or model.window,
+                    any(z["attention"] == "gdn" for z in exp["architecture"]["layers"])
+                    if exp.get("architecture") else model.gdn_layers,
                 )
             if spec:
                 exp["speculation"] = dict(spec, seed=seed)

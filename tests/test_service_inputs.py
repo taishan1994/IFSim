@@ -1,6 +1,7 @@
 """Cross-path contract tests for the end-to-end Planner."""
 
 import unittest
+from dataclasses import replace
 import ifsim as s
 
 M = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
@@ -183,3 +184,83 @@ class PoolSpeculation(unittest.TestCase):
                                                         draft_pool={"workers":1})),certify={})
         self.assertFalse(s.search(M,2,**opts))
         self.assertTrue(s.search(M,3,**opts))
+
+
+class SnapshotGeometry(unittest.TestCase):
+    layers = [dict(attention="gdn", ffn="dense",geometry=dict(key_heads=2, value_heads=2, key_dim=16, value_dim=16, conv_kernel=4)), dict(attention="gqa", ffn="dense")]
+    arch=dict(architecture=dict(layers=layers))
+    policy=dict(snapshots=dict(interval=6),trace=True)
+    r=[s.Request(str(i),16,4,100*i,token_ids=[1]*15,cache_namespace=("a" if i<2 else "b")) for i in range(3)]
+    c=s.PrefixCacheConfig(block_tokens=4,hbm_bytes=2**20,trace=True,topology={})
+    traf=dict(qps=10,duration_ms=300,warmup_ms=0,arrivals="regular",min_samples=1,trace=True)
+
+    def replay(self, **options):
+        return run(**dict(dict(experiment=self.arch,block=4,integrated=self.policy,
+                               requests=self.r,prefix_cache=self.c),**options))
+
+    def test_two_granularities(self):
+        a = self.replay()
+        b = self.replay(integrated=dict(snapshots=dict(interval=8)))
+        self.assertEqual([r["cache_hit_tokens"] for r in a.requests],[0,12,0])
+        self.assertEqual([r["cache_hit_tokens"] for r in b.requests],[0,8,0])
+        data = a.metrics["prefix_cache"]["layout"]
+        self.assertEqual(data["pages_per_extent"],3)
+        self.assertEqual(data["state_bytes"],2816)
+        self.assertEqual(data["kv_bytes"],1536)
+        self.assertEqual(data["save_bytes"],11264)
+        self.assertEqual(data["restore_bytes"],5632)
+        self.assertEqual(data["active_pins"],0)
+        self.assertAlmostEqual(a.requests[0]["ttft_ms"],a.requests[2]["ttft_ms"])
+        self.assertLess(a.requests[1]["ttft_ms"],a.requests[0]["ttft_ms"])
+        self.assertIn("snapshots", a.pricing["applied"])
+        with self.assertRaises(ValueError):
+            self.replay(integrated=dict(snapshots=dict(interval=0)))
+
+    def test_offload_or_recompute(self):
+        def decision(rate):
+            return self.replay(prefix_cache=replace(self.c,hbm_bytes=0,dram_bytes=5000,read_policy="fastest",
+                                                     topology=dict(pcie_gbs=rate)))
+        cold, warm = decision(.1), decision(256)
+        self.assertEqual(cold.metrics["prefix_cache"]["recomputed_tokens"],12)
+        self.assertEqual(cold.metrics["prefix_cache"]["reload_bytes"],0)
+        self.assertEqual(warm.metrics["prefix_cache"]["reload_bytes"],4352)
+        for x in (cold,warm):
+            d = x.requests[1]["cache_decision"]
+            self.assertLessEqual(d["chosen_ms"],d["cold_ms"])
+            self.assertEqual(x.metrics["prefix_cache"]["layout"]["active_pins"],0)
+
+    def test_fleet_same_storage_and_final_state(self):
+        def play(n):
+            return run(block=4,experiment=self.arch,traffic=self.traf,
+                       integrated=dict(self.policy, prefix=dict(tokens=15,pages=n)))
+        x = play(6)
+        d = x.metrics["runs"][0]["prefix"]
+        self.assertEqual(d["resident_bytes_per_stage"],[8704])
+        self.assertEqual(d["final_pages"],3)
+        self.assertEqual(d["hit_tokens"],24)
+        self.assertEqual(d["active_pins"],0)
+        self.assertEqual(play(2).metrics["runs"][0]["prefix"]["hit_tokens"],0)
+        self.assertEqual(x.timeline[1]["work"]["prefix_fill_bytes"],8704)
+        self.assertEqual(x.timeline[1]["tokens"],12)
+
+    def test_reshard_and_migrate(self):
+        x = self.replay(pd=s.PDConfig(prefill_plan=s.Plan(tp=2),trace=True))
+        tx = [a for a in x.timeline if a["kind"]=="send"]
+        self.assertEqual(sum(a["state_bytes"] for a in tx),3*2816)
+        self.assertEqual(sum(a["kv_bytes"] for a in tx),3*16*128)
+        self.assertEqual(sum(a["bytes"] for a in tx),x.metrics["payload_bytes"])
+        x = run(experiment=self.arch,plan=s.Plan(dp=2,pp=2,batch=3),
+                requests=[s.Request(str(i),12,8 if i%2==0 else 2) for i in range(8)],
+                integrated=dict(self.policy,arena=dict(mode="simultaneous"),timeline=dict(microbatch_size=2)),
+                serving=dict(dp_migration="balance",copy_overlap=1,max_inflight=2))
+        copies = x.metrics["pipeline"]["copies"]
+        self.assertTrue(copies)
+        self.assertEqual(len(copies),len(x.metrics["residency"]["source_pins"]))
+        for e in copies:
+            self.assertEqual(e["state_bytes"],2816)
+            self.assertEqual(e["kv_bytes"]+e["state_bytes"],e["bytes"])
+
+    def test_dense_no_alignment_penalty(self):
+        a, b = self.replay(experiment=None), self.replay(experiment=None,integrated=dict(trace=True))
+        self.assertEqual(a.elapsed_ms,b.elapsed_ms)
+        self.assertEqual(a.metrics["prefix_cache"]["layout"]["pages_per_extent"],1)

@@ -962,7 +962,7 @@ def predict(
                 prefix_pool=running.get().prefix
         if prefix_pool:
             if max_cache_pages is not None:
-                max_cache_pages -= prefix_pool.cfg.pages
+                max_cache_pages -= prefix_pool.slots * prefix_pool.layout.pages
                 if max_cache_pages < 1:
                     raise Incompatible("prefix pool leaves no private KV pages")
             geometry=[]
@@ -975,7 +975,7 @@ def predict(
                     state=sum(item["state_bytes"] for _,tag,item in subset if tag=="linear_attention")
                     stride=sum(kv_row_width(z,p)*kv_width(z,kv_dtype,kv_group_size)
                                for z,tag,_ in subset if tag!="linear_attention")
-                geometry.append(block*stride+state+(attn.page_bytes if attn.paged and stride else 0))
+                geometry.append(prefix_pool.layout.pages*(block*stride+(attn.page_bytes if attn.paged and stride else 0))+state)
             prefix_pool.geometry=geometry
 
         from .pricing import active as pricing_audit
@@ -1359,7 +1359,7 @@ def predict(
                 stage_totals.append(valid * stride * copies + state * lanes)
                 cache = required * (block * stride + table) + len(resident) * state
                 if prefix_pool:
-                    cache += prefix_pool.geometry[len(peaks)]*prefix_pool.cfg.pages
+                    cache += prefix_pool.geometry[len(peaks)]*prefix_pool.slots
                 pool = pools[replica].reserved[dst * p.pp + len(peaks)] if pooled else 0
                 peaks.append(Memory(weights, cache, 0, reserve * GIB, graph_pool=pool))
             peaks, allocation = charge(peaks, arena, p.pp)

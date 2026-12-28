@@ -435,7 +435,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if unified or mixed:
             live = list(dict.fromkeys(p_live[worker]+d_live[worker]))
         attr = "pr" if prefill else "dr"
-        selected = spec.expand(jobs,lanes) if spec else lanes
+        selected = spec.expand(jobs,lanes,store) if spec else lanes
         parts = []
         for rank in range(unit.plan.ep):
             local = [j for j in live if getattr(j, "pr" if unified else attr) == rank]
@@ -449,6 +449,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                                        ceil(min(window,j.req.prompt+j.req.output-1)/span))
             parts.append((group, reserve, len(local)-len(group)))
         bill = unit.price(worker, parts)
+        if store and store.layout.capture and any(store.limit) and prefill:
+            from .snapshots import account
+            bill = account(store, unit, jobs, lanes, bill)
         if spec:
             spec.verify(jobs,selected,bill)
         phase = "prefill" if prefill else "decode"
@@ -486,7 +489,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if cfg.trace:
             timeline.append(dict(kind="send", id=j.req.id, p=j.p, d=j.d, pr=j.pr, dr=j.dr,
                                  layer=layer, start_ms=now, payload_start_ms=now+info["startup_ms"],
-                                 start_token=lo, end_token=end, bytes=info["bytes"]))
+                                 start_token=lo, end_token=end, bytes=info["bytes"],
+                                 state_bytes=info["state_bytes"], kv_bytes=info["kv_bytes"]))
 
     @lru_cache(maxsize=512)
     def solo(prompt_length):
