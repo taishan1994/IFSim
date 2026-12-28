@@ -343,3 +343,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.22.9 · 统一并行布局搜索
 
 增加 TP、PP、DP、EP、CP 的统一理论布局候选和库存裁剪。
+
+
+## v2.23.0 · 物理 Collective 计价
+
+增加 Ring 和 Tree 集体通信的消息量、跳数和带宽理论计价。
