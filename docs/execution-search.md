@@ -627,3 +627,8 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 ## v2.24.29 · 精细证据启用守卫
 
 成本只有在 `fine_search.enabled=True` 时才写入精细摘要。关闭 `fine_charge` 的旧候选仍保留普通成本字段，不会被误标为精细成本证据。
+
+
+## v2.24.30 · 鲁棒配置校验
+
+`fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。

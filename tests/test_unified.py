@@ -1116,6 +1116,8 @@ class Unified(unittest.TestCase):
         self.assertEqual(robust["violations"], ("max_ttft_ms", "min_output_tps"))
         result = type("R", (), {"pricing": {"fine_robust": robust}})()
         self.assertEqual(failures(result), ["fine_robust:max_ttft_ms", "fine_robust:min_output_tps"])
+        with self.assertRaises(ValueError):
+            summarize({"rows": []}, confidence=1.1)
 
     def test_fine_audit_attaches_all_search_evidence(self):
         from ifsim.planner.fine_audit import attach

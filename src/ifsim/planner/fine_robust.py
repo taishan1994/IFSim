@@ -2,10 +2,32 @@
 
 
 def summarize(sensitivity, confidence=0.95, limits=None, required=False):
+    from math import isfinite
+
+    if (
+        type(confidence) not in (int, float)
+        or not isfinite(confidence)
+        or not 0 < confidence <= 1
+    ):
+        raise ValueError("confidence must be finite and in (0, 1]")
+    limits = dict(limits or {})
+    for key in ("max_ttft_ms", "max_tpot_ms"):
+        if key in limits and (
+            type(limits[key]) not in (int, float)
+            or not isfinite(limits[key])
+            or limits[key] < 0
+        ):
+            raise ValueError(key + " must be finite and nonnegative")
+    if "min_output_tps" in limits and (
+        type(limits["min_output_tps"]) not in (int, float)
+        or not isfinite(limits["min_output_tps"])
+        or limits["min_output_tps"] < 0
+    ):
+        raise ValueError("min_output_tps must be finite and nonnegative")
     rows = (sensitivity or {}).get("rows", ())
     if not rows:
         return dict(enabled=False, required=bool(required), met=not required,
-                    limits=dict(limits or {}),
+                    limits=limits,
                     violations=("unavailable",) if required else (),
                     source="theoretical_fine_robust")
     from .robust import bounds
@@ -17,7 +39,7 @@ def summarize(sensitivity, confidence=0.95, limits=None, required=False):
         ttft_ms=bounds([x["ttft_ms"] for x in rows], confidence),
         tpot_ms=bounds([x["tpot_ms"] for x in rows], confidence),
         output_tps=bounds([x["output_tps"] for x in rows], confidence),
-        limits=dict(limits or {}),
+        limits=limits,
         source="theoretical_fine_robust",
     )
     violations = []
