@@ -310,6 +310,7 @@ def certify(
             raise ValueError("unknown blind reference")
     workload = Workload(**cfg.pop("workload", {}))
     from .pricing import Missing, names, origin
+    evidence = cfg.pop("evidence", ())
     required = names(cfg.pop("required", ()))
     if set(workload.downgraded_variants) - set(variants):
         raise ValueError("unknown downgraded variant")
@@ -576,9 +577,11 @@ def certify(
                     r.pricing.update(source=provenance,
                                      missing=sorted(set(required) - set(r.pricing["applied"])))
                     record.setdefault("pricing", {})[name] = r.pricing
+                    from .evidence import missing
+                    r.pricing["missing"].extend(missing(r.pricing,evidence))
                     if r.pricing["missing"]:
                         raise Missing(r.pricing)
-                elif required:
+                elif required or evidence:
                     raise Missing(dict(missing=list(required), source=provenance))
                 if getattr(r, "cards", 0) > cards:
                     raise Incompatible("inventory")

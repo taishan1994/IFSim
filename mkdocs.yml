@@ -52,6 +52,7 @@ nav:
       - 事件、显存与物理路径: event-resources.md
       - 跨服务路径计价: service-paths.md
       - 搜索与统计口径: decision-search.md
+      - 统一执行与搜索: unified.md
       - 端到端验收: acceptance.md
   - 纯理论分析:
       - Planner 理论模型扩展: extensions.md
