@@ -425,3 +425,8 @@ print(p["freeze"]["inactive"])
 ## v2.24.0 · 数值敏感性参与度
 
 新增 planner.sensitivity 的 A/B 数值比较，逐字段记录 TTFT、TPOT、吞吐、总时长和显存变化，并将比较结果作为统一参与度证据。
+
+
+## v2.24.1 · 严格未覆盖资源模式
+
+新增 integrated.strict_uncovered。Timeline 中无法映射到 SM、HBM、DMA、NIC、Fabric 或已声明 Path 的资源会在严格模式下直接进入缺失证据并拒绝候选，默认模式保持兼容。

@@ -241,21 +241,21 @@ def finish(result, policy, source, audit, options):
         )
         if policy.timeline and policy.timeline.reservations and not stream:
             uncovered.append("timeline.reservations")
-        if pool and policy.timeline:
+        if policy.timeline:
+            links = dict(policy.network.links) if policy.network else {}
             for w in policy.timeline.reservations:
                 kind, _, index = w.resource.partition("/")
                 if not (
                     w.resource == "fabric"
-                    or kind == "path"
-                    and policy.network
-                    and index in dict(policy.network.links)
-                    or kind in ("sm", "hbm", "dma", "nic")
-                    and index.isdecimal()
+                    or kind == "path" and index in links
+                    or kind in ("sm", "hbm", "dma", "nic") and index.isdecimal()
                 ):
                     uncovered.append("timeline.reservations/" + w.resource)
         if policy.arena and policy.arena.leases and not stream:
             uncovered.append("arena.leases")
     report["uncovered"] = uncovered
+    if policy and policy.strict_uncovered and uncovered:
+        report["missing"].extend("uncovered:" + item for item in uncovered)
     from .participation import build as build_participation
 
     from ..execution_engine.critical import attach as attach_clock
