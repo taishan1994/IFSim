@@ -19,6 +19,11 @@
 - **精细计价 SLO 投影**。新增 `pricing.fine_projection`，保存精细计价前后 TTFT、TPOT、输出吞吐、总时长和目标 SLO 判定。
 - 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
 
+## 2026-12-28 · v2.24.13（开发中）
+
+- **Cache 与 Agent 场景适配**。Prefix Cache 读取已提交的回读、卸载、预取和等待时间，Agent 读取工具忙时与 Monte Carlo 任务摘要，接入精细效果和显式计价。
+- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+
 ## 2026-12-28 · v2.24.9（开发中）
 
 - **精细模型资源与容量影响**。新增 `fine_models.resource_effects`，把精细模型理论时间映射到已提交资源和预留工作量，保留容量证据并报告分摊结果。

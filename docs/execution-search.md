@@ -531,3 +531,8 @@ print(x.pricing["fine_charge"])
 ## v2.24.12 · 精细计价 SLO 投影
 
 新增 `pricing.fine_projection`，同时保存未计价基线、精细计价后的 TTFT、TPOT、输出吞吐和总时长，并按 `target_ttft_ms`、`target_tpot_ms` 输出投影 SLO 结果。它只读取统一 Prediction 的结果，不引入实测数据。
+
+
+## v2.24.13 · Cache 与 Agent 场景适配
+
+Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、预取和等待理论时间。Agent 现在从 `tool_stats` 与 Monte Carlo 任务摘要读取工具忙时、任务延迟、有效吞吐和成功率，再进入 `fine_effects` 与 `fine_charge`。

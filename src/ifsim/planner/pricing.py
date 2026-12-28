@@ -346,11 +346,26 @@ def finish(result, policy, source, audit, options):
             cfg.get("sm_preemption", "suspend"),
         )
     if options.get("prefix_cache") is not None:
-        fine["cache"] = dict(active=True, source="committed_cache_events")
+        metrics = getattr(result, "metrics", None) or getattr(result, "extensions", {})
+        cache = dict(metrics.get("prefix_cache", {}))
+        cache["active"] = True
+        cache["total_ms"] = sum(
+            float(cache.get(key, 0) or 0)
+            for key in ("offload_ms", "reload_ms", "peer_ms", "fetch_wait_ms")
+        )
+        cache["source"] = "committed_cache_events"
+        fine["cache"] = cache
     if options.get("agent") is not None:
-        from ..serving.agent_runtime import summarize
-
-        fine["agent"] = summarize([], parallel=True)
+        metrics = getattr(result, "metrics", None) or getattr(result, "extensions", {})
+        monte = metrics.get("monte_carlo", {})
+        tools = metrics.get("tool_stats", {})
+        fine["agent"] = dict(
+            tool_ms=float(tools.get("busy_ms", 0) or 0),
+            task_latency_ms=monte.get("task_latency_ms", metrics.get("task_latency_ms")),
+            task_goodput_tps=monte.get("task_goodput_tps"),
+            success_rate=monte.get("success_rate"),
+            source="committed_agent_events",
+        )
     if policy and policy.fusion:
         from .fusion_search import candidates as fusion_candidates
         from .tile_search import search as tile_search

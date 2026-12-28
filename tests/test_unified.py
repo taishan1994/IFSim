@@ -831,6 +831,9 @@ class Unified(unittest.TestCase):
             self.assertIn("parallel", x.pricing["fine_models"])
         x = pm.run("prefix", "priced", True)
         self.assertEqual(x.pricing["fine_models"]["cache"]["active"], True)
+        self.assertIn("total_ms", x.pricing["fine_models"]["cache"])
+        a = pm.run("agent", "priced", True)
+        self.assertIn("tool_ms", a.pricing["fine_models"]["agent"])
 
     def test_sensitivity_and_evidence_api(self):
         from ifsim.planner.sensitivity import compare
@@ -1010,3 +1013,4 @@ class Unified(unittest.TestCase):
         self.assertEqual(x["delta"]["ttft_ms"], 1)
         self.assertTrue(x["slo"]["ttft"])
         self.assertTrue(x["slo"]["tpot"])
+
