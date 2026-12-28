@@ -617,7 +617,7 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
             from ifsim.model.proposals import Proposals
             spec = Proposals(trace, model, plan, serving, **speculation)
         streaming_moves, async_imports = replay(jobs, plan, evaluate, streaming, slots, budget, chunk, model, block,
-               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background, fabric, spec)
+               max_pages, closed_loop, rank, ep_policy, timeline, cuda, pools, serving, cp_chunks, preemption, policy, transfer, import_cost, background, fabric, spec, target, ttft)
         from .fleet import running, Empty
         if running.get() is not None:
             jobs=[j for j in jobs if j.times]

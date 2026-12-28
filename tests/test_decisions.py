@@ -169,3 +169,43 @@ class NetworkBill(unittest.TestCase):
                             expected = min(ops[i+1]["ms"] * pairs[0] / sum(pairs), k["network_raw_ms"])
                             self.assertAlmostEqual(k["hidden_ms"], expected)
                             self.assertAlmostEqual(k["network_raw_ms"], expected + k["ms"])
+
+
+class PipelineAdmission(unittest.TestCase):
+    def test_non_draining_dual_deadlines(self):
+        from pathlib import Path
+        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/qwen3.8-27b")
+        for pp in (1, 2):
+            result = s.predict(
+                q, plan=s.Plan(batch=2, pp=pp), device=B, integrated=True,
+                requests=[s.Request("A", 16, 6), s.Request("B", 2048, 2, arrival_ms=.1)],
+                prefill_chunk_size=2048, max_num_batched_tokens=4096,
+                target_tpot_ms=10, target_ttft_ms=65,
+                experiment=dict(pipeline=dict(microbatch_size=2, streaming=True)))
+            self.assertTrue(result.tpot_slo["met"])
+            self.assertTrue(result.ttft_slo["met"])
+            decision = result.timeline[1]["chunk_decision"]
+            self.assertLess(decision["cap"], 2048)
+            self.assertEqual(decision["forecast"]["reason"], "feasible")
+            self.assertGreater(decision["trials"][0]["itl_excess_ms"], 30)
+            self.assertEqual(sum(x["query"] for r in result.timeline
+                                 for x in r["lanes"] if x["id"] == "B"), 2049)
+
+    def test_infeasible_and_speculation_rng(self):
+        def sim(target):
+            result = s.predict(
+                M, device=B, plan=s.Plan(batch=2), integrated=True,
+                requests=[s.Request("A", 8, 9), s.Request("B", 512, 3, arrival_ms=.0001)],
+                prefill_chunk_size=512, max_num_batched_tokens=1024,
+                target_tpot_ms=target, target_ttft_ms=.0001 if target else None,
+                experiment=dict(pipeline=dict(microbatch_size=2, streaming=True),
+                                speculation=dict(k=2, acceptance=.55, seed=8)))
+            return result, [r["speculation"]["A"]["accepted"] for r in result.timeline
+                            if "A" in r.get("speculation", {})]
+        a, path = sim(.0001)
+        self.assertEqual(path, sim(None)[1])
+        row = a.timeline[1]["chunk_decision"]
+        self.assertEqual(row["forecast"]["reason"], "decoder_deadline")
+        self.assertGreater(row["forecast"]["ttft_excess_ms"], 0)
+        self.assertEqual(min(x["itl_excess_ms"] for x in row["trials"]),
+                         row["forecast"]["itl_excess_ms"])

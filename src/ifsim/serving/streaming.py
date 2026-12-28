@@ -34,6 +34,8 @@ def replay(
     background,
     fabric,
     spec=None,
+    target=None,
+    ttft=None,
 ):
     from .fleet import running
     fleet=running.get()
@@ -339,12 +341,38 @@ def replay(
             if limit is not None and max(reserved[d]) > limit:
                 raise Incompatible("forecast exceeds KV capacity")
             candidates = []
+            from . import deadlines
+            from .continuous import Lane
+            from functools import lru_cache
+
+            @lru_cache(maxsize=None)
+            def future(source, history, amount, decode):
+                # Only service is probed. Do not allocate, sample proposals or commit a pool.
+                elapsed = [0.] * plan.pp
+                while amount:
+                    n = min(amount, chunk or budget, budget)
+                    query = Lane("preview", history, n, decode, amount == n, 0)
+                    trial = [([query] if i == source else [], reserved[d][i],
+                              max(0, counts[d][i] - (i == source))) for i in range(plan.ep)]
+                    estimate = evaluate(trial, steps[d] + 1)
+                    if not estimate:
+                        return None
+                    profiles = [v["_profile"] for v in estimate.get("_layouts", {None: estimate}).values() if v]
+                    if not profiles:
+                        return None
+                    elapsed = [a + b for a, b in zip(elapsed, min(profiles, key=sum))]
+                    amount -= n
+                    history += n
+                return elapsed
+
+            def tail(job, history, amount, decode):
+                return future(job.source, history, amount, decode)
+
+            protected = target is not None or ttft is not None
             caps = cp_chunks or [chunk or budget]
-            for cap, expand in [(c, True) for c in caps] + (
-                [(c, False) for c in caps] if spec else []
-            ):
-                if not expand and candidates:
-                    break
+            decoders = any(j.lane(1).decode for j in ready)
+            adaptive = protected and any(not j.lane(1).decode for j in ready)
+            for cap, expand in deadlines.trials(caps, candidates, adaptive, spec, decoders):
                 required = list(reserved[d])
                 pin = {}
                 groups = [[] for _ in counts[d]]
@@ -352,12 +380,14 @@ def replay(
                 chosen = []
                 for j in ready:
                     i = j.source
+                    if not cap and not j.lane(1).decode:
+                        continue
                     if len(groups[i]) >= size or not remaining[i]:
                         continue
                     width = (
                         remaining[i]
                         if spec and j.lane(1).decode
-                        else min(cap, remaining[i])
+                        else min(cap or 1, remaining[i])
                     )
                     if (
                         dynamic
@@ -456,6 +486,10 @@ def replay(
                             }
                         )
                         t = end
+                    if protected:
+                        rollback = spec.rollback * sum(l.query - 1 for _, l in chosen if l.emit > 1) if spec else 0
+                        cost["forecast"] = deadlines.forecast(
+                            chosen, ready, inflight, d, t, events, target, ttft, tail, rollback)
                     score = (t - now) / sum(l.query for _, l in chosen)
                     candidates.append(
                         (score, t, cap, chosen, cost, events, sum(profile))
@@ -463,7 +497,7 @@ def replay(
             if not candidates:
                 raise Incompatible("no feasible streaming layout")
             _, t, cap, chosen, cost, events, service = min(
-                candidates, key=lambda x: x[:3]
+                candidates, key=deadlines.rank
             )
             if cuda:
                 seen[d].add(cost.pop("_graph_key"))
@@ -519,8 +553,11 @@ def replay(
                 chunk_decision={
                     "action": "streaming",
                     "cap": cap,
+                    **({"forecast": cost["forecast"]} if protected else {}),
                     "trials": [
-                        {"cap": c, "layout": v.get("cp_layout"), "ms_per_token": s}
+                        {"cap": c, "layout": v.get("cp_layout"), "ms_per_token": s,
+                         **({k: v["forecast"][k] for k in ("itl_excess_ms", "ttft_excess_ms")}
+                            if protected else {})}
                         for s, _, c, _, v, _, _ in candidates
                     ],
                 },
