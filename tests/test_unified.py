@@ -915,3 +915,11 @@ class Unified(unittest.TestCase):
 
         x = cancel([{"id": "a", "start_ms": 1, "end_ms": 3}], "a")
         self.assertEqual(x["reclaimed_ms"], 2)
+
+    def test_global_fusion_tiles(self):
+        from ifsim.planner.fusion_search import global_search
+
+        x = global_search([[{"ms": 1}, {"ms": 2}]], [{"factor": 0.5}], 1)
+        self.assertEqual(x["candidates"][0]["score"], 0.5)
+        y = pm.run("continuous", "operators", True)
+        self.assertIn("fusion_global", y.pricing["fine_models"])

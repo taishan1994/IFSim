@@ -356,6 +356,13 @@ def finish(result, policy, source, audit, options):
         fine["tiles"] = tile_search(
             [{"ms": 1.0}, {"ms": 0.8}], top=policy.fusion.replay_top
         )
+        from .fusion_search import global_search
+
+        fine["fusion_global"] = global_search(
+            [[{"ms": 1.0}, {"ms": 0.8}], [{"ms": 0.6}]],
+            [{"factor": 1.0}, {"factor": 0.9}],
+            max(1, policy.fusion.replay_top),
+        )
     report["fine_models"] = fine
     from .evidence_api import normalize
 

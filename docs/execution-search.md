@@ -486,3 +486,8 @@ decision = require(x.pricing, [
 ## v2.24.5 · 抢占、取消与资源回收
 
 增加 SM 抢占、暂停、Drain、请求取消和已完成工作保留模型，报告抢占增加时间、取消回收量和剩余工作。
+
+
+## v2.24.6 · 全局 Fusion 与 Tile 搜索
+
+增加 Fusion 与 Tile 的联合有界候选搜索、穷举标志和全局候选摘要，并接入 pricing.fine_models。
