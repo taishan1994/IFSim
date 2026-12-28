@@ -338,3 +338,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.22.8 · 模型到 Kernel Lowering
 
 根据 layer_types 生成可追踪的算子和 Kernel 注册表，标记未解析层。
+
+
+## v2.22.9 · 统一并行布局搜索
+
+增加 TP、PP、DP、EP、CP 的统一理论布局候选和库存裁剪。
