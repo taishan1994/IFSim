@@ -313,10 +313,13 @@ def candidate(result,row,bill):
         span=bill["elapsed_ms"]
         emitted=bill["good_tokens"]
     basis=bill["basis"]
-    return dict(window_ms=span,physical_tps=row.get("output_tps"),good_tokens=emitted,
+    out = dict(window_ms=span,physical_tps=row.get("output_tps"),good_tokens=emitted,
                 good_token_tps=1000*emitted/span if span else 0.,
                 card_ms=sum(bill["card_ms"][basis].values()),basis=basis,
                 joules=bill["joules"][basis],cost=bill["cost"][basis])
+    from .fine_audit import attach as attach_fine_audit
+
+    return attach_fine_audit(out, result)
 
 
 def qualify(result, rows, objective, limits):

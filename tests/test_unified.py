@@ -1079,6 +1079,13 @@ class Unified(unittest.TestCase):
         self.assertTrue(x["enabled"])
         self.assertEqual(x["ttft_ms"]["max"], 2)
 
+    def test_fine_audit_attaches_all_search_evidence(self):
+        from ifsim.planner.fine_audit import attach
+
+        x = attach({}, type("R", (), {"pricing": {"fine_search": {"score": 1}, "fine_robust": {"enabled": True}, "fine_charge": {}, "fine_contract": {}}})())
+        self.assertEqual(x["fine_search"]["score"], 1)
+        self.assertTrue(x["fine_robust"]["enabled"])
+
     def test_fine_search_summary(self):
         from ifsim.planner.fine_search import summarize
 

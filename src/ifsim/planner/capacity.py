@@ -163,6 +163,9 @@ def capacity(
         info.update(
             runs=runs, concurrency=p.requests, good_qps=min(a["rate"] for a in runs)
         )
+        from .fine_audit import attach as attach_fine_audit
+
+        attach_fine_audit(info, x)
         if any(
             not a["stable"] or not a["good"] or a["risk"] > risk + 1e-12 for a in runs
         ):

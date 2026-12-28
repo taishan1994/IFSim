@@ -576,3 +576,8 @@ Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、
 ## v2.24.21 · 精细鲁棒 SLO
 
 新增 `pricing.fine_robust`，对精细敏感性扫描计算 TTFT、TPOT 和吞吐的有限理论上下界、均值和置信度。它与现有 `robust.bounds` 共用公式，不把有限扫描解释为无限稳定性证明。
+
+
+## v2.24.22 · 搜索与成本审计闭环
+
+容量结果和成本候选现在同时附带 `fine_search`、`fine_robust`、`fine_charge` 和 `fine_contract`。因此 Pareto、容量、成本和鲁棒 SLO 搜索使用同一精细证据记录，旧字段继续保留。
