@@ -328,3 +328,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.22.6 · CUDA Graph 生命周期
 
 增加 Capture、Replay、Shape Hit、Eager Fallback 和命中率的统一理论账本。
+
+
+## v2.22.7 · 全局 Fusion 候选搜索
+
+增加有界全局融合候选、穷举标志和局部最优界限报告。
