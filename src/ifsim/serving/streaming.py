@@ -90,6 +90,13 @@ def replay(
     joint = serving.dma_policy in ("joint", "kernel")
     fair = joint or serving.dma_policy == "fair"
     dma = (Joint if joint else Fair if fair else Engines)(cuda, serving, fabric)
+    from ifsim.planner.integration import current
+    if joint and current() and current().timeline:
+        from ifsim.planner.pricing import applied
+        applied("timeline")
+        dma.timeline = current().timeline
+        dma.windows = tuple(dict(start=w.start_ms, end=w.end_ms, load={w.resource: w.fraction})
+                            for w in dma.timeline.reservations)
     loaded = set()
     importing = []
     prices = {}
@@ -487,10 +494,20 @@ def replay(
                             }
                         )
                         t = end
+                    projected, future_events = inflight, events
+                    if getattr(dma, "timeline", None):
+                        from ifsim.execution_engine.clock import forecast
+                        from ifsim.execution_engine.kernel import price
+                        for stage, event in enumerate(events):
+                            submit = cost["cuda"]["overhead_ms"] if cuda and not stage else 0.
+                            event["_slices"] = price(cost["_rank_programs"], stage, dma, d, submit, cost.get("cuda"))
+                        if inflight or dma.windows or dma.running or dma.queue or dma.compute or any(dma.queues.values()):
+                            future_events, projected = forecast(dma, d, now, events, inflight)
+                            t = future_events[-1]["end_ms"]
                     if protected:
                         rollback = spec.rollback * sum(l.query - 1 for _, l in chosen if l.emit > 1) if spec else 0
                         cost["forecast"] = deadlines.forecast(
-                            chosen, ready, inflight, d, t, events, target, ttft, tail, rollback)
+                            chosen, ready, projected, d, t, future_events, target, ttft, tail, rollback)
                     score = (t - now) / sum(l.query for _, l in chosen)
                     candidates.append(
                         (score, t, cap, chosen, cost, events, sum(profile))
@@ -513,7 +530,8 @@ def replay(
                 programs = cost.pop("_rank_programs")
                 for stage, event in enumerate(events):
                     overhead = cost["cuda"]["overhead_ms"] if cuda and not stage else 0
-                    event["_slices"] = price(programs, stage, dma, d, overhead)
+                    if "_slices" not in event:
+                        event["_slices"] = price(programs, stage, dma, d, overhead)
             if "reshard" in cost:
                 dma.commit(cost["reshard"])
             for event in events:
@@ -523,7 +541,7 @@ def replay(
                 cost["rollback_ms"] = rollback
                 t += rollback
                 service += rollback
-                events[-1]["end_ms"] = t
+                events[-1]["end_ms"] = events[-1]["end_ms"] + rollback if joint else t
             if bg[d]:
                 background.commit(d, t, bg[d])
                 cost["background"] = bg[d]

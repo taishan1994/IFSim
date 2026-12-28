@@ -707,6 +707,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         metrics["pipeline"]["copies"] = streaming_moves
         metrics["pipeline"]["compute_stall_ms"] = sum(e["resource_wait_ms"] for r in timeline for e in r["pipeline"]["events"])
         metrics["pipeline"]["imports"] = async_imports
+        from ifsim.planner.integration import current
+        if current() and current().timeline and serving.dma_policy == "kernel":
+            from ifsim.execution_engine.clock import report
+            metrics["resource_clock"] = report(timeline, metrics["pipeline"], current().timeline)
         metrics["pipeline"]["dma"] = summary(streaming_moves + async_imports + [r["reshard"] for r in timeline if "reshard" in r])
         moves.extend(e for e in streaming_moves if e["src_replica"] == e["dst_replica"])
     if plan.dp > 1 or dp_report is not None:

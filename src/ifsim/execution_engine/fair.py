@@ -18,6 +18,8 @@ class Fair(Engines):
         self.running = {}
         self.compute = {}
         self.imports = []
+        self.windows = ()
+        self.timeline = None
 
     def preview(self, now, event, dst):
         return dict(event, queued_ms=now, end_ms=inf, dst_replica=dst, segments=[])
@@ -59,7 +61,7 @@ class Fair(Engines):
         if not flows:
             return wake
         cap = {}
-        for span in self.reserved:
+        for span in (*self.reserved, *self.windows):
             if span["start"] > now:
                 wake = min(wake, span["start"])
             elif span["end"] > now:

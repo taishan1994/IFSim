@@ -365,6 +365,7 @@ class Integration:
     operators: object = None
     access: object = None
     routing: object = None
+    timeline: object = None
 
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
@@ -386,7 +387,9 @@ class Integration:
         section(self, "transactions", Transactions, self.auto)
         section(self, "fusion", Fusion, self.auto)
         section(self, "tensors", TensorGraph, False)
-        section(self, "ledger", Ledger, False)
+        from ifsim.execution_engine.clock import Timeline
+        section(self, "timeline", Timeline, False)
+        section(self, "ledger", Ledger, bool(self.timeline))
         section(self, "operators", Operators, False)
         from ifsim.operators.routing import Routing
         section(self, "routing", Routing, False)
