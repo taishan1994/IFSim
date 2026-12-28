@@ -730,3 +730,19 @@ class Unified(unittest.TestCase):
             x.pricing["participation"]["models"]["snapshots"]["impact"],
             ("memory_or_structure", "timing_or_capacity", "none"),
         )
+
+    def test_unified_clock(self):
+        from ifsim.execution_engine.critical import trace
+
+        for route in pm.cases:
+            x = pm.run(route, "operators", True)
+            clock = x.pricing["clock_trace"]
+            self.assertIn(clock["clock"], ("phase", "unified"))
+            self.assertGreaterEqual(clock["critical_ms"], 0)
+            self.assertEqual(clock["events"], len(clock["spans"]))
+        a = pm.run("continuous", "priced", True)
+        b = pm.run("continuous", "host", True)
+        self.assertGreaterEqual(
+            b.pricing["clock_trace"]["critical_ms"],
+            a.pricing["clock_trace"]["critical_ms"],
+        )

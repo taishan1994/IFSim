@@ -303,3 +303,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.22.1 · 精细模型参与度登记
 
 新增 pricing.participation，逐项记录启用、调度、观测、收费、端到端生效和未覆盖原因。旧 metrics 和 API 不变。
+
+
+## v2.22.2 · 统一静态与动态关键路径时钟
+
+新增统一 Critical Path 账本，静态、连续批处理、开放流量、PD 和 Agent 都输出归一化事件跨度。兼容旧指标，未替换既有调度器。

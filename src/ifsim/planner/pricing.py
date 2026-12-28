@@ -258,6 +258,9 @@ def finish(result, policy, source, audit, options):
     report["uncovered"] = uncovered
     from .participation import build as build_participation
 
+    from ..execution_engine.critical import attach as attach_clock
+
+    attach_clock(result, report)
     report["participation"] = build_participation(
         policy, report, result, options, audit
     )
