@@ -617,3 +617,8 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 ## v2.24.27 · 精细流量汇总一致性
 
 开放流量的精细计价现在同步更新顶层 `latency_ms`、`max_gap_ms`、逐种子 `latency_ms` 和 `cost_per_good_request`。请求轨迹、种子运行记录和成本搜索读取同一套理论增量，旧结果在未开启 `fine_charge` 时保持不变。
+
+
+## v2.24.28 · 精细成本证据
+
+成本候选的 `fine_search` 摘要现在带有 `cost` 和 `cost_per_good`。单位成本来自统一 billing 账本，独立 Pareto 或审计工具读取精细成本时不会因摘要缺字段而回退为零或旧的未计价值。

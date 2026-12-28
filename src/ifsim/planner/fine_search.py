@@ -22,6 +22,8 @@ def summarize(result, options, pricing):
         score = -(float(ttft) if ttft is not None else float("inf"))
     elif objective in ("tpot",):
         score = -(float(tpot) if tpot is not None else float("inf"))
+    elif objective in ("cost", "energy") and pricing.get("fine_cost") is not None:
+        score = -float(pricing["fine_cost"])
     else:
         score = float(tps) if tps is not None else float("-inf")
     return dict(

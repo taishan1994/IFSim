@@ -319,7 +319,14 @@ def candidate(result,row,bill):
                 joules=bill["joules"][basis],cost=bill["cost"][basis])
     from .fine_audit import attach as attach_fine_audit
 
-    return attach_fine_audit(out, result)
+    out = attach_fine_audit(out, result)
+    if out.get("fine_search") and bill.get("cost_per_good") is not None:
+        out["fine_search"] = dict(
+            out["fine_search"],
+            cost=bill["cost_per_good"],
+            cost_per_good=bill["cost_per_good"],
+        )
+    return out
 
 
 def qualify(result, rows, objective, limits):
