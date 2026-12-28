@@ -22,6 +22,20 @@ def page_runs(intervals, block, mapping):
     return result
 
 
+def rank_runs(runs,shards,block,mapping):
+    # Block-cyclic owner. Physical page IDs are local to each memory controller.
+    from .sparse import merge
+    per_rank=[[] for _ in range(shards)]
+    for a,b in runs:
+        while a<b:
+            page,offset=divmod(a,block)
+            width=min(b-a,block-offset)
+            start=(page//shards)*block+offset
+            per_rank[page%shards].append((start,start+width))
+            a+=width
+    return [page_runs(merge(group),block,mapping) for group in per_rank]
+
+
 def descriptor(op, m, plan, span, info, block, attn, cfg):
     batch, length, decode, offset = span
     history = length-1 if decode else offset
@@ -48,6 +62,14 @@ def descriptor(op, m, plan, span, info, block, attn, cfg):
                     if a < history]
         n = sum(b-a for a,b in runs)
         shards = plan.kv_ranks if decode else plan.prefill_ranks
+        if cfg.selected_positions and op.name!="index_score" and n and m.index_top:
+            from .sparse import merge
+            valid=[a for a in cfg.selected_positions if end-window<=a<history]
+            if len(valid)>=n:
+                runs=merge((a,a+1) for a in valid[-n:])
+                fields["explicit_positions"]=True
+        if cfg.rank_pages or fields.get("explicit_positions"):
+            fields["rank_runs"]=rank_runs(runs,shards,block,cfg.page_map)
         if shards > 1:
             runs = list(rank_slice(runs, 0, ceil(n / shards)))
         if attn.paged:
@@ -130,7 +152,15 @@ def resolve(x, nxt, cfg, tx, stats, baseline, weights, previous=None):
         if n and amount:
             copies = detail["batch"]
             row = amount / (n*copies)
-            if detail.get("gather_hbm_extra"):
+            if "rank_runs" in detail:
+                loads=[copies*sum(unit*ceil(((a*row+tx.offset)%unit+(b-a)*row)/unit)
+                                  for a,b in group) for group in detail["rank_runs"]]
+                rank=loads.index(max(loads))
+                runs=detail["rank_runs"][rank]
+                x.detail.update(rank_history_bytes=loads,critical_kv_rank=rank)
+                paid=detail.get("gather_hbm_extra",0)
+                take("rank_history",amount+paid,issued=max(amount+paid,loads[rank]))
+            elif detail.get("gather_hbm_extra"):
                 # The sparse kernel has already paid for random transactions.
                 take("gather", amount+detail["gather_hbm_extra"], issued=amount+detail["gather_hbm_extra"])
             else:

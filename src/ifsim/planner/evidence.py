@@ -40,7 +40,8 @@ def collect(result, ext, execution):
                              requests=event["ids"],worker=event["worker"]))
     for run in ext.get("runs") or [ext]:
         spec = run.get("speculation") or {}
-        for req, path in (spec.get("paths") or {}).items():
+        paths=spec.get("paths") or {}
+        for req, path in (paths.items() if isinstance(paths,dict) else ()):
             for step in path:
                 if step.get("rows",0)>1:
                     rows.append(dict(capability="speculation", requests=[req], work=step["rows"],

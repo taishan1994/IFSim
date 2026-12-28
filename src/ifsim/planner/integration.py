@@ -357,9 +357,17 @@ class Access:
     page_map: tuple = ()
     accumulator_splits: int = 1
     accumulator_bytes: int = 4
+    selected_positions: tuple = ()
+    rank_pages: bool = False
 
     def __post_init__(self):
         dimensions(splits=self.accumulator_splits, accumulator_bytes=self.accumulator_bytes)
+        positions=tuple(self.selected_positions)
+        if any(type(x) is not int or x<0 for x in positions) or list(positions)!=sorted(set(positions)):
+            raise ValueError("selected_positions needs sorted distinct absolute positions")
+        if type(self.rank_pages) is not bool:
+            raise ValueError("rank_pages must be boolean")
+        object.__setattr__(self,"selected_positions",positions)
         pages = tuple(self.page_map)
         if any(type(v) is not int or v < 0 for v in pages) or len(set(pages)) != len(pages):
             raise ValueError("page_map must contain distinct nonnegative integers")

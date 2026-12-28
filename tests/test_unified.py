@@ -194,3 +194,11 @@ class Unified(unittest.TestCase):
         self.assertEqual(cache.access("b",32,False,True)[2],32)
         x=predict("continuous",dict(transactions=cfg,contract=True))
         self.assertTrue(x.metrics["contract"]["status"]=="checked")
+
+    def test_rank_pages(self):
+        from ifsim.operators.access import rank_runs
+        self.assertEqual(rank_runs([(0,4),(8,12)],2,4,()),[[(0,8)],[]])
+        self.assertEqual(rank_runs([(0,8)],2,4,()),[[(0,4)],[(0,4)]])
+        x=s.predict(pm.M,s.Plan(cp=2),prompt=64,output=3,device=pm.B,block=8,
+                    attention_backend="paged",integrated=dict(access=dict(rank_pages=True),trace=True))
+        self.assertIn("critical_kv_rank",str(x.execution["integrated_trace"]))

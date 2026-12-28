@@ -319,7 +319,10 @@ def baseline(path):
 def compare(row, prior):
     route, flag = row["route"], row["setting"]
     # All original fixtures have valid dynamic semantics as of 2.18.3.
-    assert row["status"] != "unsupported", row
+    if row["status"]=="unsupported":
+        # Archived matrices may still contain legitimate historical rejections.
+        assert prior[route,flag]["error"]
+        return "still_unsupported"
     prev = prior.get((route, flag))
     if prev is None:
         return "new_test"
@@ -354,6 +357,7 @@ def main():
     with args.output.open("w", newline="", encoding="utf-8") as out:
         for row in matrix():
             row["vs_v2828"] = compare(row, prior)
+            assert row["status"]!="unsupported",row
             old=restricted.get((row["route"],row["setting"]))
             if old:
                 assert row["status"]=="checked",row
