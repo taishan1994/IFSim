@@ -496,3 +496,8 @@ decision = require(x.pricing, [
 ## v2.24.7 · 精细模型效果账本
 
 新增 `pricing.fine_effects`，把 `lowering`、并行布局、Graph、Cache、Agent、抢占以及 Fusion/Tile 的精细理论结果统一成选中候选、理论时间、已收费证据和端到端状态。候选搜索本身不会被误记为运行时收费，只有已有提交时钟或资源证据时才标记为 `charged`。
+
+
+## v2.24.8 · 逐 Kernel 归属
+
+当请求提供 `_layers` 或逐层架构时，新增 `fine_models.kernel_attribution`，把已经提交的统一时钟跨度按理论注册表中的 Kernel 数量守恒分摊到层和算子。它会返回 `total_ms` 与 `conservation_error`，用于审计 lowering 是否覆盖整条时钟。

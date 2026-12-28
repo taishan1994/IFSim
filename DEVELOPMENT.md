@@ -9,6 +9,11 @@
 - **精细模型效果账本**。新增 `pricing.fine_effects`，统一登记 lowering、并行布局、Graph、Cache、Agent、抢占以及 Fusion/Tile 的选中候选、理论时间、收费证据和端到端状态。候选搜索不会被自动冒充运行时收费。
 - 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
 
+## 2026-12-28 · v2.24.8（开发中）
+
+- **逐 Kernel 归属**。新增 `fine_models.kernel_attribution`，把统一时钟跨度按理论 lowering 注册表守恒分摊到层和算子，并报告总时长与守恒误差。
+- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+
 ## 2026-12-28 · v2.24.6（开发中）
 
 - **全局 Fusion 与 Tile 搜索**。增加 Fusion 与 Tile 的联合有界候选搜索、穷举标志和全局候选摘要，并接入 pricing.fine_models。

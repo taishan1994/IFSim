@@ -310,6 +310,11 @@ def finish(result, policy, source, audit, options):
         layers = options["_layers"]
         layers = layers.get("layers") if isinstance(layers, dict) else layers
         fine["lowering"] = lower(options.get("_model"), layers)
+        from .kernel_attribution import assign as assign_kernels
+
+        fine["kernel_attribution"] = assign_kernels(
+            fine["lowering"], report["clock_trace"].get("spans", ())
+        )
     cuda = options.get("cuda")
     if cuda:
         from ..execution_engine.graph_runtime import evaluate as graph_runtime

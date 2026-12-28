@@ -934,3 +934,14 @@ class Unified(unittest.TestCase):
         self.assertEqual(x["version"], 1)
         self.assertIn("graph", x["models"])
         self.assertEqual(x["selected"]["graph"]["ms"], 1)
+
+    def test_kernel_attribution_conserves_clock(self):
+        from ifsim.planner.kernel_attribution import assign
+
+        x = assign(
+            {"layers": [{"layer": 0, "operators": ["qkv", "attention"]}]},
+            [{"start_ms": 0, "end_ms": 2}],
+        )
+        self.assertEqual(x["kernels"], 2)
+        self.assertAlmostEqual(x["total_ms"], 2)
+        self.assertAlmostEqual(x["conservation_error"], 0)
