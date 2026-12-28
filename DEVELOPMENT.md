@@ -19,6 +19,11 @@
 - **精细 Pareto 前沿**。Pareto 比较优先读取 `pricing.fine_search`，让精细 TTFT、TPOT 和吞吐参与非支配集计算，历史候选继续使用顶层指标。
 - 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
 
+## 2026-12-28 · v2.24.21（开发中）
+
+- **精细鲁棒 SLO**。新增 `pricing.fine_robust`，基于精细敏感性行输出 TTFT、TPOT、吞吐的有限理论上下界、均值和置信度。
+- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+
 ## 2026-12-28 · v2.24.17（开发中）
 
 - **精细计价敏感性**。新增 `pricing.fine_sensitivity`，按理论开销缩放系数输出 TTFT、TPOT、吞吐和总开销扫描，并检查单调性。

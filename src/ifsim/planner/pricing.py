@@ -434,6 +434,9 @@ def finish(result, policy, source, audit, options):
     report["fine_sensitivity"] = sweep_fine_sensitivity(
         result, report["fine_charge"], report["fine_projection"], options
     )
+    from .fine_robust import summarize as summarize_fine_robust
+
+    report["fine_robust"] = summarize_fine_robust(report["fine_sensitivity"])
     if fine_cfg and fine_cfg.get("require"):
         from .fine_require import missing as missing_fine
 

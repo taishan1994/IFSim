@@ -1070,6 +1070,15 @@ class Unified(unittest.TestCase):
         ]
         self.assertEqual([x["id"] for x in pareto(rows)], ["fine"])
 
+    def test_fine_robust_bounds(self):
+        from ifsim.planner.fine_robust import summarize
+
+        x = summarize(
+            {"rows": [{"ttft_ms": 1, "tpot_ms": 2, "output_tps": 10}, {"ttft_ms": 2, "tpot_ms": 3, "output_tps": 8}]}
+        )
+        self.assertTrue(x["enabled"])
+        self.assertEqual(x["ttft_ms"]["max"], 2)
+
     def test_fine_search_summary(self):
         from ifsim.planner.fine_search import summarize
 

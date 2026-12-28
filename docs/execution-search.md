@@ -571,3 +571,8 @@ Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、
 ## v2.24.20 · 精细 Pareto 前沿
 
 统一 `pareto` 会优先读取候选 `pricing.fine_search` 中的 TTFT、TPOT、吞吐等指标。没有精细摘要的历史候选仍使用顶层字段，因此旧 Pareto 调用和结果格式保持兼容。
+
+
+## v2.24.21 · 精细鲁棒 SLO
+
+新增 `pricing.fine_robust`，对精细敏感性扫描计算 TTFT、TPOT 和吞吐的有限理论上下界、均值和置信度。它与现有 `robust.bounds` 共用公式，不把有限扫描解释为无限稳定性证明。

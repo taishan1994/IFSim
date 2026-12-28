@@ -16,6 +16,7 @@ def normalize(report):
         fine_projection=report.get("fine_projection", {}),
         fine_search=report.get("fine_search", {}),
         fine_sensitivity=report.get("fine_sensitivity", {}),
+        fine_robust=report.get("fine_robust", {}),
     )
 
 
