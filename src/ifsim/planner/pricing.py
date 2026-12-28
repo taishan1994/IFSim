@@ -539,6 +539,54 @@ def observe(fn, args, kw, policy, source):
             if certify_path(result, kw, policy.contract):
                 applied("contract")
         result = finish(result, policy, source, audit, kw)
+        fine_cfg = (
+            policy.sensitivity.get("fine_charge")
+            if policy and isinstance(policy.sensitivity, dict)
+            else None
+        )
+        if (
+            isinstance(fine_cfg, dict)
+            and fine_cfg.get("apply")
+            and fine_cfg.get("event_replay")
+            and getattr(result, "traffic", None) is not None
+            and result.pricing.get("fine_charge", {}).get("enabled")
+        ):
+            charge = result.pricing["fine_charge"]
+            overhead = {
+                "prefill_ms": charge.get("prefill_ms", 0.0),
+                "decode_ms": charge.get("decode_ms", 0.0),
+            }
+            baseline = result
+            from ifsim.serving.traffic import fine_event_overhead
+
+            fine_marker = fine_event_overhead.set(overhead)
+            try:
+                replayed = fn(*args, **kw)
+            finally:
+                fine_event_overhead.reset(fine_marker)
+            replayed = finish(replayed, policy, source, audit, kw)
+            def elapsed(value):
+                metrics = getattr(value, "metrics", {}) or {}
+                if isinstance(metrics.get("elapsed_ms"), (int, float)):
+                    return metrics["elapsed_ms"]
+                return max(
+                    (run.get("end_ms", 0.0) for run in metrics.get("runs", ())),
+                    default=None,
+                )
+
+            replayed.pricing["fine_event_replay"] = dict(
+                enabled=True,
+                overhead=overhead,
+                baseline_elapsed_ms=elapsed(baseline),
+                replayed_elapsed_ms=elapsed(replayed),
+                baseline_good_qps=baseline.metrics.get("good_qps"),
+                replayed_good_qps=replayed.metrics.get("good_qps"),
+                source="event_level_theoretical_replay",
+            )
+            replayed.pricing["evidence_contract"]["fine_event_replay"] = replayed.pricing[
+                "fine_event_replay"
+            ]
+            result = replayed
         if legacy and hasattr(result, "extensions") and "routing" in result.extensions:
             from ifsim.operators.routing import summarize
 

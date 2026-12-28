@@ -78,6 +78,62 @@ class TrafficTests(unittest.TestCase):
         self.assertAlmostEqual(r.requests[0]["latency_ms"], ref.ttft_ms + 3 * ref.tpot_ms)
         self.assertEqual(r.metrics["weights_bytes"], ref.peak.weights)
 
+    def test_fine_event_replay_requeues(self):
+        cfg = dict(
+            fusion=dict(replay_top=1),
+            sensitivity=dict(
+                fine_charge=dict(
+                    apply=True,
+                    event_replay=True,
+                    models=["fusion_global"],
+                    phase="split",
+                )
+            ),
+        )
+        baseline = replay(qps=1000, duration_ms=20)
+        fine = predict(
+            M,
+            Plan(batch=1),
+            prompt=32,
+            output=4,
+            traffic=replace(BASE, qps=1000, duration_ms=20),
+            integrated=cfg,
+        )
+        report = fine.pricing["fine_event_replay"]
+        self.assertTrue(report["enabled"])
+        self.assertGreaterEqual(report["replayed_elapsed_ms"], report["baseline_elapsed_ms"])
+        self.assertGreater(
+            sum(x.get("fine_overhead_ms", 0) for x in fine.timeline), 0
+        )
+        self.assertNotIn("fine_event_replay", baseline.pricing)
+
+    def test_fine_event_replay_cost_search(self):
+        cfg = dict(
+            fusion=dict(replay_top=1),
+            sensitivity=dict(
+                fine_charge=dict(
+                    apply=True,
+                    event_replay=True,
+                    models=["fusion_global"],
+                    phase="split",
+                )
+            ),
+        )
+        rows = search(
+            M,
+            1,
+            traffic=replace(BASE, qps=10, duration_ms=1000, min_samples=1, gpu_hourly=1),
+            integrated=cfg,
+            objective="cost",
+            qps_values=[10],
+            batches=[1],
+            prompt=32,
+            output=4,
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertGreater(rows[0].metrics["search_metrics"]["cost_per_good_request"], 0)
+        self.assertTrue(rows[0].pricing["fine_event_replay"]["enabled"])
+
     def test_rate(self):
         r = replay(tenants=[Tenant("x", rate_qps=100, burst=2)])
         self.assertEqual(r.metrics["counts"], {"limited": 17, "completed": 3})

@@ -632,3 +632,20 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 ## v2.24.30 · 鲁棒配置校验
 
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
+
+
+## v2.24.31 · 开放流量事件级精细重放
+
+在 `integrated.sensitivity.fine_charge` 中设置 `event_replay=True` 后，开放流量会先得到基线精细开销，再用 Prefill/Decode 理论增量重新驱动 Replay 事件循环。新增开销会进入轮完成时刻，后续到达会重新排队、超时、扩缩容和补位，最终更新逐请求记录、逐种子 QPS、队列和成本。默认关闭，旧 API 与旧结果保持不变。
+
+```python
+integrated = dict(
+    fusion=dict(replay_top=1),
+    sensitivity=dict(fine_charge=dict(
+        apply=True, event_replay=True,
+        models=["fusion_global"], phase="split",
+    )),
+)
+```
+
+结果中的 `pricing.fine_event_replay` 保存基线和重放后的总时长、有效 QPS 及理论增量。该重放仍使用确定性的理论事件模型，不代表真实 GPU 调度测量。

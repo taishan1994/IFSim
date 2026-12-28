@@ -31,8 +31,15 @@ def extended_predict(fn):
                 or old.get("stream_tokens",1) > 1 and host.stream_tokens > 1
             ):
                 raise ValueError("duplicate output service ownership")
+        fine_event_replay = (
+            policy
+            and isinstance(policy.sensitivity, dict)
+            and isinstance(policy.sensitivity.get("fine_charge"), dict)
+            and policy.sensitivity["fine_charge"].get("event_replay")
+        )
         use_fleet = policy and policy.elastic and options.get("traffic") is not None and all(
-            options.get(k) is None for k in ("pd","prefix_cache","agent"))
+            options.get(k) is None for k in ("pd","prefix_cache","agent")
+        ) and not fine_event_replay
         if use_fleet:
             open_experiment, experiment = experiment, None
         if (

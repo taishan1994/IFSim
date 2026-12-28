@@ -1,6 +1,7 @@
 """Open-loop multi-tenant inference traffic on the Planner's mixed-round clock."""
 
 from collections import Counter, deque
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from itertools import product
 from math import ceil, inf, isfinite
@@ -14,6 +15,7 @@ from ifsim.serving.pd import Compute
 from ifsim.serving.schedule import Incompatible
 
 EPS = 1e-9
+fine_event_overhead = ContextVar("ifsim_fine_event_overhead", default=None)
 
 
 def bounded(x, high=inf):
@@ -330,6 +332,7 @@ class Replay:
         self.ttft = options["target_ttft_ms"] or inf
         self.gap = options["target_tpot_ms"] or inf
         self.window = unit.cache_window
+        self.fine_event = options.get("_fine_event_overhead") or fine_event_overhead.get() or {}
         self.busy_card_ms=self.loading_card_ms=0.
         self.rounds = self.loaded = self.card_ms = self.busy = self.peak_queue = self.peak_workers = 0
         self.queue_area = [0.0, 0.0]
@@ -443,7 +446,15 @@ class Replay:
             ceil(min(self.window, j.request.prompt + j.request.output - 1) / self.span) for j in w.live
         )
         cost = self.unit.price(w.id, [(lanes, pages, 0)])
-        w.finish = self.now + cost["ms"]
+        fine_overhead = 0.0
+        prefill_ms = float(self.fine_event.get("prefill_ms", 0.0) or 0.0)
+        decode_ms = float(self.fine_event.get("decode_ms", 0.0) or 0.0)
+        for j, lane in zip(w.live, lanes):
+            if lane.decode:
+                fine_overhead += decode_ms * lane.query
+            elif j.request.prompt:
+                fine_overhead += prefill_ms * lane.query / j.request.prompt
+        w.finish = self.now + cost["ms"] + fine_overhead
         w.lanes = lanes
         self.rounds += 1
         self.event(
@@ -453,6 +464,7 @@ class Replay:
             ids=[l.id for l in lanes],
             queries=[l.query for l in lanes],
             decode=[l.decode for l in lanes],
+            fine_overhead_ms=fine_overhead,
         )
 
     def complete(self, w):

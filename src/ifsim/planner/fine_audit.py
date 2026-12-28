@@ -7,4 +7,5 @@ def attach(target, result):
     target["fine_robust"] = pricing.get("fine_robust", {})
     target["fine_charge"] = pricing.get("fine_charge", {})
     target["fine_contract"] = pricing.get("fine_contract", {})
+    target["fine_event_replay"] = pricing.get("fine_event_replay", {})
     return target
