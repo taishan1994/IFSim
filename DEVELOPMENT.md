@@ -4,30 +4,25 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
-## 2026-12-28 · v2.24.10（开发中）
+## 2026-12-28 · v2.24.14（开发中）
 
-- **精细模型证据闭环**。新增 `pricing.fine_contract`，逐模型记录调度、收费、端到端生效、未解析层和严格就绪状态，保留旧证据与搜索 API。
-- 同步 docs/execution-search.md。59 项统一执行专项测试、755 项全量测试、Ruff 和双模式严格文档构建通过。
-
-## 2026-12-28 · v2.24.11（开发中）
-
-- **显式精细模型计价**。新增 `integrated.sensitivity.fine_charge`，按选中模型、Prefill/Decode 阶段和缩放系数将理论开销加入 TTFT、TPOT 与输出吞吐。默认关闭，旧调用数值保持不变。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
-
-## 2026-12-28 · v2.24.12（开发中）
-
-- **精细计价 SLO 投影**。新增 `pricing.fine_projection`，保存精细计价前后 TTFT、TPOT、输出吞吐、总时长和目标 SLO 判定。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+- **严格精细计价守卫**。新增 `fine_charge.require`，对缺少精细模型证据或不支持 TTFT/TPOT 投影的候选接入统一 `missing` 拒绝路径，默认关闭保持 API 和旧结果兼容。
+- 同步 docs/execution-search.md。63 项统一执行专项测试、759 项全量测试、Ruff 和双模式严格文档构建通过。
 
 ## 2026-12-28 · v2.24.13（开发中）
 
 - **Cache 与 Agent 场景适配**。Prefix Cache 读取已提交的回读、卸载、预取和等待时间，Agent 读取工具忙时与 Monte Carlo 任务摘要，接入精细效果和显式计价。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+- 同步 docs/execution-search.md。63 项统一执行专项测试、758 项全量测试和 Ruff 通过。
 
-## 2026-12-28 · v2.24.14（开发中）
+## 2026-12-28 · v2.24.12（开发中）
 
-- **严格精细计价守卫**。新增 `fine_charge.require`，对缺少精细模型证据或不支持 TTFT/TPOT 投影的候选接入统一 `missing` 拒绝路径，默认关闭保持 API 和旧结果兼容。
-- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+- **精细计价 SLO 投影**。新增 `pricing.fine_projection`，保存精细计价前后 TTFT、TPOT、输出吞吐、总时长和目标 SLO 判定。
+- 同步 docs/execution-search.md。62 项统一执行专项测试、758 项全量测试和 Ruff 通过。
+
+## 2026-12-28 · v2.24.11（开发中）
+
+- **显式精细模型计价**。新增 `integrated.sensitivity.fine_charge`，按选中模型、Prefill/Decode 阶段和缩放系数将理论开销加入 TTFT、TPOT 与输出吞吐。默认关闭，旧调用数值保持不变。
+- 同步 docs/execution-search.md。61 项统一执行专项测试、757 项全量测试和 Ruff 通过。
 
 ## 2026-12-28 · v2.24.9（开发中）
 
