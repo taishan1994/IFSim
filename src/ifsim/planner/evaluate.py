@@ -288,6 +288,8 @@ def predict(
         raise Incompatible("EP requires routed layers")
     routes = integration and integration.routing
     if routes:
+        if routes.request_routes and requests is None:
+            raise Incompatible("request_routes need dynamic request identities")
         exact_decode = True
         moe = MoEConfig() if moe is None else moe
     if requests is not None and plan.ep > 1 and moe is None:
@@ -989,12 +991,14 @@ def predict(
             from ifsim.model.inputs import Domain as InputDomain
             auxiliary = InputDomain(payloads, m, p, [row[1] for row in layout], resources, integration)
 
-        def evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm):
+        def evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm,owners):
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
             program = (
                 Program() if auxiliary or routes or cache_domain or cuda or _microbatch or requests is KERNEL_ENGINE or integration and (integration.trace or integration.ledger) else None
             )
+            if routes:
+                program.owners=owners
             if lanes:
                 if cache_domain:
                     replica = getattr(evaluate, "replica", getattr(fixed_round, "replica", 0))
@@ -1206,8 +1210,10 @@ def predict(
             costs = {}
             for rank in sorted(range(p.ep), key=lambda i: not sources[i]):
                 lanes, pages, paused = parts[rank]
+                owners=tuple(tuple((l.id,l.history+j,j) for l in group for j in range(l.query))
+                             for group,_,_ in parts) if routes and routes.request_routes else ()
                 cost = evaluate_rank(
-                    rank, lanes, pages, paused, sources, step, stages, algorithm
+                    rank, lanes, pages, paused, sources, step, stages, algorithm, owners
                 )
                 if cost is None:
                     return None

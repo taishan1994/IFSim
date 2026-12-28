@@ -217,3 +217,14 @@ class Unified(unittest.TestCase):
         self.assertGreater(b.requests[0]["ttft_ms"],a.requests[0]["ttft_ms"])
         self.assertGreater(b.timeline[0]["integrated"]["dependency_ms"],0)
         self.assertIn("deps",str(b.timeline[0]["integrated_trace"]["kernels"]))
+
+    def test_expert_nodes(self):
+        from dataclasses import replace
+        model=replace(pm.M,experts=8,top=2,expert_dim=256)
+        cfg=dict(routing=dict(request_routes={"one":[[0,1]],"two":[[2,3]]},capacity_factor=8))
+        x=s.predict(model,s.Plan(batch=2),requests=pm.req,device=pm.B,integrated=cfg,
+                    experiment=dict(speculation=dict(k=2,acceptance=0)))
+        report=x.metrics["routing"]
+        self.assertEqual(report["assignments"],report["accepted"]+report["dropped"])
+        self.assertGreater(report["assignments"],2*19*2*2)
+        self.assertEqual(report["blocks"][0]["request_nodes"][0][0][0],"one")

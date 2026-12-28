@@ -117,7 +117,7 @@ def pipeline(dispatch, compute, combine, fraction):
 
 
 def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, topology,
-                 detailed=False, fused=True, step=0, cuda=None, *, network=None, buffering=None, rank_cost=None, routing=None, layer=0, phase="prefill"):
+                 detailed=False, fused=True, step=0, cuda=None, *, network=None, buffering=None, rank_cost=None, routing=None, layer=0, phase="prefill", owners=()):
     """One layer. Model critical compute rank and critical fabric endpoints independently."""
     h, inner, local = m.hidden, m.expert_dim//p.tp, m.experts//p.ep
     base = device.hardware()
@@ -183,13 +183,14 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
     peak_rows = peak_scratch = peak_wire = 0
     wire_by_rank = [0]*p.ep
     rows_by_rank = [0]*p.ep
-    explicit = routing.select(layer, step, phase) if routing else ()
+    explicit = routing.bind(owners,layer, step, phase) if routing else ()
     if explicit:
         from .routing import assign
         counts = (tokens,)*p.ep if isinstance(tokens, int) else tokens
         batches = assign(routing, explicit, counts, m.experts, m.top, cfg.placement, cfg.chunks)
     else:
         batches = ((*v, None) for v in expert_routes(tokens, m.experts, m.top, p.ep, cfg, step=step))
+    offsets=[0]*len(owners)
     for n, loads, flow, route in batches:
         rank_rows = tuple(map(sum, loads))
         active = tuple(sum(x > 0 for x in row) for row in loads)
@@ -231,6 +232,10 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
                                      replica_bytes=max(route["replicas"])*weight_bytes,
                                      precision=tuple(q.weight if q else dtype for q in policies.values()))
             detail["source_tokens"] = route["source_tokens"]
+            if owners:
+                detail["routing"]["request_nodes"]=[
+                    items[start:start+count] for items,start,count in zip(owners,offsets,route["source_tokens"])]
+                offsets=[a+b for a,b in zip(offsets,route["source_tokens"])]
         if network and p.ep>1:
             from ifsim.distributed.physical import expert_quote
             for label,size in (("dispatch",2*h+8),("combine",2*h)):

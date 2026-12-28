@@ -141,7 +141,7 @@ def compile_phase(
     compute_hw = lru_cache(maxsize=None)(resources.compute)
 
     @lru_cache(maxsize=128)
-    def price_experts(m, tokens, gate, down, step, policy_sm, phase, layer):
+    def price_experts(m, tokens, gate, down, step, policy_sm, phase, layer,owners):
         from .integrated import rank_price
         return grouped_cost(
             m,
@@ -160,7 +160,7 @@ def compile_phase(
             policy_sm,
             network=integration.network if integration else None,
             buffering=integration.buffering if integration else None,
-            routing=integration.routing if integration else None, layer=layer, phase=phase,
+            routing=integration.routing if integration else None, layer=layer, phase=phase,owners=owners,
             rank_cost=(lambda ops: rank_price(ops, resources, integration, phase, policy_sm)) if integration else None,
         )
 
@@ -676,6 +676,7 @@ def compile_phase(
                 policy_sm,
                 "decode" if decoding else "mixed" if background or (lanes and any(x.decode for x in lanes)) else "prefill",
                 int(index or 0) if integration and integration.routing else 0,
+                getattr(program,"owners",()),
             )
             if sources is not None:
                 workspace = stages[0][0]["rank_workspace"][source]

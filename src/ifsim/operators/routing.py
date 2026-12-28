@@ -34,8 +34,16 @@ class Routing:
     overflow: str = "drop"
     repeat: bool = True
     phase: str = "all"
+    request_routes: object = ()
 
     def __post_init__(self):
+        from collections.abc import Mapping
+        table=self.request_routes
+        if isinstance(table,Mapping):
+            table=tuple((k,tuple(tuple(row) for row in v)) for k,v in table.items())
+        if any(not v or not k for k,v in table):
+            raise ValueError("expected nonempty request routes")
+        object.__setattr__(self,"request_routes",tuple(table))
         positive(capacity=self.capacity_factor)
         if self.overflow not in ("drop", "reroute") or type(self.repeat) is not bool:
             raise ValueError("invalid expert overflow or repeat")
@@ -43,8 +51,33 @@ class Routing:
         object.__setattr__(self, "replicas", tuple(tuple(r) for r in self.replicas))
         object.__setattr__(self, "patterns", tuple(
             Pattern(**p) if isinstance(p, dict) else p for p in self.patterns))
-        if not self.routes and not self.patterns:
+        if not self.routes and not self.patterns and not self.request_routes:
             raise ValueError("routing needs ordered expert choices")
+
+    def bind(self, owners, layer, step, phase):
+        fallback=self.select(layer,step,phase)
+        if not self.request_routes:
+            return fallback
+        if not owners:
+            return fallback  # Preliminary model sizing precedes admission.
+        specific=dict(self.request_routes)
+        groups=[]
+        for src,items in enumerate(owners):
+            choices=[]
+            for index,(request,pos,node) in enumerate(items):
+                seq=specific.get(request)
+                if seq:
+                    at=pos
+                elif src<len(fallback) and fallback[src]:
+                    seq=fallback[src]
+                    at=index
+                else:
+                    raise Incompatible(f"missing request_routes for {request}")
+                if not self.repeat and at>=len(seq):
+                    raise Incompatible("expert route sequence exhausted")
+                choices.append(seq[at%len(seq)])
+            groups.append(tuple(choices))
+        return tuple(groups)
 
     def select(self, layer, step, phase):
         for p in self.patterns:
