@@ -687,7 +687,7 @@ def predict(
             work["local_ms"] += event["read_ms"] + event["write_ms"]
         pre.update(times)
         for name, value in work.items():
-            if name.endswith(".state_bytes") or name in (
+            if name.startswith("integrated_tensor_peak_") or name.endswith(".state_bytes") or name in (
                 "cp_pair_imbalance_max",
                 "checkpoint_bytes",
                 "attention_workspace_bytes",
@@ -1070,6 +1070,9 @@ def predict(
                     replace(x, checkpoint=checkpoint_at(i, work["checkpoint_bytes"]))
                     for i, x in enumerate(local)
                 ]
+            if integration and integration.tensors:
+                from ifsim.model.inventory import ensure_live
+                local = ensure_live(local, work)
             if prefix_pool:
                 from .pricing import applied
                 applied("prefix")
@@ -1447,7 +1450,7 @@ def predict(
                 )
             for totals, values in ((dec, times), (dec_work, work)):
                 for name, value in values.items():
-                    if name in (
+                    if name.startswith("integrated_tensor_peak_") or name in (
                         "cp_pair_imbalance_max",
                         "checkpoint_bytes",
                         "attention_workspace_bytes",
@@ -1568,6 +1571,9 @@ def predict(
                         checkpoint=checkpoint_at(i, checkpoint),
                     )
                 )
+            if integration and integration.tensors:
+                from ifsim.model.inventory import ensure_live
+                local = ensure_live(local, dec_work if decode else pre_work)
             priced, pending = pool.preview(key, local)
             pool.commit(pending)
             info["pool_bytes"] = max(pool.reserved)
@@ -1593,6 +1599,9 @@ def predict(
             replace(x, checkpoint=checkpoint_at(i, checkpoint))
             for i, x in enumerate(stages)
         ]
+    if integration and integration.tensors and not pooled:
+        from ifsim.model.inventory import ensure_live
+        stages = ensure_live(stages, pre_work, dec_work)
     if arena:
         stages, allocation = charge(stages, arena, p.pp)
         execution["integrated_memory"] = allocation

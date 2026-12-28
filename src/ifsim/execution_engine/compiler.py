@@ -218,6 +218,7 @@ def compile_phase(
             custom=None,
             info=None,
             exposed=1.0,
+            precision=None,
         ):
             if op.tree and op.name in ("attention", "mla_prefill"):
                 from ..operators.tree import sparse_work
@@ -391,7 +392,7 @@ def compile_phase(
                     )
                 if integration and program and count and exposed*us>0 and not wop.link_bytes:
                     from .integrated import record
-                    record(program,op,estimate,compute_us,memory_us,operand_bytes,input_bytes)
+                    record(program,op,estimate,compute_us,memory_us,operand_bytes,input_bytes,precision)
                 times[op.name] += exposed * count * us / 1000
 
         def run_attention(op, count):
@@ -800,7 +801,8 @@ def compile_phase(
                         work["moe_padded_flops"] += (
                             price.get("padded_flops", op.work.flops) * count
                         )
-                    add(op, count, hw, price.get("input_bytes"), price.get("operand_bytes", 2), custom=price)
+                    add(op, count, hw, price.get("input_bytes"), price.get("operand_bytes", 2), custom=price,
+                        precision=policies.get(op.name.removeprefix("expert_")))
                     if kernel_details and op.name == "expert_gate_up":
                         selected[-1]["moe"] = stage
                 if program:
@@ -978,6 +980,7 @@ def compile_phase(
                     compute_hw(cost.compute),
                     cost.scratch if packed_input else None,
                     WIDTH[q.activation] if q.native else 2,
+                    precision=q,
                 )
             if custom and lanes:
                 layer_usage[key] = (

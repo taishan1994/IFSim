@@ -21,9 +21,11 @@ class Demand:
     flops: float
     logical: float
     matrix: bool
+    state_bytes: float = 0
+    precision: object = None
 
 
-def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes):
+def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None):
     kernel = program.blocks[program.key][-1]
     parts = estimate["resource_us"] if estimate else {}
     bus = parts.get("hbm", memory_us) / 1000
@@ -52,6 +54,8 @@ def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_by
         op.work.flops,
         op.work.hbm_bytes,
         op.matrix,
+        op.work.state_bytes,
+        precision,
     )
 
 
@@ -101,7 +105,7 @@ def rank_price(ops, resources, policy, phase):
     return sum(x.op.ms for x in priced) * 1000
 
 
-def price_local(steps, resources, policy, stats, phase):
+def price_local(steps, resources, policy, stats, phase, inventory=None):
     stats.update(
         fusions=0, fusion_candidates=0, fusion_saved_bytes=0, recompute_flops=0
     )
@@ -111,6 +115,8 @@ def price_local(steps, resources, policy, stats, phase):
         before = sum(x.op.ms for x in steps)
         steps = optimize(steps, resources, policy, stats)
         stats["fusion_delta_ms"] += sum(x.op.ms for x in steps) - before
+    if inventory is not None:
+        inventory.build(steps, stats)
     if policy.transactions:
         from ifsim.hardware.traffic import price_traffic
 
@@ -190,6 +196,7 @@ def lower(
     if (
         not retain
         and not policy.trace
+        and not policy.tensors
         and plan.cards == plan.dp
         and not (policy.transactions and policy.transactions.l2_bytes)
         and not any(k.local or k.remote for ops in program.blocks.values() for k in ops)
@@ -204,7 +211,11 @@ def lower(
         for stage, layer, k in path
     ]
     stats = Counter(base_ms=before, original_kernels=len(steps))
-    steps = price_local(steps, resources, policy, stats, phase)
+    inventory = None
+    if policy.tensors:
+        from ifsim.model.inventory import Inventory
+        inventory = Inventory(graph, plan, policy.tensors)
+    steps = price_local(steps, resources, policy, stats, phase, inventory)
     if program.exchanges or program.rings:
         from .overlap import reconcile
         reconcile(steps, program, work, stats, policy)
@@ -259,5 +270,6 @@ def lower(
     program.settled = [(x.stage, x.layer, x.op) for x in steps if x.op.ms > 0]
     if policy.trace:
         program.breakdown = dict(
-            phase=phase, summary=dict(stats), kernels=[s.trace() for s in steps]
+            phase=phase, summary=dict(stats), kernels=[s.trace() for s in steps],
+            **({"tensors": inventory.table} if inventory else {})
         )

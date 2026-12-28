@@ -257,6 +257,17 @@ class Prefix:
 
 
 @dataclass(frozen=True)
+class TensorGraph:
+    alignment: int = 256
+    separate_metadata: bool = True
+
+    def __post_init__(self):
+        dimensions(alignment=self.alignment)
+        if type(self.separate_metadata) is not bool:
+            raise ValueError("separate_metadata requires a boolean")
+
+
+@dataclass(frozen=True)
 class Integration:
     auto: bool = True
     required: tuple = ()
@@ -271,6 +282,7 @@ class Integration:
     buffering: object = None
     transactions: object = None
     fusion: object = None
+    tensors: object = None
 
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
@@ -291,6 +303,7 @@ class Integration:
         section(self, "buffering", Buffering, self.auto)
         section(self, "transactions", Transactions, self.auto)
         section(self, "fusion", Fusion, self.auto)
+        section(self, "tensors", TensorGraph, False)
 
     def describe(self):
         return asdict(self)

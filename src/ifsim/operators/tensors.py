@@ -24,7 +24,7 @@ class TensorSpec:
         dimensions(rank=len(self.shape), alignment=self.alignment)
         for n in self.shape:
             dimensions(axis=n)
-        width = {**WIDTH, "i32": 4, "u8": 1}[self.dtype]
+        width = {**WIDTH, "i32": 4, "fp32": 4, "u8": 1}[self.dtype]
         if self.layout not in ("row_major", "column_major", "strided"):
             raise ValueError("layout")
         strides = self.stride

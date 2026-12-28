@@ -85,9 +85,10 @@ def transfers(x, cfg):
             return charge(size)
         return footprint(rows, int(size // rows), line, cfg.offset, cfg.row_padding)
 
-    total = matrix(a) + charge(b) + matrix(c) + charge(max(0, remainder))
+    weight = sum(charge(p) for p in x.detail.get("weight_parts", (b,)))
+    total = matrix(a) + weight + matrix(c) + charge(max(0, remainder))
     # Fractional expert coverage and absorption can change identity between calls.
-    return total, charge(b) if active == copies == 1 else 0
+    return total, weight if active == copies == 1 else 0
 
 
 def price_traffic(steps, resources, cfg, stats, phase):
