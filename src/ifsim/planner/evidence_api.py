@@ -11,6 +11,7 @@ def normalize(report):
         evidence=tuple(report.get("evidence", ())),
         participation=report.get("participation", {}),
         attribution=report.get("attribution", {}),
+        fine_contract=report.get("fine_contract", {}),
     )
 
 

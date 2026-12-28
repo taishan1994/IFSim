@@ -956,3 +956,13 @@ class Unified(unittest.TestCase):
         self.assertEqual(x["resources"]["sm/0"], 4)
         self.assertEqual(x["models"]["graph"]["resource_ms"], 1)
         self.assertTrue(x["models"]["graph"]["capacity_evidence"])
+
+    def test_fine_evidence_contract(self):
+        from ifsim.planner.fine_contract import build
+
+        x = build(
+            {"lowering": {"unresolved": 0}},
+            {"models": {"lowering": {"charged": True, "end_to_end": True}}},
+        )
+        self.assertTrue(x["strict_ready"])
+        self.assertTrue(x["models"]["lowering"]["pure_theory"])

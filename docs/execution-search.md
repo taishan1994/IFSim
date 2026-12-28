@@ -506,3 +506,8 @@ decision = require(x.pricing, [
 ## v2.24.9 · 精细模型资源与容量影响
 
 新增 `fine_models.resource_effects`，将精细模型的理论时间映射到已经提交的 SM、HBM、DMA、NIC 和路径资源账本，同时保留预留工作量和容量证据。它只分摊已有资源总量，不凭空增加硬件测量结果。
+
+
+## v2.24.10 · 精细模型证据闭环
+
+新增 `pricing.fine_contract`，逐个精细模型记录 `scheduled`、`charged`、`end_to_end`、未解析层和严格就绪状态。`strict_ready=False` 时，Planner 可以看到具体的 `model@resolved` 或 `model@end_to_end` 缺口，仍保留旧的 `pricing.evidence`、`missing` 和搜索 API。

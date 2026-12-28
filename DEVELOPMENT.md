@@ -19,6 +19,11 @@
 - **精细模型资源与容量影响**。新增 `fine_models.resource_effects`，把精细模型理论时间映射到已提交资源和预留工作量，保留容量证据并报告分摊结果。
 - 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
 
+## 2026-12-28 · v2.24.10（开发中）
+
+- **精细模型证据闭环**。新增 `pricing.fine_contract`，逐模型记录调度、收费、端到端生效、未解析层和严格就绪状态，保留旧证据与搜索 API。
+- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+
 ## 2026-12-28 · v2.24.6（开发中）
 
 - **全局 Fusion 与 Tile 搜索**。增加 Fusion 与 Tile 的联合有界候选搜索、穷举标志和全局候选摘要，并接入 pricing.fine_models。
