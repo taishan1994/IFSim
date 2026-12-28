@@ -190,6 +190,7 @@ class Compute:
         capacity=device.gib*2**30
         if arena and arena.capacity_bytes:
             capacity=min(capacity,arena.capacity_bytes)
+        self.capacity=capacity
         self.pools = defaultdict(lambda: GraphPool(self.cuda, plan.pp, plan.ep, capacity, arena))
         self.steps = defaultdict(int)
         self.peak = 0
@@ -200,7 +201,7 @@ class Compute:
         # Identical lane shapes share numerical costs, never live CUDA or routing state.
         self.cached = None
         from ifsim.planner.pricing import active as pricing_audit
-        bound_cache = ((pricing_audit.get() or {}).get("inputs")
+        bound_cache = ((pricing_audit.get() or {}).get("round_work") or (pricing_audit.get() or {}).get("inputs")
                        or policy and policy.transactions and policy.transactions.state != "phase")
         if not bound_cache and not detailed and plan.ep == 1 and not self.cuda and not options.get("moe") and not options.get("kernel_details"):
             @lru_cache(maxsize=4096)
@@ -432,6 +433,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         return total
 
     from ifsim.planner.pricing import active as pricing_context
+    policy=current()
+    windows=policy.timeline.reservations if policy and policy.timeline else ()
+    leases_cfg=policy.arena if policy and policy.arena and policy.arena.leases else None
     pattern=(pricing_context.get() or {}).get("batches")
     launched=Counter()
 
@@ -459,6 +463,18 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                                        ceil(min(window,j.req.prompt+j.req.output-1)/span))
             parts.append((group, reserve, len(local)-len(group)))
         bill = unit.price(worker, parts)
+        origin=(0 if prefill or unified or pooled else p_cards)+worker*unit.plan.cards
+        release_time=now
+        if leases_cfg:
+            from ifsim.execution_engine.calendar import leases
+            initial=bill
+            while True:
+                bill=dict(initial, integrated_memory=[dict(x) for x in initial["integrated_memory"]])
+                retry=leases(bill,leases_cfg,release_time,release_time+bill["ms"],unit.capacity)
+                if retry==inf:
+                    break
+                release_time=retry
+            unit.peak=max(unit.peak,bill["peak_bytes"])
         if store and store.layout.capture and any(store.limit) and prefill:
             from .snapshots import account
             bill = account(store, unit, jobs, lanes, bill)
@@ -468,7 +484,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if mixed and any(x.decode for x in lanes):
             phase = "mixed" if any(not x.decode for x in lanes) else "decode"
             service.totals[phase+"_rounds"] += 1
-        event = dict(kind=phase, worker=worker,
+        event = dict(kind=phase, worker=worker,physical_start=origin,lease_wait_ms=release_time-now,
                      start_ms=now, isolated_ms=bill["ms"], ids=[j.req.id for j in jobs],
                      queries=[x.query for x in selected], ep_tokens=[sum(x.query for x in a) for a, _, _ in parts],
                      tokens=bill["tokens"], reserved_pages=sum(x[1] for x in parts),
@@ -881,7 +897,12 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         flows = active+[t.flow for t in copies]+(spec.transfers if spec else [])
         rates, samples = arbitrate(clocks, flows, capacities, share, fair_rates, cfg.trace or bool(fabric), unified or pooled)
         spans = [x[1]/rate for x, rate in zip(flows, rates)]
-        boundary = min(((c.limit-c.progress)/c.speed for c in clocks.values()), default=inf)
+        edge=inf
+        if windows or leases_cfg:
+            from .pd_resources import external
+            edge=external(clocks,windows,now)
+        boundary = min(((c.limit-c.progress)/c.speed for c in clocks.values() if c.speed), default=edge)
+        boundary=min(boundary,edge)
         dt = min(startup, boundary, min(spans, default=inf), events[0][0]-now if events else inf)
         if service:
             dt=min(dt,service.next_event()-now)

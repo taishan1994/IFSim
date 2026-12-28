@@ -136,7 +136,7 @@ def finish(result, policy, source, audit, options):
     uncovered = []
     if policy:
         pool = any(options.get(k) is not None for k in ("pd","agent","prefix_cache"))
-        stream = not pool and (options.get("requests") is not None or
+        stream = pool or (options.get("requests") is not None or
                                options.get("traffic") is not None and policy.elastic)
         if policy.timeline and policy.timeline.reservations and not stream:
             uncovered.append("timeline.reservations")

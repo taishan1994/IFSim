@@ -142,3 +142,28 @@ def arbitrate(
                     )
                 )
     return rates, samples
+
+
+def external(clocks, windows, now):
+    """Piecewise external service ceilings, with a lease fence before dispatch."""
+    edge=float("inf")
+    for c in clocks.values():
+        release=c.event["start_ms"]+c.event["lease_wait_ms"]
+        if release>now:
+            edge=min(edge,release-now)
+            c.speed=0.
+        origin=c.event["physical_start"]
+        load=defaultdict(float)
+        for w in windows:
+            kind,_,index=w.resource.partition("/")
+            if not index.isdecimal() or not origin<=int(index)<origin+c.unit.plan.cards:
+                continue
+            for t in (w.start_ms,w.end_ms):
+                if t>now:
+                    edge=min(edge,t-now)
+            if w.start_ms<=now<w.end_ms:
+                load[w.resource]+=w.fraction
+        c.speed=min(c.speed,max(0.,1-max(load.values(),default=0.)))
+        if c.speed<1 and not hasattr(c,"op"):
+            c.op="external"
+    return edge

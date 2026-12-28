@@ -62,7 +62,7 @@ class Unified(unittest.TestCase):
         cfg=dict(timeline=dict(reservations=[dict(resource="sm/0",start_ms=0,end_ms=1,fraction=1)]))
         for r in pm.cases:
             x=predict(r,cfg)
-            self.assertEqual(bool(x.pricing["uncovered"]),r not in ("continuous","stream","open"))
+            self.assertEqual(bool(x.pricing["uncovered"]),r == "static")
 
     def covers(self,flag,routes=None,metric=None):
         for route in routes or list(pm.cases)[1:]:
@@ -117,3 +117,12 @@ class Unified(unittest.TestCase):
             return predict("continuous",experiment=dict(network=cfg)).metrics["dynamic_events"][0]["network"]
         self.assertEqual(run("tx")["ms"],2)
         self.assertEqual(run("rx")["ms"],1)
+
+    def test_pool_windows(self):
+        for route in ("pd","open_pd","prefix","agent"):
+            def run(card):
+                cfg=dict(timeline=dict(reservations=[dict(resource="sm/"+str(card),start_ms=0,end_ms=1)]),contract=True)
+                return predict(route,cfg).requests[0]["ttft_ms"]
+            self.assertAlmostEqual(run(0)-run(100),1)
+            x=predict(route,dict(arena=dict(mode="simultaneous",leases=[dict(start=0,end=10,bytes=4194304)]),contract=True))
+            self.assertTrue(x.metrics["contract"]["memory"]["checked"])
