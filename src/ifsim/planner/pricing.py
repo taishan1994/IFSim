@@ -223,6 +223,9 @@ def finish(result, policy, source, audit, options):
         replacement="compiled kernel prices" if policy else "legacy",
         missing=sorted(set(policy.required if policy else ()) - used),
     )
+    from .clock_contract import describe as describe_clock
+
+    report["clock_contract"] = vars(describe_clock(result, options))
     from .evidence import collect
 
     report["evidence"] = collect(result, ext, execution, policy)

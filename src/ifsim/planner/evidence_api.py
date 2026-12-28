@@ -74,6 +74,7 @@ def normalize(report):
         fine_event_replay=report.get("fine_event_replay", {}),
         fine_multi_search=report.get("fine_multi_search", {}),
         calibration=report.get("calibration", {}),
+        clock_contract=report.get("clock_contract", {}),
     )
 
 
