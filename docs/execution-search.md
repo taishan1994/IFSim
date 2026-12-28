@@ -323,3 +323,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.22.5 · 全局资源仲裁账本
 
 增加统一资源窗口与已提交事件的重叠计算，报告 SM、HBM、DMA、NIC 和链路保留工作量。未映射资源仍保留 uncovered 诊断。
+
+
+## v2.22.6 · CUDA Graph 生命周期
+
+增加 Capture、Replay、Shape Hit、Eager Fallback 和命中率的统一理论账本。

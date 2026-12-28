@@ -775,3 +775,40 @@ class Unified(unittest.TestCase):
         self.assertEqual(a["source"], "committed_event_clock")
         self.assertIn("events", a)
         self.assertEqual(window_overlaps([], [])["events"], 0)
+
+    def test_advanced_theory_modules(self):
+        from ifsim.model.lowering import lower
+        from ifsim.execution_engine.graph_runtime import evaluate
+        from ifsim.planner.fusion_search import candidates
+        from ifsim.distributed.parallel_search import select
+        from ifsim.distributed.collective_model import collective
+        from ifsim.serving.cache_pipeline import choose
+        from ifsim.serving.agent_runtime import summarize
+        from ifsim.planner.robust import bounds
+        from ifsim.planner.global_search import pareto
+        from ifsim.planner.conflicts import explain
+        from ifsim.validation.calibration import interval
+        from ifsim.validation.coverage import summarize as coverage
+
+        self.assertGreater(lower(pm.M)["kernels"], 0)
+        self.assertEqual(evaluate([(1,)], [(1,)])["hit_rate"], 1)
+        self.assertTrue(candidates([[{"ms": 1}, {"ms": 2}]], 2)["candidates"])
+        self.assertTrue(select(8)["candidates"])
+        self.assertGreater(collective(1024, 2, 100)["ms"], 0)
+        self.assertIn(choose(4, 8, 1, 1, 2)["choice"], ("read", "recompute"))
+        self.assertGreater(summarize([{"level": 0, "ms": 1}])["tool_ms"], 0)
+        self.assertGreater(bounds([1, 2, 3])["upper"], 0)
+        self.assertEqual(
+            len(
+                pareto(
+                    [
+                        {"ttft_ms": 1, "tpot_ms": 1, "cost": 2},
+                        {"ttft_ms": 2, "tpot_ms": 2, "cost": 3},
+                    ]
+                )
+            ),
+            1,
+        )
+        self.assertEqual(explain(["x"])["count"], 1)
+        self.assertEqual(interval(10, 0.1)["upper"], 11)
+        self.assertEqual(coverage({"models": {}})["enabled"], 0)
