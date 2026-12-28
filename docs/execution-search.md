@@ -634,6 +634,25 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.38 · 纯理论模型校准接口
+
+在 `integrated.sensitivity.fine_charge.calibration` 中可声明 `runtime_factor`、`memory_factor`、`network_factor`、`source` 和 `confidence`。当前运行时因子会直接缩放精细 Prefill/Decode 理论开销，因此会同步影响事件重放、鲁棒 SLO、容量和成本 Pareto。校准只改变理论参数，不表示真实 GPU 测量，结果中的 `pricing.calibration` 和 `evidence_contract.calibration` 保留校准来源。
+
+```python
+integrated = {"sensitivity": {"fine_charge": {
+    "apply": True,
+    "event_replay": True,
+    "models": ["fusion_global"],
+    "calibration": {
+        "runtime_factor": 1.15,
+        "memory_factor": 1.05,
+        "network_factor": 1.0,
+        "source": "offline_theory_fit",
+        "confidence": 0.9,
+    },
+}}}
+```
+
 ## v2.24.37 · 跨场景鲁棒门控修复
 
 容量 Pareto 的 `capacity` 轴现在映射到有效 QPS，不再访问不存在的字段。跨场景证据契约新增 `failures`，按场景记录精细鲁棒 SLO 失败原因，便于统一 Planner 在最终集合筛选时使用。

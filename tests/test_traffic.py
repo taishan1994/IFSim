@@ -173,6 +173,30 @@ class TrafficTests(unittest.TestCase):
             self.assertEqual(row.pricing["fine_search"]["cost"], search_metrics["cost_per_good_request"])
             self.assertEqual(row.pricing["fine_search"]["dynamic_cost"]["candidate_count"], 4)
 
+    def test_fine_theory_calibration_scales_event_charge(self):
+        cfg = dict(
+            fusion=dict(replay_top=1),
+            sensitivity=dict(
+                fine_charge=dict(
+                    apply=True,
+                    event_replay=True,
+                    models=["fusion_global"],
+                    calibration={"runtime_factor": 2.0, "source": "test_fit"},
+                )
+            ),
+        )
+        row = predict(
+            M,
+            Plan(batch=1),
+            prompt=32,
+            output=4,
+            traffic=replace(BASE, qps=1000, duration_ms=20),
+            integrated=cfg,
+        )
+        self.assertEqual(row.pricing["calibration"]["runtime_factor"], 2.0)
+        self.assertEqual(row.pricing["calibration"]["source"], "test_fit")
+        self.assertAlmostEqual(row.pricing["fine_event_replay"]["overhead"]["prefill_ms"], 1.26)
+
     def test_rate(self):
         r = replay(tenants=[Tenant("x", rate_qps=100, burst=2)])
         self.assertEqual(r.metrics["counts"], {"limited": 17, "completed": 3})

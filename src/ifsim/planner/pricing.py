@@ -408,6 +408,12 @@ def finish(result, policy, source, audit, options):
         else None
     )
     report["fine_charge"] = plan_fine_charge(report["fine_effects"], fine_cfg)
+    calibration_cfg = fine_cfg.get("calibration") if isinstance(fine_cfg, dict) else None
+    if calibration_cfg is not None:
+        from .calibration import charge as calibrate_charge, resolve as resolve_calibration
+
+        report["calibration"] = resolve_calibration(calibration_cfg)
+        report["fine_charge"] = calibrate_charge(report["fine_charge"], calibration_cfg)
     if hasattr(result, "ttft_ms"):
         baseline = dict(ttft_ms=result.ttft_ms, tpot_ms=result.tpot_ms)
     else:
