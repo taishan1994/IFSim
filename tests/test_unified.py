@@ -1052,3 +1052,15 @@ class Unified(unittest.TestCase):
         self.assertEqual(x["objective"], "latency")
         self.assertEqual(x["score"], -2)
 
+    def test_fine_sensitivity_sweep(self):
+        from ifsim.planner.fine_sensitivity import sweep
+
+        x = sweep(
+            type("R", (), {"ttft_ms": 2, "tpot_ms": 1, "output_tps": 10})(),
+            {"enabled": True, "prefill_ms": 1, "decode_ms": 2, "total_ms": 3},
+            {"baseline": {"ttft_ms": 2, "tpot_ms": 1}},
+            {"output": 4},
+        )
+        self.assertEqual(len(x["rows"]), 3)
+        self.assertTrue(x["monotonic_tpot"])
+

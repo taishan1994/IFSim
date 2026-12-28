@@ -19,6 +19,11 @@
 - **精细搜索候选摘要**。新增 `pricing.fine_search`，统一输出精细计价后的 TTFT、TPOT、吞吐、SLO 和目标分数，供不同 Planner 搜索入口复用。
 - 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
 
+## 2026-12-28 · v2.24.17（开发中）
+
+- **精细计价敏感性**。新增 `pricing.fine_sensitivity`，按理论开销缩放系数输出 TTFT、TPOT、吞吐和总开销扫描，并检查单调性。
+- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+
 ## 2026-12-28 · v2.24.13（开发中）
 
 - **Cache 与 Agent 场景适配**。Prefix Cache 读取已提交的回读、卸载、预取和等待时间，Agent 读取工具忙时与 Monte Carlo 任务摘要，接入精细效果和显式计价。

@@ -429,6 +429,11 @@ def finish(result, policy, source, audit, options):
     from .fine_search import summarize as summarize_fine_search
 
     report["fine_search"] = summarize_fine_search(result, options, report)
+    from .fine_sensitivity import sweep as sweep_fine_sensitivity
+
+    report["fine_sensitivity"] = sweep_fine_sensitivity(
+        result, report["fine_charge"], report["fine_projection"], options
+    )
     if fine_cfg and fine_cfg.get("require"):
         from .fine_require import missing as missing_fine
 
