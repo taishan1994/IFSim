@@ -382,13 +382,17 @@ class Operators:
     sfu_gops: float | None = None
     reduction_ns: float = 0.
     barrier_ns: float = 0.
+    dependency_ns: float = 0.
+    hybrid: bool = False
 
     def __post_init__(self):
         from ifsim.hardware.core import positive
         for rate in (self.solve_gops, self.sfu_gops):
             if rate is not None:
                 positive(gops=rate)
-        nonnegative(reduction_ns=self.reduction_ns, barrier_ns=self.barrier_ns)
+        if type(self.hybrid) is not bool:
+            raise ValueError("hybrid must be boolean")
+        nonnegative(reduction_ns=self.reduction_ns, barrier_ns=self.barrier_ns,dependency_ns=self.dependency_ns)
 
 
 @dataclass(frozen=True)

@@ -210,3 +210,10 @@ class Unified(unittest.TestCase):
         self.assertEqual(t["replay_candidates"],3)
         self.assertGreaterEqual(t["replay_gain_ms"],0)
         self.assertEqual(t["replay_exhaustive"],0)
+
+    def test_hybrid(self):
+        a=predict("continuous",dict(operators=dict(hybrid=True),trace=True))
+        b=predict("continuous",dict(operators=dict(hybrid=True,dependency_ns=100),contract=True))
+        self.assertGreater(b.requests[0]["ttft_ms"],a.requests[0]["ttft_ms"])
+        self.assertGreater(b.timeline[0]["integrated"]["dependency_ms"],0)
+        self.assertIn("deps",str(b.timeline[0]["integrated_trace"]["kernels"]))

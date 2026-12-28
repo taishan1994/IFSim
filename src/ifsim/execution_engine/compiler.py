@@ -402,7 +402,7 @@ def compile_phase(
                                           else (p.batch, seq, decode, history))
                     if integration.operators:
                         from ifsim.operators.substeps import describe
-                        subwork = describe(op, m, p, chunk, span, info)
+                        subwork = describe(op, m, p, chunk, span, info, integration.operators.hybrid)
                     if integration.access:
                         from ifsim.operators.access import descriptor
                         addresses = descriptor(op, m, p, span, info, block, attn, integration.access)

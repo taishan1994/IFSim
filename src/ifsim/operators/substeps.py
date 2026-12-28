@@ -23,7 +23,7 @@ def delta(batch, seq, heads, key, value, chunk, *, recurrent=False):
                 parts=tuple(zip(("intra", "triangular_solve", "state_read", "state_update"), issued)))
 
 
-def describe(op, m, p, chunk, span, info=None):
+def describe(op, m, p, chunk, span, info=None, hybrid=False):
     """Return dependent work, not an additional copy of the original FLOPs."""
     batch, length, decode, history = span
     w = op.work
@@ -46,6 +46,22 @@ def describe(op, m, p, chunk, span, info=None):
                     ("pv", w.flops/2)), reductions=2, columns=ceil(pairs/max(1, rows)),
                     special=special or {"exp": pairs, "reciprocal": rows},
                     online=bool(meta.get("online_updates")))
+    if hybrid:
+        rows=batch*(1 if decode else length)
+        if name in ("mla_prefill","mla_decode","tree_attention"):
+            left=(m.latent+m.rope if name=="mla_decode" else
+                  m.nope+m.rope if m.latent else m.dim)
+            right=m.latent if name=="mla_decode" else m.value if m.latent else m.dim
+            issued=w.flops/(2*(left+right))
+            pairs=special.get("exp",issued)
+            groups=special.get("reciprocal",rows*m.heads//p.tp)
+            return dict(rows=groups,pairs=pairs,reductions=2,columns=ceil(pairs/max(1,groups)),
+                        special=special or {"exp":pairs,"reciprocal":groups},
+                        parts=(("qk",2*left*issued),("softmax",4*pairs),("pv",2*right*issued)))
+        if name in ("index_topk","split_kv_reduce","sigmoid_mul") or "quant" in name:
+            reductions=int(name in ("index_topk","split_kv_reduce"))
+            return dict(rows=rows,reductions=reductions,columns=(info or {}).get("splits",length),
+                        parts=((name,w.flops),),special=special)
     if not w.scalar or not (special or "norm" in name):
         return
     rows = special.get("rsqrt", 0)
@@ -93,12 +109,19 @@ def refine(steps, resources, config, stats):
             time = max(d.compute, time)
         if d.matrix:
             time += max(0., d.compute - d.vector_ms)
-        estimate = max(time, d.hbm, d.other) + d.delay
+        sync=max(0,len(items)-1)*config.dependency_ns/1e6
+        if config.hybrid or sync:
+            for index,item in enumerate(items):
+                item.update(id=index,deps=[index-1] if index else [])
+            x.detail["dependency_ms"]=sync
+            stats["dependency_ms"]+=sync
+            time=max(time,d.compute)
+        estimate = max(time, d.hbm, d.other) + d.delay + sync
         stats.update(operators_delta_ms=estimate-x.op.ms, operator_kernels=1,
                      reduction_depth=depth, gdn_padded_flops=desc.get("padding_flops", 0),
                      gdn_logical_flops=desc.get("logical_flops", 0),
                      special_ops=count)
         x.op = x.op._replace(ms=estimate)
-        x.demand = replace(d, compute=time,
+        x.demand = replace(d, compute=time,delay=d.delay+sync,
                            vector_ms=sum(e["ms"] for e in items) if d.matrix else d.vector_ms)
         x.detail.update(substeps=items, operator=desc, special_gops=sfu, reduction_depth=depth)
