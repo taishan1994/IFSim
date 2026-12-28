@@ -511,3 +511,18 @@ decision = require(x.pricing, [
 ## v2.24.10 · 精细模型证据闭环
 
 新增 `pricing.fine_contract`，逐个精细模型记录 `scheduled`、`charged`、`end_to_end`、未解析层和严格就绪状态。`strict_ready=False` 时，Planner 可以看到具体的 `model@resolved` 或 `model@end_to_end` 缺口，仍保留旧的 `pricing.evidence`、`missing` 和搜索 API。
+
+
+## v2.24.11 · 显式精细模型计价
+
+在 `integrated.sensitivity.fine_charge` 中显式指定模型、阶段和缩放系数后，统一 Planner 才会把选中理论开销加入 TTFT、TPOT 和输出吞吐。默认不计价，旧调用保持原数值。示例：
+
+```python
+x = predict(model, integrated=dict(
+    sensitivity=dict(fine_charge=dict(
+        apply=True, models=["fusion_global"], phase="split",
+        prefill_fraction=0.5,
+    )),
+))
+print(x.pricing["fine_charge"])
+```

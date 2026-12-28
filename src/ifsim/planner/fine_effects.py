@@ -23,6 +23,11 @@ def _timing(payload):
         value = payload.get(key)
         if isinstance(value, (int, float)) and value > 0:
             return float(value)
+    rows = payload.get("candidates")
+    if isinstance(rows, (list, tuple)) and rows:
+        value = rows[0].get("score") if isinstance(rows[0], dict) else rows[0]
+        if isinstance(value, (int, float)) and value > 0:
+            return float(value)
     return 0.0
 
 

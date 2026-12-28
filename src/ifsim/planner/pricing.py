@@ -380,6 +380,17 @@ def finish(result, policy, source, audit, options):
     from .fine_contract import build as build_fine_contract
 
     report["fine_contract"] = build_fine_contract(fine, report["fine_effects"])
+    from .fine_charge import apply as apply_fine_charge, plan as plan_fine_charge
+
+    fine_cfg = (
+        policy.sensitivity.get("fine_charge")
+        if policy and isinstance(policy.sensitivity, dict)
+        else None
+    )
+    report["fine_charge"] = plan_fine_charge(report["fine_effects"], fine_cfg)
+    result = apply_fine_charge(result, options, report["fine_charge"])
+    if report["fine_charge"]["enabled"]:
+        report["attribution"] = build_attribution(result, report)
     from .evidence_api import normalize
 
     report["evidence_contract"] = normalize(report)

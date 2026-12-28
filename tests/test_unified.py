@@ -966,3 +966,34 @@ class Unified(unittest.TestCase):
         )
         self.assertTrue(x["strict_ready"])
         self.assertTrue(x["models"]["lowering"]["pure_theory"])
+
+    def test_opt_in_fine_charge(self):
+        from ifsim.planner.fine_charge import plan
+
+        charge = plan(
+            {"models": {"tiles": {"timing_ms": 2, "source": "theory"}}},
+            {"apply": True, "models": ["tiles"], "phase": "prefill"},
+        )
+        self.assertEqual(charge["prefill_ms"], 2)
+        self.assertEqual(charge["decode_ms"], 0)
+        self.assertTrue(charge["enabled"])
+
+    def test_opt_in_charge_reaches_prediction(self):
+        x = s.predict(
+            pm.M,
+            s.Plan(batch=1),
+            device=pm.B,
+            prompt=16,
+            output=4,
+            integrated=dict(
+                fusion=dict(replay_top=1),
+                sensitivity=dict(
+                    fine_charge=dict(
+                        apply=True, models=["fusion_global"], phase="prefill"
+                    )
+                ),
+            ),
+        )
+        self.assertTrue(x.pricing["fine_charge"]["enabled"])
+        self.assertGreater(x.pricing["fine_charge"]["total_ms"], 0)
+        self.assertGreater(x.ttft_ms, x.pricing["fine_charge"]["prefill_ms"])
