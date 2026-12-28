@@ -485,6 +485,9 @@ def finish(result, policy, source, audit, options):
         limits=robust_limits,
         required=bool(robust_cfg.get("require", False)),
     )
+    from .fine_gate import records as robust_records
+
+    report["robust_failures"] = robust_records(result)
     if fine_cfg and fine_cfg.get("require"):
         from .fine_require import missing as missing_fine
 

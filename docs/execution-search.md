@@ -634,6 +634,10 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.42 · 结构化鲁棒 SLO 失败证据
+
+`pricing.robust_failures` 和统一证据契约现在保留结构化失败记录，包含场景、种子、约束、观测值和理论来源。旧的字符串失败原因继续保留。
+
 ## v2.24.41 · 统一 Pareto 指标注册表
 
 Planner 结果新增 `pricing.pareto_contract`，统一记录 `good_qps`、延迟、成本和显存指标的方向，避免不同搜索入口使用相反排序语义。
