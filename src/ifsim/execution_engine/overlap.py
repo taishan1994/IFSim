@@ -20,6 +20,7 @@ def reconcile(steps, program, work, stats, policy):
             if not policy.network:
                 hidden = hidden_ms(pairs, window, raw, fraction)
                 ring.detail.update(network_raw_ms=raw, hidden_ms=hidden)
+                stats["overlap_delta_ms"] += raw - hidden - ring.op.ms
                 ring.op = ring.op._replace(ms=raw - hidden)
             ring = None
         if key in program.exchanges:

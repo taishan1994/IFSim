@@ -74,7 +74,7 @@ def check_kernel_bill(trace):
             forks.setdefault(k["fork"], []).append(k)
     for group in forks.values():
         if not (
-            same(sum(k["ms"] for k in group), group[0]["fork_ms"])
+            same(sum(k["ms"] - k.get("ownership_ms", 0) for k in group), group[0]["fork_ms"])
             and same(max(k["fork_end_ms"] for k in group), group[0]["fork_ms"])
         ):
             return False

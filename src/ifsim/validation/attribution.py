@@ -14,6 +14,9 @@ def phase(summary):
         branches=-summary.get("parallel_saved_ms", 0),
         network=summary.get("network_delta_ms", 0),
     )
+    for key in ("ownership", "overlap"):
+        if key + "_delta_ms" in summary:
+            effects[key] = summary[key + "_delta_ms"]
     base = summary["base_ms"]
     after = summary["ms"]
     delta = fsum(effects.values())

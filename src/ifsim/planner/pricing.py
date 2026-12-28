@@ -65,7 +65,7 @@ def priced(resources, phase, stats):
     if not w:
         return
     w["phases"].add(phase)
-    fields = dict(tensors="tensor_count", fusion="fusions", buffering="pipeline_kernels", transactions="transaction_bytes",
+    fields = dict(ledger="event_count", tensors="tensor_count", fusion="fusions", buffering="pipeline_kernels", transactions="transaction_bytes",
                   network="wire_bytes", kernel_us="setup_ms", events="forks")
     w["applied"].update(section for section, field in fields.items() if stats.get(field))
     if stats.get("reservation_ms"):
@@ -115,6 +115,9 @@ def observe(fn, args, kw, policy, source):
     token = active.set(audit)
     try:
         result = fn(*args, **kw)
+        if policy and policy.ledger and hasattr(result, "plan"):
+            from ifsim.execution_engine.ownership import attach
+            attach(result, kw, policy.ledger)
         return finish(result, policy, source, audit, kw)
     finally:
         active.reset(token)

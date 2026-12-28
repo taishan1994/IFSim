@@ -53,7 +53,7 @@ def arbitrate(steps, cfg, stats, policy):
                 if elastic > 1e-15
                 else x.op.ms
             )
-            if policy.trace:
+            if policy.trace or policy.ledger:
                 event = result["events"][i]
                 x.detail.update(
                     isolated_ms=x.op.ms,

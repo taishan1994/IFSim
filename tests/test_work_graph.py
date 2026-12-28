@@ -85,3 +85,36 @@ class TensorInventory(unittest.TestCase):
         a = run(integrated=dict(tensors=dict(alignment=2**20), arena=dict(capacity_bytes=cap)))
         self.assertFalse(a.fits)
         self.assertGreater(a.peak.total, no.peak.total)
+
+
+class EventOwnership(unittest.TestCase):
+    def test_shadow_charge_and_critical_path(self):
+        from ifsim.execution_engine.ownership import replay
+        from copy import deepcopy
+        base = run(integrated=dict(tensors=True))
+        for mode in ("shadow", "charge"):
+            r = run(integrated=dict(tensors=True, ledger=dict(mode=mode, launch_us=2, allocate_us=1)),
+                    theory=dict(verification=dict(strict=True)))
+            g = r.extensions["event_ledger"]
+            pre = g["submissions"]["phase/0"]
+            self.assertAlmostEqual(replay(deepcopy(pre["events"]))["ms"], pre["ms"])
+            delta = sum(e["ms"] for e in pre["events"] if e["kind"] in ("launch", "allocation"))
+            self.assertGreater(delta, 0)
+            self.assertAlmostEqual(r.ttft_ms, base.ttft_ms + (delta if mode == "charge" else 0))
+            self.assertAlmostEqual(replay(deepcopy(g["events"]))["ms"], r.ttft_ms + 3*r.tpot_ms)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            replay([dict(id="a", ms=2), dict(id="a", ms=1)])
+
+    def test_resource_forks_and_queued_microbatches(self):
+        from ifsim.execution_engine.events import replay
+        for same in (False, True):
+            nodes = [dict(id=i, stream=i, ms=2, load={0 if same else i: 1}) for i in range(2)]
+            self.assertEqual(replay(nodes)["ms"], 4 if same else 2)
+        r = run(plan=s.Plan(batch=2, pp=2), requests=[s.Request("a", 8, 4), s.Request("b", 16, 2)],
+                integrated=dict(ledger=dict(mode="charge", launch_us=1)),
+                experiment=dict(pipeline=dict(microbatch_size=1, streaming=True)))
+        g = r.metrics["event_ledger"]
+        self.assertAlmostEqual(r.elapsed_ms, g["ms"])
+        self.assertEqual(sum(e["kind"] == "commit" for e in g["events"]), 6)
+        self.assertEqual(len(g["submissions"]), len(r.timeline))
+        self.assertTrue(any(e.get("queue_ms", 0) > 0 for e in g["events"]))

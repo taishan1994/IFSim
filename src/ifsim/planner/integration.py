@@ -257,6 +257,18 @@ class Prefix:
 
 
 @dataclass(frozen=True)
+class Ledger:
+    mode: str = "shadow"
+    launch_us: float = 0.
+    allocate_us: float = 0.
+
+    def __post_init__(self):
+        if self.mode not in ("shadow", "charge"):
+            raise ValueError("ledger mode must be shadow or charge")
+        nonnegative(launch_us=self.launch_us, allocate_us=self.allocate_us)
+
+
+@dataclass(frozen=True)
 class TensorGraph:
     alignment: int = 256
     separate_metadata: bool = True
@@ -283,6 +295,7 @@ class Integration:
     transactions: object = None
     fusion: object = None
     tensors: object = None
+    ledger: object = None
 
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
@@ -304,6 +317,11 @@ class Integration:
         section(self, "transactions", Transactions, self.auto)
         section(self, "fusion", Fusion, self.auto)
         section(self, "tensors", TensorGraph, False)
+        section(self, "ledger", Ledger, False)
+        if self.ledger and (self.ledger.launch_us and self.kernel_us):
+            raise ValueError("choose kernel_us or ledger.launch_us")
+        if self.ledger and self.ledger.allocate_us and not self.tensors:
+            raise ValueError("allocation events require tensors")
 
     def describe(self):
         return asdict(self)

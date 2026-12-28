@@ -197,6 +197,7 @@ def lower(
         not retain
         and not policy.trace
         and not policy.tensors
+        and not policy.ledger
         and plan.cards == plan.dp
         and not (policy.transactions and policy.transactions.l2_bytes)
         and not any(k.local or k.remote for ops in program.blocks.values() for k in ops)
@@ -233,6 +234,10 @@ def lower(
             work,
             grouped,
         )
+    events = None
+    if policy.ledger:
+        from .ownership import lower_events
+        events = lower_events(steps, inventory, policy.ledger, stats)
     # Preserve split intra/inter names and CUDA submission ownership.
     settled = Counter()
     local = 0.0
@@ -268,8 +273,9 @@ def lower(
     for name, value in stats.items():
         work["integrated_" + name] = value
     program.settled = [(x.stage, x.layer, x.op) for x in steps if x.op.ms > 0]
-    if policy.trace:
+    if policy.trace or policy.ledger:
         program.breakdown = dict(
             phase=phase, summary=dict(stats), kernels=[s.trace() for s in steps],
+            **({"ledger": events} if events else {}),
             **({"tensors": inventory.table} if inventory else {})
         )

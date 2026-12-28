@@ -667,7 +667,7 @@ def predict(
     pre, pre_work = Counter(), Counter()
     reports = []
     for i, segment in enumerate(rounds, 1):
-        program = Program() if (cuda or integration and integration.trace) and requests is None else None
+        program = Program() if (cuda or integration and (integration.trace or integration.ledger)) and requests is None else None
         times, work, selected = phase(segment.query, False, segment, program=program)
         if program and cuda:
             submit_static(
@@ -951,7 +951,7 @@ def predict(
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
             program = (
-                Program() if cuda or _microbatch or requests is KERNEL_ENGINE or integration and integration.trace else None
+                Program() if cuda or _microbatch or requests is KERNEL_ENGINE or integration and (integration.trace or integration.ledger) else None
             )
             if lanes:
                 times, work, selected = phase(
@@ -1103,7 +1103,7 @@ def predict(
 
         # The cost of a plain continuous round depends on lane shapes and owned
         # pages. IDs, queue times and previous choices never cross this cache.
-        memoizable = (integration and not (integration.trace or cuda or _microbatch
+        memoizable = (integration and not (integration.trace or integration.ledger or cuda or _microbatch
                       or kernel_details or custom or _round_graph or _speculation or moe
                       or requests is KERNEL_ENGINE or requests is ROUND_ENGINE or auto
                       or p.ep != 1 or prefix_pool))
@@ -1419,7 +1419,7 @@ def predict(
                 if bg
                 else None
             )
-            program = Program() if cuda or integration and integration.trace else None
+            program = Program() if cuda or integration and (integration.trace or integration.ledger) else None
             times, work, selected = phase(prompt + step, True, segment, program=program)
             if integration and program and program.breakdown:
                 execution.setdefault('integrated_trace',[]).append(dict(program.breakdown,step=step,weight=length/len(steps)))

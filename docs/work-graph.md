@@ -21,3 +21,11 @@
 - Grouped GEMM 按活跃行计算，存储按本地常驻专家份数计算。四个 128×512 NVFP4 矩阵有 `4×(8×512+4)` B scale 数据。事务按 payload、scale、zero 的独立地址取整，可用 `separate_metadata=False` 关闭拆分。
 
 每个阶段对独占的激活存储做区间扫描，最后消费结束后释放。取原工作区估计与扫描峰值的较大值，进入静态、动态和图池容量检查。`trace=False` 时仍执行这些计算。无法从内核契约推导输出形状的操作标记 `opaque_output`，继续采用原工作区估计。表记录本地形状，不推断实际设备物理地址。
+
+## v2.9.2 记录一次执行的事件与归属
+
+`integrated={"tensors": True, "ledger": {"mode": "shadow", "launch_us": 2, "allocate_us": 1}}` 会同时构建提交内与请求级事件。`mode="shadow"` 在同一份工作上试算，主结果保持原价。改用 `"charge"` 时，每次真实计算发射和每个独立激活分配都在依赖前增加对应的微秒数，阶段时长进入调度器和 Planner。`launch_us` 与 `kernel_us` 不能重复指定。分配费需要开启张量表。
+
+`extensions["event_ledger"]` 或 `metrics["event_ledger"]` 保存提交范围和请求时间线。用提交名加事件 ID 定位一次发射。事件携带 `kind`、`deps`、`replaces`、阶段、读写量或流量。分支重叠时 `attributed_ms` 是总账分摊量，回放使用分支实际区间。一个汇合点等最后一个前驱完成，不能相加两个并行分支的时长。
+
+回放递推为 `start=max(release,max(end[deps]))`、`end=start+ms`，重复标识和前向引用会被拒绝。服务层用实际提交的阶段起始时间作为外部释放边界，单独记录排队。未能绑定到具体提交的主机交付或采样点标为 `external`。因此该记录可重建一次执行，改变资源条件需重新预测。`tests/test_work_graph.py` 覆盖序列、独立与共享端口的两支、PP 微批等待和 Token 个数。
