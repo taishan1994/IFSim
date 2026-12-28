@@ -426,6 +426,9 @@ def finish(result, policy, source, audit, options):
     report["fine_projection"] = project_fine(
         result, report["fine_charge"], options, baseline
     )
+    from .fine_search import summarize as summarize_fine_search
+
+    report["fine_search"] = summarize_fine_search(result, options, report)
     if fine_cfg and fine_cfg.get("require"):
         from .fine_require import missing as missing_fine
 

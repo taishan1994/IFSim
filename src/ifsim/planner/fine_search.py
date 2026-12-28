@@ -1,0 +1,26 @@
+"""Search-facing summary for fine theoretical charges."""
+
+
+def summarize(result, options, pricing):
+    projection = pricing.get("fine_projection", {})
+    projected = projection.get("projected", {})
+    ttft = projected.get("ttft_ms", getattr(result, "ttft_ms", None))
+    tpot = projected.get("tpot_ms", getattr(result, "tpot_ms", None))
+    tps = projected.get("output_tps", getattr(result, "output_tps", None))
+    objective = options.get("objective", "throughput")
+    if objective in ("latency", "ttft"):
+        score = -(float(ttft) if ttft is not None else float("inf"))
+    elif objective in ("tpot",):
+        score = -(float(tpot) if tpot is not None else float("inf"))
+    else:
+        score = float(tps) if tps is not None else float("-inf")
+    return dict(
+        enabled=bool(pricing.get("fine_charge", {}).get("enabled")),
+        objective=objective,
+        score=score,
+        ttft_ms=ttft,
+        tpot_ms=tpot,
+        output_tps=tps,
+        slo=(projection.get("slo") or {}),
+        source="unified_fine_search_summary",
+    )

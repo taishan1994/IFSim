@@ -1040,3 +1040,15 @@ class Unified(unittest.TestCase):
         self.assertEqual(x.metrics["ttft_ms"]["mean"], 3)
         self.assertLess(x.metrics["goodput_tps"], 100)
 
+    def test_fine_search_summary(self):
+        from ifsim.planner.fine_search import summarize
+
+        x = summarize(
+            type("R", (), {"ttft_ms": 2, "tpot_ms": 1, "output_tps": 10})(),
+            {"objective": "latency"},
+            {"fine_charge": {"enabled": True}, "fine_projection": {"projected": {}}},
+        )
+        self.assertTrue(x["enabled"])
+        self.assertEqual(x["objective"], "latency")
+        self.assertEqual(x["score"], -2)
+

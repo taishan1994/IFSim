@@ -546,3 +546,8 @@ Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、
 ## v2.24.15 · 跨路径精细计价
 
 统一 `fine_charge` 现在同时支持标量 Prediction、Continuous Batching、PD 和只提供 `metrics` 的 Traffic/OpenPD 结果。分布式路径保留 mean/max/P95/P99 的理论增量，并按已知总时长调整输出吞吐。没有可用指标时返回 `supported=False`，不会伪造时间。
+
+
+## v2.24.16 · 精细搜索候选摘要
+
+新增 `pricing.fine_search`，统一暴露精细计价后的 TTFT、TPOT、输出吞吐、SLO 状态和目标分数。容量、延迟和吞吐搜索可以读取同一摘要，默认未开启精细计价时仍保持原有排序。
