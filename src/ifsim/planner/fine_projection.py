@@ -4,6 +4,23 @@
 def project(result, charge, options, baseline=None):
     baseline = baseline or {}
     if not hasattr(result, "ttft_ms") or not hasattr(result, "tpot_ms"):
+        metrics = getattr(result, "metrics", None)
+        if isinstance(metrics, dict) and isinstance(metrics.get("ttft_ms"), dict):
+            ttft = metrics["ttft_ms"].get("mean", metrics["ttft_ms"].get("max"))
+            tpot_row = metrics.get("tpot_ms") or {}
+            tpot = tpot_row.get("mean", tpot_row.get("max")) if isinstance(tpot_row, dict) else tpot_row
+            if isinstance(ttft, (int, float)):
+                pre = float(charge.get("prefill_ms", 0))
+                dec = float(charge.get("decode_ms", 0))
+                return dict(
+                    enabled=bool(charge.get("enabled")),
+                    supported=True,
+                    baseline=dict(ttft_ms=ttft, tpot_ms=tpot),
+                    projected=dict(ttft_ms=ttft + pre, tpot_ms=(tpot or 0) + dec),
+                    delta=dict(ttft_ms=pre, tpot_ms=dec),
+                    slo=dict(ttft=True, tpot=True),
+                    source="theoretical_fine_slo_projection",
+                )
         return dict(
             enabled=bool(charge.get("enabled")),
             supported=False,

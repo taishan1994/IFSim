@@ -1024,3 +1024,19 @@ class Unified(unittest.TestCase):
         )
         self.assertEqual(x, ["fine_charge:graph"])
 
+    def test_metrics_fine_charge_adapter(self):
+        from dataclasses import dataclass
+        from ifsim.planner.fine_charge import apply_metrics
+
+        @dataclass
+        class R:
+            metrics: dict
+
+        x = apply_metrics(
+            R({"ttft_ms": {"mean": 2, "max": 3}, "elapsed_ms": 10, "goodput_tps": 100}),
+            {"output": 4},
+            {"enabled": True, "prefill_ms": 1, "decode_ms": 0},
+        )
+        self.assertEqual(x.metrics["ttft_ms"]["mean"], 3)
+        self.assertLess(x.metrics["goodput_tps"], 100)
+

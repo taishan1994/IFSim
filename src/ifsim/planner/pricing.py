@@ -403,8 +403,24 @@ def finish(result, policy, source, audit, options):
         else None
     )
     report["fine_charge"] = plan_fine_charge(report["fine_effects"], fine_cfg)
-    baseline = dict(ttft_ms=getattr(result, "ttft_ms", 0), tpot_ms=getattr(result, "tpot_ms", 0))
+    if hasattr(result, "ttft_ms"):
+        baseline = dict(ttft_ms=result.ttft_ms, tpot_ms=result.tpot_ms)
+    else:
+        metrics = getattr(result, "metrics", {}) or {}
+        ttft_row = metrics.get("ttft_ms", {})
+        tpot_row = metrics.get("tpot_ms", {}) or {}
+        baseline = dict(
+            ttft_ms=ttft_row.get("mean", ttft_row.get("max", 0))
+            if isinstance(ttft_row, dict)
+            else ttft_row,
+            tpot_ms=tpot_row.get("mean", tpot_row.get("max"))
+            if isinstance(tpot_row, dict)
+            else tpot_row,
+        )
     result = apply_fine_charge(result, options, report["fine_charge"])
+    from .fine_charge import apply_metrics as apply_fine_metrics
+
+    result = apply_fine_metrics(result, options, report["fine_charge"])
     from .fine_projection import project as project_fine
 
     report["fine_projection"] = project_fine(

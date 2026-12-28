@@ -70,3 +70,42 @@ def apply(result, options, charge):
         combined_output_tps=rate,
         extensions=extensions,
     )
+
+
+def _shift(value, delta):
+    if isinstance(value, dict):
+        return {
+            key: (
+                item + delta
+                if key in {"mean", "max", "p50", "p95", "p99", "min"}
+                and isinstance(item, (int, float))
+                else item
+            )
+            for key, item in value.items()
+        }
+    return value + delta if isinstance(value, (int, float)) else value
+
+
+def apply_metrics(result, options, charge):
+    """Apply a charge to route results that expose only a metrics mapping."""
+    if not charge.get("enabled") or not is_dataclass(result) or hasattr(result, "ttft_ms"):
+        return result
+    metrics = getattr(result, "metrics", None)
+    if not isinstance(metrics, dict):
+        return result
+    output = max(0, int(options.get("output", 128)) - 1)
+    updated = dict(metrics)
+    if "ttft_ms" in updated:
+        updated["ttft_ms"] = _shift(updated["ttft_ms"], charge["prefill_ms"])
+    if "tpot_ms" in updated:
+        updated["tpot_ms"] = _shift(updated["tpot_ms"], charge["decode_ms"])
+    elapsed = updated.get("elapsed_ms")
+    if isinstance(elapsed, (int, float)):
+        delta = charge["prefill_ms"] + output * charge["decode_ms"]
+        old = max(elapsed, 1e-12)
+        updated["elapsed_ms"] = elapsed + delta
+        for key in ("output_tps", "goodput_tps", "task_goodput_tps"):
+            if isinstance(updated.get(key), (int, float)):
+                updated[key] *= old / updated["elapsed_ms"]
+    updated["fine_charge"] = charge
+    return replace(result, metrics=updated)

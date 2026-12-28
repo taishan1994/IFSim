@@ -541,3 +541,8 @@ Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、
 ## v2.24.14 · 严格精细计价守卫
 
 将 `fine_charge.require=True` 接入统一 Planner。指定模型没有精细效果证据，或当前结果不支持 TTFT/TPOT 投影时，Planner 会把 `fine_charge:<model>` 或 `fine_charge@prediction` 加入统一 `missing` 并拒绝候选。默认 `require=False` 保持兼容。
+
+
+## v2.24.15 · 跨路径精细计价
+
+统一 `fine_charge` 现在同时支持标量 Prediction、Continuous Batching、PD 和只提供 `metrics` 的 Traffic/OpenPD 结果。分布式路径保留 mean/max/P95/P99 的理论增量，并按已知总时长调整输出吞吐。没有可用指标时返回 `supported=False`，不会伪造时间。
