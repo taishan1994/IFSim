@@ -14,6 +14,11 @@
 - **统一总时长与成本计价**。精细计价同步更新 Continuous、PD 的 `elapsed_ms` 和吞吐，使容量与成本搜索读取统一理论总时长。
 - 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
 
+## 2026-12-28 · v2.24.20（开发中）
+
+- **精细 Pareto 前沿**。Pareto 比较优先读取 `pricing.fine_search`，让精细 TTFT、TPOT 和吞吐参与非支配集计算，历史候选继续使用顶层指标。
+- 同步 docs/execution-search.md。专项测试、完整回归、Ruff 和严格文档构建待本版本结束后记录。
+
 ## 2026-12-28 · v2.24.17（开发中）
 
 - **精细计价敏感性**。新增 `pricing.fine_sensitivity`，按理论开销缩放系数输出 TTFT、TPOT、吞吐和总开销扫描，并检查单调性。

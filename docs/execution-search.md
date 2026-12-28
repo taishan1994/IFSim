@@ -566,3 +566,8 @@ Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、
 ## v2.24.19 · 统一总时长与成本计价
 
 精细计价现在同步更新 Continuous、PD 等标量结果的 `elapsed_ms`，并按 Prefill/Decode 增量重新计算吞吐。容量和成本搜索因此读取同一套精细理论总时长，默认未启用精细计价时保持原数值。
+
+
+## v2.24.20 · 精细 Pareto 前沿
+
+统一 `pareto` 会优先读取候选 `pricing.fine_search` 中的 TTFT、TPOT、吞吐等指标。没有精细摘要的历史候选仍使用顶层字段，因此旧 Pareto 调用和结果格式保持兼容。

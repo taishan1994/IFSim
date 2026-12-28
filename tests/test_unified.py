@@ -1061,6 +1061,15 @@ class Unified(unittest.TestCase):
         )
         self.assertEqual(x.elapsed_ms, 13)
 
+    def test_pareto_reads_fine_search_metrics(self):
+        from ifsim.planner.global_search import pareto
+
+        rows = [
+            {"id": "base", "pricing": {"fine_search": {"ttft_ms": 3, "tpot_ms": 3, "cost": 2}}},
+            {"id": "fine", "pricing": {"fine_search": {"ttft_ms": 2, "tpot_ms": 2, "cost": 2}}},
+        ]
+        self.assertEqual([x["id"] for x in pareto(rows)], ["fine"])
+
     def test_fine_search_summary(self):
         from ifsim.planner.fine_search import summarize
 
