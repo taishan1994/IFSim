@@ -348,3 +348,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.23.0 · 物理 Collective 计价
 
 增加 Ring 和 Tree 集体通信的消息量、跳数和带宽理论计价。
+
+
+## v2.23.1 · Cache 读取与预取流水
+
+增加 Prefix Cache 回读、预取和重计算的端到端决策摘要。
