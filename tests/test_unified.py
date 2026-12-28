@@ -1040,6 +1040,31 @@ class Unified(unittest.TestCase):
         self.assertEqual(x.metrics["ttft_ms"]["mean"], 3)
         self.assertLess(x.metrics["goodput_tps"], 100)
 
+    def test_metrics_fine_charge_shifts_request_trace(self):
+        from dataclasses import dataclass
+        from ifsim.planner.fine_charge import apply_metrics
+
+        @dataclass
+        class R:
+            metrics: dict
+            requests: list
+
+        x = apply_metrics(
+            R(
+                {"ttft_ms": {"mean": 1}, "tpot_ms": {"mean": 1}, "runs": []},
+                [{
+                    "seed": 0, "token_ms": [1.0, 2.0, 3.0],
+                    "ttft_ms": 1.0, "tpot_ms": 1.0,
+                    "latency_ms": 3.0, "met": True,
+                }],
+            ),
+            {"output": 3, "target_ttft_ms": 1.5},
+            {"enabled": True, "prefill_ms": 1, "decode_ms": 0.5},
+        )
+        self.assertEqual(x.requests[0]["token_ms"], [2.0, 3.5, 5.0])
+        self.assertEqual(x.requests[0]["latency_ms"], 5.0)
+        self.assertFalse(x.requests[0]["met"])
+
     def test_scalar_elapsed_fine_charge(self):
         from dataclasses import dataclass
         from ifsim.planner.fine_charge import apply

@@ -88,6 +88,38 @@ def _shift(value, delta):
     return value + delta if isinstance(value, (int, float)) else value
 
 
+def _shift_request(row, charge, options):
+    if not isinstance(row, dict):
+        return row
+    out = dict(row)
+    prefill = charge.get("prefill_ms", 0.0)
+    decode = charge.get("decode_ms", 0.0)
+    tokens = list(out.get("token_ms", ()))
+    if tokens:
+        out["token_ms"] = [
+            value + prefill + index * decode
+            for index, value in enumerate(tokens)
+        ]
+        count = len(tokens)
+        out["ttft_ms"] = out.get("ttft_ms", 0.0) + prefill
+        if count > 1:
+            out["tpot_ms"] = out.get("tpot_ms", 0.0) + decode
+        out["latency_ms"] = out.get("latency_ms", 0.0) + prefill + (count - 1) * decode
+        for key in ("completion_ms", "end_ms"):
+            if isinstance(out.get(key), (int, float)):
+                out[key] += prefill + (count - 1) * decode
+    ttft_limit = options.get("target_ttft_ms")
+    tpot_limit = options.get("target_tpot_ms")
+    if out.get("met") and (
+        ttft_limit is not None and out.get("ttft_ms", 0) > ttft_limit
+        or tpot_limit is not None
+        and out.get("tpot_ms") is not None
+        and out["tpot_ms"] > tpot_limit
+    ):
+        out["met"] = False
+    return out
+
+
 def apply_metrics(result, options, charge):
     """Apply a charge to route results that expose only a metrics mapping."""
     if not charge.get("enabled") or not is_dataclass(result) or hasattr(result, "ttft_ms"):
@@ -97,6 +129,12 @@ def apply_metrics(result, options, charge):
         return result
     output = max(0, int(options.get("output", 128)) - 1)
     updated = dict(metrics)
+    requests = getattr(result, "requests", None)
+    updated_requests = (
+        [_shift_request(row, charge, options) for row in requests]
+        if isinstance(requests, list)
+        else requests
+    )
     if "ttft_ms" in updated:
         updated["ttft_ms"] = _shift(updated["ttft_ms"], charge["prefill_ms"])
     if "tpot_ms" in updated:
@@ -110,4 +148,28 @@ def apply_metrics(result, options, charge):
             if isinstance(updated.get(key), (int, float)):
                 updated[key] *= old / updated["elapsed_ms"]
     updated["fine_charge"] = charge
-    return replace(result, metrics=updated)
+    if isinstance(updated.get("runs"), list) and updated_requests:
+        runs = []
+        traffic = getattr(result, "traffic", None)
+        for run in updated["runs"]:
+            item = dict(run)
+            cohort = [
+                row
+                for row in updated_requests
+                if row.get("seed") == item.get("seed")
+                and (
+                    traffic is None
+                    or traffic.warmup_ms <= row.get("arrival_ms", 0) < traffic.horizon
+                )
+            ]
+            if cohort and "good" in item:
+                item["good"] = sum(bool(row.get("met")) for row in cohort)
+                if traffic is not None:
+                    item["good_qps"] = item["good"] / (traffic.duration_ms / 1000)
+                    item["success_rate"] = item["good"] / len(cohort)
+            runs.append(item)
+        updated["runs"] = runs
+    fields = {"metrics": updated}
+    if isinstance(requests, list):
+        fields["requests"] = updated_requests
+    return replace(result, **fields)

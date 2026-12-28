@@ -602,3 +602,8 @@ integrated = dict(sensitivity=dict(fine_charge=dict(
 ## v2.24.24 · 精细 Frontier 延迟
 
 `frontier` 现在读取 `pricing.fine_search.latency_ms`。静态候选使用精细 TTFT 与 TPOT 重新计算请求级端到端延迟，开放流量使用同一精细延迟摘要覆盖基础 P99。没有开启精细计价时沿用原有延迟和成本计算。
+
+
+## v2.24.25 · 精细流量账本
+
+Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时间，并更新可用的逐种子 `good`、成功率和有效 QPS。这样成本搜索、SLO 检查和单位成本分母不会继续读取未计价的旧请求轨迹。没有请求级时间戳时仍只更新已有指标摘要，不会伪造逐请求数据。
