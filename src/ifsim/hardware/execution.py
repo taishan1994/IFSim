@@ -110,11 +110,11 @@ def resolve_execution(device, mode, profile, scenario):
     return profile, scenario or Scenario()
 
 
-def residency(tile, profile, operand_bytes):
+def residency(tile, profile, operand_bytes, extra_smem=0):
     """Analytic upper bound; no register bank or allocation granularity model."""
     if any(d % a for d, a in zip((tile.m, tile.n, tile.k), profile.alignment)):
         return None
-    shared = ceil(tile.stages*tile.k*(tile.m+tile.n)*operand_bytes)
+    shared = ceil(tile.stages*tile.k*(tile.m+tile.n)*operand_bytes + extra_smem)
     if (tile.threads > profile.threads_per_cta or shared > profile.smem_per_cta
             or tile.registers > profile.registers_per_thread):
         return None
@@ -153,7 +153,7 @@ def gemm_candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
 
 
 def _candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
-                    active=1, input_bytes=None, operand_bytes=2, group_rows=None, cuda=None, name="gemm", buffering=None):
+                    active=1, input_bytes=None, operand_bytes=2, group_rows=None, cuda=None, name="gemm", buffering=None, fusion=None):
     """Enumerate feasible designs. M counts total rows across active weight groups."""
     dimensions(m=m, k=k, n=n)
     if (not isfinite(active) or active <= 0 or not isfinite(operand_bytes)
@@ -179,7 +179,11 @@ def _candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
             # Recompute occupancy for the buffers that can actually be live.
             live = min(buffering.buffers or tile.stages, ceil(k / tile.k))
             tile = replace(tile, stages=live)
-        feasible = residency(tile, profile, operand_bytes)
+        if fusion:
+            tile = replace(tile, registers=ceil(tile.registers + fusion.extra_registers))
+            if tile.registers > fusion.registers:
+                continue
+        feasible = residency(tile, profile, operand_bytes, fusion.extra_smem if fusion else 0)
         if not feasible:
             continue
         resident, shared = feasible
@@ -188,6 +192,8 @@ def _candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
             if not geometry:
                 continue
             resident, shared = geometry["resident"], geometry["shared_per_cta"]
+        if fusion and shared > fusion.smem:
+            continue
         if buffering and buffering.smem_bytes is not None and shared > buffering.smem_bytes:
             continue
         # Balanced equal groups, last group padded. One CTA per output tile.

@@ -147,7 +147,7 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
                 a = 2*total*k if packed is None else packed
                 b = op.work.hbm_bytes-a-2*total*n
                 extra = b*(price.get("row_tiles", active)/active-1)
-                price = dict(price, operand_bytes=size, input_bytes=packed, operand_b_l2_bytes=b+extra,
+                price = dict(price, group_rows=rows, operand_bytes=size, input_bytes=packed, operand_b_l2_bytes=b+extra,
                              operand_b_hbm_bytes=b+(1-factors.l2_reuse)*extra)
             ops.append((op, hw, price))
 

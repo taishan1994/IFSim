@@ -44,7 +44,7 @@ def shared(a, b):
     return None
 
 
-def merge(a, b, edge, resources, cfg, buffering=None):
+def merge(a, b, edge, resources, cfg, buffering=None, joint=False):
     kind, n = edge
     if kind == "conversion" and not cfg.convert:
         return
@@ -56,8 +56,8 @@ def merge(a, b, edge, resources, cfg, buffering=None):
     # Fusion is a candidate. Reject if its tile would spill or lose residency.
     est = matrix.demand.estimate or {}
     tile = est.get("tile", {})
-    regs = tile.get("registers", 32) + cfg.extra_registers
-    smem = est.get("shared_per_cta", 0) + cfg.extra_smem
+    regs = tile.get("registers", 32) + (0 if joint and tile else cfg.extra_registers)
+    smem = est.get("shared_per_cta", 0) + (0 if joint and tile else cfg.extra_smem)
     if buffering and buffering.smem_bytes and smem > buffering.smem_bytes:
         return
     if regs > cfg.registers or smem > cfg.smem:
@@ -72,7 +72,7 @@ def merge(a, b, edge, resources, cfg, buffering=None):
             or smem * est.get("resident", 1) > profile.smem_per_sm
         ):
             return
-    if a.op.cta or b.op.cta:
+    if (a.op.cta or b.op.cta) and not joint:
         return  # explicit CTA schedules own their launch boundaries
     repeats = ceil(b.op.shape[2] / tile.get("n", 128)) if kind == "prologue" else 1
     extra = (repeats - 1) * (a.op.hbm - n)
@@ -106,6 +106,7 @@ def merge(a, b, edge, resources, cfg, buffering=None):
         demand=demand,
         origin=a.origin + b.origin,
         detail=dict(
+            **matrix.detail,
             fusion=kind,
             intermediate=n,
             saved_bytes=2 * n - extra,
@@ -116,7 +117,7 @@ def merge(a, b, edge, resources, cfg, buffering=None):
     )
 
 
-def optimize(steps, resources, policy, stats):
+def optimize(steps, resources, policy, stats, phase="prefill"):
     """Shortest path on legal singleton and paired edges of the ordered trace."""
     cfg = policy.fusion
     best = [0.0]

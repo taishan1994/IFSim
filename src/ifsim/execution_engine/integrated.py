@@ -28,9 +28,10 @@ class Demand:
     special: float = 0
     vector: float = 0
     vector_ms: float = 0
+    geometry: tuple | None = None
 
 
-def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None, history_bytes=0):
+def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None, history_bytes=0, geometry=None):
     kernel = program.blocks[program.key][-1]
     parts = estimate["resource_us"] if estimate else {}
     bus = parts.get("hbm", memory_us) / 1000
@@ -66,6 +67,7 @@ def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_by
         sum(v for _, v in op.work.special),
         op.work.flops if not op.matrix else 0,
         compute if not op.matrix else 0,
+        geometry,
     )
 
 
@@ -90,16 +92,17 @@ class Step:
             local_bytes=self.op.local,
             remote_bytes=self.op.remote,
             origin=self.origin,
+            **({"cta": self.op.cta} if self.op.cta else {}),
             **self.detail,
         )
 
 
-def rank_price(ops, resources, policy, phase):
+def rank_price(ops, resources, policy, phase, cuda=None):
     """Price each EP rank with the same kernel lowering as the selected rank."""
     from .cuda import Program
 
     program = Program()
-    for op, _, est in ops:
+    for op, hardware, est in ops:
         grid = est.get("cta")
         traffic = est["hbm_bytes"] + (grid.get("checkpoint_traffic", 0) if grid else 0)
         if not est["us"]:
@@ -108,7 +111,8 @@ def rank_price(ops, resources, policy, phase):
         parts = est["resource_us"]
         compute = max(parts[k] for k in ("tensor", "scalar", "sfu"))
         record(program, op, est, compute, parts["hbm"],
-               est.get("operand_bytes", 2), est.get("input_bytes"))
+               est.get("operand_bytes", 2), est.get("input_bytes"),
+               geometry=(op.work, hardware, cuda, est.get("group_rows")) if op.matrix else None)
     steps = [Step(0, 0, k, program.demands[id(k)], (k.name,), {})
              for k in program.blocks[program.key]]
     priced = price_local(steps, resources, policy, Counter(), phase)
@@ -120,10 +124,13 @@ def price_local(steps, resources, policy, stats, phase, inventory=None, cache=No
         fusions=0, fusion_candidates=0, fusion_saved_bytes=0, recompute_flops=0
     )
     if policy.fusion:
-        from ifsim.operators.automatic import optimize
+        if policy.fusion.joint or any(x.op.cta and x.demand and x.demand.matrix for x in steps):
+            from ifsim.operators.joint import optimize
+        else:
+            from ifsim.operators.automatic import optimize
 
         before = sum(x.op.ms for x in steps)
-        steps = optimize(steps, resources, policy, stats)
+        steps = optimize(steps, resources, policy, stats, phase)
         stats["fusion_delta_ms"] += sum(x.op.ms for x in steps) - before
     if inventory is not None:
         inventory.build(steps, stats)
@@ -228,6 +235,15 @@ def lower(
         from ifsim.model.inventory import Inventory
         inventory = Inventory(graph, plan, policy.tensors)
     steps = price_local(steps, resources, policy, stats, phase, inventory, program.cache)
+    if stats.get("joint_launches"):
+        grids = [x.op.cta for x in steps if x.op.cta]
+        for name, field in (("cta_blocks", "blocks"), ("cta_waves", "waves"),
+                            ("sm_preemptions", "preemptions"), ("checkpoint_traffic", "checkpoint_traffic")):
+            work[name] = sum(g.get(field, 0) for g in grids)
+        work["sm_delay_ms"] = sum(g["delay_us"] for g in grids) / 1000
+        work["checkpoint_bytes"] = max((g["checkpoint_bytes"] for g in grids), default=0)
+        work["gemm_padded_flops"] = sum((x.demand.estimate or {}).get("padded_flops", 0)
+                                       for x in steps if x.demand and x.demand.matrix)
     if program.exchanges or program.rings:
         from .overlap import reconcile
         reconcile(steps, program, work, stats, policy)

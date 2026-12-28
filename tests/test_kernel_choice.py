@@ -100,3 +100,66 @@ class StagedPipeline(unittest.TestCase):
                                (257, 130, 128, 1, 1), buffering=cfg)
         trials = [quote([t]) for t in p.tiles]
         self.assertEqual(min(x["pipeline_us"] for x in trials), quote(p.tiles)["pipeline_us"])
+
+
+class JointLaunches(unittest.TestCase):
+    def test_cta_fusion_grid(self):
+        grid = {}
+        for cta in (False, True):
+            for fusion in (False, True):
+                a = run(performance_model="hardware_aware", cuda=dict(cta_schedule=cta, launch_us=0),
+                        integrated=dict(trace=True, kernel_us=1,
+                                        fusion=dict(joint=True, recompute=True) if fusion else False),
+                        theory=dict(verification=dict(strict=True)))
+                grid[cta, fusion] = a.ttft_ms
+                t = a.execution["integrated_trace"][0]
+                self.assertEqual(bool(t["summary"]["fusions"]), fusion)
+                self.assertEqual(sum(k.get("cta", {}).get("blocks", 0) for k in t["kernels"]),
+                                 a.prefill_work.get("cta_blocks", 0))
+                if fusion and cta:
+                    self.assertTrue(any("tile_signature" in k.get("cta", {}) for k in t["kernels"]))
+            self.assertLess(grid[cta, True], grid[cta, False])
+        self.assertEqual(grid[True, True], grid[False, True])
+
+    def test_common_input_and_register_limit(self):
+        from pathlib import Path
+        from dataclasses import replace
+        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/qwen3.8-27b")
+        q = replace(q, layers=2, layer_types=("linear_attention", "full_attention"))
+        a = run(q, output=1, detailed=True, performance_model="hardware_aware",
+                cuda=dict(cta_schedule=True, launch_us=1),
+                integrated=dict(trace=True, tensors=True, fusion=dict(multi_consumer=True)))
+        trace = a.execution["integrated_trace"][0]
+        combined = next(x for x in trace["kernels"] if x["name"] == "gdn_projections")
+        self.assertEqual(combined["saved_bytes"], 3*16*5120*2)
+        self.assertEqual(len(combined["origin"]), 4)
+        b = run(performance_model="hardware_aware", integrated=dict(trace=True, fusion=dict(joint=True, registers=4)))
+        kernels = b.execution["integrated_trace"][0]["kernels"]
+        self.assertTrue(any("fusion_rejected" in k for k in kernels))
+        self.assertFalse(any("fusion" in k for k in kernels))
+
+    def test_three_launch_exhaustive(self):
+        from collections import Counter
+        from ifsim.execution_engine.integrated import Demand, Step
+        from ifsim.execution_engine.cuda import Kernel
+        from ifsim.hardware.resources import Resources
+        from ifsim.operators.automatic import merge, shared
+        from ifsim.operators.joint import optimize
+        from ifsim.planner.integration import parse
+        r = Resources(B)
+        cfg = parse(dict(auto=False, fusion=dict(joint=True, recompute=True), kernel_us=1))
+        def node(name, shape, volume):
+            d = Demand(.001, volume/1e6, 0, 0, None, 2, None, not shape, 16, volume, bool(shape))
+            return Step(0, 0, Kernel(name, max(d.compute, d.hbm), volume, 0, 0, shape), d, (name,), {})
+        a = node("gate_up", (1, 256, 256, 1, 1), 1024)
+        b = node("silu_mul", (), 768)
+        c = node("down", (1, 128, 256, 1, 1), 1024)
+        left = merge(a, b, shared(a,b), r, cfg.fusion, joint=True)
+        right = merge(b, c, shared(b,c), r, cfg.fusion, joint=True)
+        def price(path):
+            return sum(x.op.ms+.001 for x in path)
+        options = [[a,b,c], [left,c]]
+        if right:
+            options.append([a,right])
+        best = optimize([a,b,c], r, cfg, Counter())
+        self.assertEqual(price(best), min(map(price, options)))

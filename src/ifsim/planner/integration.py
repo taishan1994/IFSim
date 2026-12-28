@@ -40,12 +40,16 @@ class Fusion:
     extra_smem: int = 0
     recompute: bool = False
     convert: bool = False
+    joint: bool = False
+    multi_consumer: bool = False
 
     def __post_init__(self):
         dimensions(registers=self.registers, smem=self.smem)
         nonnegative(extra_registers=self.extra_registers, extra_smem=self.extra_smem)
-        if any(type(v) is not bool for v in (self.recompute, self.convert)):
-            raise ValueError("recompute and convert require booleans")
+        if any(type(v) is not bool for v in (self.recompute, self.convert, self.joint, self.multi_consumer)):
+            raise ValueError("fusion options require booleans")
+        if self.multi_consumer:
+            object.__setattr__(self, "joint", True)
 
 
 @dataclass(frozen=True)

@@ -26,3 +26,12 @@ y = s.predict(model, device=device,
 
 - `tail="actual"` 按实际 K 长度分摊尾块访存，硬件 MMA 仍按整块发射。`equal` 按块均分。`bank_conflict` 作用于片上搬运，`issue_gops` 给矩阵发射设置下限。`conversion_gops`、`vector_gops` 和 `sfu_gops` 可独立指定。缺少专用 SFU 参数时显示 `None`。
 - 等长、无额外延迟、仅加载 L 和矩阵 C 时，单缓冲总计 `N(L+C)`。双缓冲及以上为 `L+C+(N−1)max(L,C)`。带转换、片上和向量的三块手算例见 `StagedPipeline.test_equal_and_ragged`，末次完成时刻为 15。默认简单模式继续使用闭式公式。
+
+## v2.10.2 联合选择融合、重算、Tile 与 CTA
+
+使用 `integrated={"fusion":{"joint":True,"recompute":True,"multi_consumer":True},"trace":True}`。显式 CTA 调度与融合同时开启时自动采用联合选择。每条候选边重新枚举 Tile，先加融合所需寄存器与 SMEM，再按分配粒度计算驻留和 Wave 数。三类边包括单次发射、相邻的前后处理融合、四个 BF16 GDN 投影共读一次输入。`multi_consumer` 控制最后一类。
+
+设 `C[i,j]` 为合并第 i 至第 j 次发射后的局部服务价格，含事务、缓冲与显式预留。前缀最短时间为 `D[j]=min(D[i−1]+C[i,j]+launch)`。CUDA Graph 回放按图提交，不给每个候选重复加普通 CUDA 发射费。选定边的实际核、Tile、来源、占用和发射形状供图捕获及后续事件调度使用。对局部候选进行精确动态规划，跨轮缓存命中与其它流的竞争在选定后重新计价，不声称求解任意融合图的全局最优。
+
+- 前处理重算次数为 `ceil(N/tile_n)`，需要扣除额外输入回读。没有净流量收益或资源不够时保留未融合路径。可查看 `recompute_flops`、`saved_bytes`、`fusion_rejected`。
+- 16 行、隐藏维 5120 的 GDN 四投影合并可少读 `3×16×5120×2=491520` B。各结果是联合输出上的视图。测试同时核对 CTA 与融合四种开关组合、三发射小图穷举和寄存器不足时的回退。

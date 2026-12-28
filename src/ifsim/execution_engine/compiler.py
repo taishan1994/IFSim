@@ -160,7 +160,7 @@ def compile_phase(
             policy_sm,
             network=integration.network if integration else None,
             buffering=integration.buffering if integration else None,
-            rank_cost=(lambda ops: rank_price(ops, resources, integration, phase)) if integration else None,
+            rank_cost=(lambda ops: rank_price(ops, resources, integration, phase, policy_sm)) if integration else None,
         )
 
     cost_latent = lru_cache(maxsize=512)(latent_cost)
@@ -394,7 +394,8 @@ def compile_phase(
                 if integration and program and count and exposed*us>0 and not wop.link_bytes:
                     from .integrated import record
                     record(program,op,estimate,compute_us,memory_us,operand_bytes,input_bytes,precision,
-                           (work["history_read_bytes"] - prior_history) / count)
+                           (work["history_read_bytes"] - prior_history) / count,
+                           (wop, hw, policy_sm, (estimate or {}).get("group_rows")) if op.matrix else None)
                 times[op.name] += exposed * count * us / 1000
 
         def run_attention(op, count):
@@ -1144,7 +1145,7 @@ def compile_phase(
             from .integrated import lower
             lower(program,graph,p,resources,integration,times,work,topology=topology,grouped=bool(moe),retain=retain,
                   phase="decode" if decoding else "mixed" if background or (lanes and any(x.decode for x in lanes)) else "prefill")
-        work["linear_ms"] = sum(times[name] for name in matrix_names)
+        work["linear_ms"] = sum(times[name] for name in matrix_names) + times.get("gdn_projections", 0)
         return times, work, selected
 
     return phase

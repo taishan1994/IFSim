@@ -163,6 +163,11 @@ class Inventory:
                 self.last["norm"] = out
             if name == "router" and x.detail.get("fusion") == "router":
                 self.last["route_topk"] = out
+            if name == "gdn_projections":
+                offset = 0
+                for label, width in zip(x.origin, x.detail["widths"]):
+                    self.define(label, (r, width), offset=offset, alias=out)
+                    offset += 2*width
             if name == "qz_kv":
                 k = kv_heads(m, self.plan) * m.dim
                 offset = 0

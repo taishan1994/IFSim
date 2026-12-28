@@ -137,7 +137,9 @@ def ordered(ops):
 def signature(program, batch):
     # Metadata pointers and history values can change. A different launch
     # topology or projection shape requires a new graph.
-    return batch, tuple((op.name, op.shape) for _, _, op in program)
+    return batch, tuple((op.name, op.shape, op.cta["tile_signature"])
+                        if op.cta and "tile_signature" in op.cta else (op.name, op.shape)
+                        for _, _, op in program)
 
 
 def submission(cfg, count, cold, decode, weight=1):
