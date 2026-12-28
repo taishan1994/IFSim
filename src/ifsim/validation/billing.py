@@ -67,7 +67,8 @@ def check_kernel_bill(trace):
             ):
                 return False
         if "sector_bytes" in k and not volume(
-            k["sector_bytes"], k["hbm_bytes"] + k["l2_hit_bytes"]
+            k["sector_bytes"] + k.get("writeback_bytes", 0),
+            k["hbm_bytes"] + k["l2_hit_bytes"] + k.get("deferred_bytes", 0)
         ):
             return False
         if "fork" in k:

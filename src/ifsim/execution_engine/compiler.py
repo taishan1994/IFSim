@@ -311,6 +311,7 @@ def compile_phase(
                         selected[-1]["attention"] = dict(info)
             if op.background:
                 work["background_core_ms"] += count * us / 1000
+            prior_history = work["history_read_bytes"]
             if info and "history_read_bytes" in info:
                 work["history_read_bytes"] += count * info["history_read_bytes"]
             elif op.name in ("attention", "mla_decode", "latent_read", "index_score"):
@@ -392,7 +393,8 @@ def compile_phase(
                     )
                 if integration and program and count and exposed*us>0 and not wop.link_bytes:
                     from .integrated import record
-                    record(program,op,estimate,compute_us,memory_us,operand_bytes,input_bytes,precision)
+                    record(program,op,estimate,compute_us,memory_us,operand_bytes,input_bytes,precision,
+                           (work["history_read_bytes"] - prior_history) / count)
                 times[op.name] += exposed * count * us / 1000
 
         def run_attention(op, count):

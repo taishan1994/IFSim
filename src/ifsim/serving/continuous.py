@@ -433,6 +433,8 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
 
     def run_round(replica, pending, history, step, now, caches, evaluate, allow_ep=True,
                   budget=budget, max_pages=max_pages, slots=slots):
+        if hasattr(evaluate, "__dict__"):
+            evaluate.replica = replica
         bg = background.state(replica,now) if background else None
         if bg:
             budget -= bg["rows"]
@@ -477,7 +479,10 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
                 job.initial_prediction = job.prediction
         ready = sorted(pending, key=rank)
         service_start = now
-        if dynamic or cuda or background:
+        from ifsim.planner.integration import current
+        policy_cfg = current()
+        bound_cache = policy_cfg and policy_cfg.transactions and policy_cfg.transactions.state != "phase"
+        if dynamic or cuda or background or bound_cache:
             caches = [{} for _ in range(plan.ep)]
         def choose_cap(launch):
             if not cp_chunks:
@@ -536,6 +541,9 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
         waiting = [j for j in ready if j.request.id not in ids]
         end = now+cost["ms"]
         end = (yield end, proposal) or end
+        if "_cache_pending" in cost:
+            from ifsim.hardware.cache_state import commit
+            commit(cost)
         if bg:
             background.commit(replica,end,bg)
             cost["background"]=bg

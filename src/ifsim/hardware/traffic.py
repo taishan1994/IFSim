@@ -91,7 +91,7 @@ def transfers(x, cfg):
     return total, weight if active == copies == 1 else 0
 
 
-def price_traffic(steps, resources, cfg, stats, phase):
+def price_traffic(steps, resources, cfg, stats, phase, view=None):
     line = cfg.sector
     profile = resources.profile
     rate = cfg.l2_gbs or (profile.l2_gbs if profile else None)
@@ -111,11 +111,24 @@ def price_traffic(steps, resources, cfg, stats, phase):
     )
     # A hypothetical preceding identical decode is local to this evaluation.
     warm = cfg.warm_weights and phase == "decode"
+    if view:
+        warm = cfg.state == "steady" and not any(k.startswith(view.prefix) for k in view.domain.devices)
     for prime in [True, False] if warm else [False]:
         pending = {}
         for i, x, volume, weight, write in entries:
-            hit = whit = 0
-            if cfg.l2_bytes:
+            hit = whit = deferred = back = 0
+            if view:
+                read = min(pending.get(i, 0), volume - weight)
+                write = min(write, max(0, volume - weight - read))
+                hit, whit, deferred, back = view.access(x, i, volume, weight, read, write, prime)
+                hit -= whit
+                pending[i + 1] = write
+                if not prime:
+                    x.detail.update(deferred_bytes=deferred, writeback_bytes=back,
+                                    read_bytes=volume-write, write_bytes=write)
+                    stats.update(deferred_bytes=deferred, writeback_bytes=back,
+                                 read_bytes=volume-write, write_bytes=write)
+            elif cfg.l2_bytes:
                 cache = caches[x.stage]
                 read = min(pending.get(i, 0), volume - weight)
                 if read:
@@ -129,7 +142,7 @@ def price_traffic(steps, resources, cfg, stats, phase):
                     pending[i + 1] = write
             if prime:
                 continue
-            bus = volume - hit - whit
+            bus = volume - hit - whit - deferred + back
             d = x.demand
             extra = volume - x.op.hbm
             if extra < -1e-6:

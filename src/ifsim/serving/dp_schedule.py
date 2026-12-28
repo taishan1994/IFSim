@@ -37,6 +37,7 @@ def replay_dp(jobs, plan, cfg, model, slots, closed, transfer, run_round, evalua
                     if max_pages is not None and count+pages > max_pages:
                         return None
                     parts[rank] = (lanes, count+pages, held+states)
+            evaluate.replica = r
             return evaluate(parts, step)
 
         return run_round(r, [replace(j) for j in queue] if probe else queue,

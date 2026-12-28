@@ -23,9 +23,10 @@ class Demand:
     matrix: bool
     state_bytes: float = 0
     precision: object = None
+    history_bytes: float = 0
 
 
-def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None):
+def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None, history_bytes=0):
     kernel = program.blocks[program.key][-1]
     parts = estimate["resource_us"] if estimate else {}
     bus = parts.get("hbm", memory_us) / 1000
@@ -56,6 +57,7 @@ def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_by
         op.matrix,
         op.work.state_bytes,
         precision,
+        history_bytes,
     )
 
 
@@ -105,7 +107,7 @@ def rank_price(ops, resources, policy, phase):
     return sum(x.op.ms for x in priced) * 1000
 
 
-def price_local(steps, resources, policy, stats, phase, inventory=None):
+def price_local(steps, resources, policy, stats, phase, inventory=None, cache=None):
     stats.update(
         fusions=0, fusion_candidates=0, fusion_saved_bytes=0, recompute_flops=0
     )
@@ -120,7 +122,7 @@ def price_local(steps, resources, policy, stats, phase, inventory=None):
     if policy.transactions:
         from ifsim.hardware.traffic import price_traffic
 
-        price_traffic(steps, resources, policy.transactions, stats, phase)
+        price_traffic(steps, resources, policy.transactions, stats, phase, cache)
     if policy.buffering:
         from ifsim.hardware.inner_loop import price_pipeline
 
@@ -198,6 +200,7 @@ def lower(
         and not policy.trace
         and not policy.tensors
         and not policy.ledger
+        and not program.cache
         and plan.cards == plan.dp
         and not (policy.transactions and policy.transactions.l2_bytes)
         and not any(k.local or k.remote for ops in program.blocks.values() for k in ops)
@@ -216,7 +219,7 @@ def lower(
     if policy.tensors:
         from ifsim.model.inventory import Inventory
         inventory = Inventory(graph, plan, policy.tensors)
-    steps = price_local(steps, resources, policy, stats, phase, inventory)
+    steps = price_local(steps, resources, policy, stats, phase, inventory, program.cache)
     if program.exchanges or program.rings:
         from .overlap import reconcile
         reconcile(steps, program, work, stats, policy)

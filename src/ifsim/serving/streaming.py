@@ -341,6 +341,7 @@ def replay(
             if limit is not None and max(reserved[d]) > limit:
                 raise Incompatible("forecast exceeds KV capacity")
             candidates = []
+            evaluate.replica = d
             from . import deadlines
             from .continuous import Lane
             from functools import lru_cache
@@ -499,6 +500,9 @@ def replay(
             _, t, cap, chosen, cost, events, service = min(
                 candidates, key=deadlines.rank
             )
+            if "_cache_pending" in cost:
+                from ifsim.hardware.cache_state import commit
+                commit(cost)
             if cuda:
                 seen[d].add(cost.pop("_graph_key"))
                 if pools:

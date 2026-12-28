@@ -47,6 +47,7 @@ nav:
   - 端到端建模:
       - 部署决策与准入: decisions.md
       - 生效策略与工作图: work-graph.md
+      - 访存与内核选择: kernel-choice.md
   - 纯理论分析:
       - Planner 理论模型扩展: extensions.md
       - 分析报告与参数扫描: analysis.md

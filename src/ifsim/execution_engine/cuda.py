@@ -96,6 +96,7 @@ class Program:
         self.demands = {}
         self.rings = {}
         self.exchanges = {}
+        self.cache = None
         self.capture_hidden = False
         self.settled = self.breakdown = None
 

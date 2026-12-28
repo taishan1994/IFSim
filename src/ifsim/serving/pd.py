@@ -199,7 +199,8 @@ class Compute:
                                 requests=KERNEL_ENGINE if detailed else ROUND_ENGINE, **options)
         # Identical lane shapes share numerical costs, never live CUDA or routing state.
         self.cached = None
-        if not detailed and plan.ep == 1 and not self.cuda and not options.get("moe") and not options.get("kernel_details"):
+        bound_cache = policy and policy.transactions and policy.transactions.state != "phase"
+        if not bound_cache and not detailed and plan.ep == 1 and not self.cuda and not options.get("moe") and not options.get("kernel_details"):
             @lru_cache(maxsize=4096)
             def cached(shapes, pages, paused):
                 group = [Lane(str(i), *shape, 0) for i, shape in enumerate(shapes)]
@@ -215,6 +216,7 @@ class Compute:
             lanes, pages, paused = parts[0]
             cost = self.cached(tuple((x.history, x.query, x.decode, x.emit) for x in lanes), pages, paused)
         else:
+            self.evaluate.replica = worker
             cost = self.evaluate(parts, self.steps[worker], self.algorithm)
         if cost is None:
             raise Incompatible("PD instance out of memory")
@@ -227,6 +229,9 @@ class Compute:
                     raise Incompatible("PD graph pool out of memory")
                 pool.commit(cost["_pool_pending"])
             seen.add(cost["_graph_key"])
+        if "_cache_pending" in cost:
+            from ifsim.hardware.cache_state import commit
+            commit(cost)
         self.peak = max(self.peak, cost["peak_bytes"])
         self.busy += cost["ms"]
         return cost

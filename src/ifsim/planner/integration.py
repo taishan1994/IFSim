@@ -56,9 +56,27 @@ class Transactions:
     l2_bytes: int = 0
     l2_gbs: float | None = None
     warm_weights: bool = False
+    state: str = "phase"
+    namespace: str = "model"
+    initial: tuple = ()
+    write_back: bool = False
 
     def __post_init__(self):
+        from ifsim.hardware.cache_state import Line
         dimensions(sector=self.sector)
+        if self.state not in ("phase", "cold", "steady", "snapshot"):
+            raise ValueError("unknown cache initial state")
+        if not isinstance(self.namespace, str) or not self.namespace or type(self.write_back) is not bool:
+            raise ValueError("invalid cache namespace or write policy")
+        if self.state != "phase" and (not self.l2_bytes or self.warm_weights):
+            raise ValueError("committed cache requires capacity and replaces warm_weights")
+        if self.state == "phase" and self.write_back:
+            raise ValueError("write-back requires committed cache")
+        if self.initial and self.state != "snapshot":
+            raise ValueError("initial L2 entries require snapshot mode")
+        object.__setattr__(self, "initial", tuple(Line(**v) if isinstance(v, dict) else v for v in self.initial))
+        if not all(isinstance(v, Line) for v in self.initial):
+            raise ValueError("invalid snapshot entry")
         for n in (self.offset, self.row_padding, self.l2_bytes):
             if type(n) is not int or n < 0:
                 raise ValueError("invalid transaction geometry")

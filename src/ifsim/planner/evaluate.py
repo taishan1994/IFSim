@@ -238,6 +238,11 @@ def predict(
         raise ValueError("copy streams and DMA queues require requests")
     from .integration import current
     integration=current()
+    cache_domain = None
+    if integration and integration.transactions and integration.transactions.state != "phase":
+        from ifsim.hardware.cache_state import Domain
+        cache_domain = Domain(integration.transactions)
+        exact_decode = True
     from .pricing import worker
     worker(resources, plan, dtype, kv_dtype, quant, quant_overrides, performance_model,
            attn.backend, cuda, requests)
@@ -667,8 +672,12 @@ def predict(
     pre, pre_work = Counter(), Counter()
     reports = []
     for i, segment in enumerate(rounds, 1):
-        program = Program() if (cuda or integration and (integration.trace or integration.ledger)) and requests is None else None
+        program = Program() if (cache_domain or cuda or integration and (integration.trace or integration.ledger)) and requests is None else None
+        if cache_domain and program:
+            program.cache = cache_domain.preview()
         times, work, selected = phase(segment.query, False, segment, program=program)
+        if program and program.cache:
+            program.cache.commit()
         if program and cuda:
             submit_static(
                 program,
@@ -951,9 +960,12 @@ def predict(
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
             program = (
-                Program() if cuda or _microbatch or requests is KERNEL_ENGINE or integration and (integration.trace or integration.ledger) else None
+                Program() if cache_domain or cuda or _microbatch or requests is KERNEL_ENGINE or integration and (integration.trace or integration.ledger) else None
             )
             if lanes:
+                if cache_domain:
+                    replica = getattr(evaluate, "replica", getattr(fixed_round, "replica", 0))
+                    program.cache = cache_domain.preview(replica, rank, lanes)
                 times, work, selected = phase(
                     t,
                     False,
@@ -1096,6 +1108,7 @@ def predict(
                 **({'integrated':{k[11:]:v for k,v in work.items() if k.startswith('integrated_')}} if integration else {}),
                 **({"_program": program.expand(keys, p.pp, graph.depths)} if program and (cuda or _microbatch or requests is KERNEL_ENGINE) else {}),
                 **({"integrated_trace": program.breakdown} if program and program.breakdown else {}),
+                **({"_cache_pending": [program.cache]} if program and program.cache else {}),
                 **({"_stage_memory": local} if pooled else {}),
                 **({"kernels": selected} if selected else {}),
                 work={k: v for k, v in work.items() if "." not in k},
@@ -1103,7 +1116,7 @@ def predict(
 
         # The cost of a plain continuous round depends on lane shapes and owned
         # pages. IDs, queue times and previous choices never cross this cache.
-        memoizable = (integration and not (integration.trace or integration.ledger or cuda or _microbatch
+        memoizable = (integration and not cache_domain and not (integration.trace or integration.ledger or cuda or _microbatch
                       or kernel_details or custom or _round_graph or _speculation or moe
                       or requests is KERNEL_ENGINE or requests is ROUND_ENGINE or auto
                       or p.ep != 1 or prefix_pool))
@@ -1154,6 +1167,8 @@ def predict(
                 costs[rank] = cost
             critical = max(costs, key=lambda i: costs[i]["ms"])
             result = dict(costs[critical])
+            if cache_domain:
+                result["_cache_pending"] = [v for c in costs.values() for v in c.get("_cache_pending", ())]
             if pooled:
                 result["_stage_memory"] = [
                     x for i in range(p.ep) for x in costs[i]["_stage_memory"]
@@ -1395,6 +1410,8 @@ def predict(
                 stage_parameters=params,
                 stage_storage=metadata,
             )
+        if cache_domain:
+            execution["l2_snapshot"] = cache_domain.snapshot()
         return replace(result, execution=execution)
     # Decode positions are prompt+1 ... prompt+output-1.
     intervals = []
@@ -1419,8 +1436,12 @@ def predict(
                 if bg
                 else None
             )
-            program = Program() if cuda or integration and (integration.trace or integration.ledger) else None
+            program = Program() if cache_domain or cuda or integration and (integration.trace or integration.ledger) else None
+            if cache_domain:
+                program.cache = cache_domain.preview()
             times, work, selected = phase(prompt + step, True, segment, program=program)
+            if cache_domain:
+                program.cache.commit()
             if integration and program and program.breakdown:
                 execution.setdefault('integrated_trace',[]).append(dict(program.breakdown,step=step,weight=length/len(steps)))
             if program and cuda:
@@ -1606,6 +1627,8 @@ def predict(
         stages, allocation = charge(stages, arena, p.pp)
         execution["integrated_memory"] = allocation
         execution["integrated_capacity_bytes"] = capacity
+    if cache_domain:
+        execution["l2_snapshot"] = cache_domain.snapshot()
     ttft, step = sum(pre.values()), sum(dec.values())
     tps = 1000 * p.requests * output / (ttft + (output - 1) * step)
     mixed = [r["ms"] for r in reports if r["decode_batch"]]
