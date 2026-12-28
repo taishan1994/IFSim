@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-28 · v2.24.35（开发中）
+
+- **跨场景证据聚合与鲁棒成本 Pareto**。新增统一 `evidence_api.aggregate`，汇总场景级事件重放、鲁棒 SLO 违规和精细成本。Certification、Frontier 和 Billing 统一保留聚合证据与精细门控结果。
+- 同步 docs/execution-search.md。773 项全量测试、API 黄金签名检查和双模式严格文档构建通过后收尾。
+
 ## 2026-12-28 · v2.24.34（开发中）
 
 - **Frontier 与 Billing 证据消费**。鲁棒 Frontier 使用事件重放后的精细成本，并保留统一证据、事件重放和鲁棒 SLO。Billing 候选同步输出 `evidence_contract`，完成成本路径证据闭环。

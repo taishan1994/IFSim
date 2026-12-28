@@ -162,6 +162,7 @@ def frontier(search, args, options, cases=None, watts=None, hourly=None, only=Tr
         report["evidence_contract"] = pricing.get("evidence_contract", {})
         report["fine_event_replay"] = pricing.get("fine_event_replay", {})
         report["fine_robust"] = pricing.get("fine_robust", {})
+        report["fine_multi_search"] = pricing.get("fine_multi_search", {})
         report["pareto"] = not any(dominates(x, key) for x in keys)
         report["rank_reversals"] = [
             name

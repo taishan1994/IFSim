@@ -3,6 +3,47 @@
 from .evidence import missing
 
 
+def aggregate(reports):
+    """Aggregate per-scenario pricing reports without changing old fields."""
+    reports = reports or {}
+    robust = {
+        name: value.get("fine_robust", {})
+        for name, value in reports.items()
+        if isinstance(value, dict)
+    }
+    replay = {
+        name: value.get("fine_event_replay", {})
+        for name, value in reports.items()
+        if isinstance(value, dict)
+        and value.get("fine_event_replay", {}).get("enabled")
+    }
+    costs = {
+        name: value.get("fine_search", {}).get("cost_per_good_request")
+        for name, value in reports.items()
+        if isinstance(value, dict)
+        and value.get("fine_search", {}).get("cost_per_good_request") is not None
+    }
+    violations = {
+        name: tuple(value.get("violations", ()))
+        for name, value in robust.items()
+        if value.get("violations")
+    }
+    required = any(value.get("required") for value in robust.values())
+    return {
+        "source": "unified_planner_evidence",
+        "scenarios": tuple(sorted(reports)),
+        "event_replay": bool(replay),
+        "event_replay_scenarios": tuple(sorted(replay)),
+        "robust_slo": {
+            "enabled": bool(robust),
+            "required": required,
+            "met": not violations if robust else not required,
+            "violations": violations,
+        },
+        "cost": costs,
+    }
+
+
 def normalize(report):
     return dict(
         applied=tuple(report.get("applied", ())),
