@@ -858,6 +858,8 @@ def search_traffic(
     pcp_sizes,
     dcp_sizes,
     chunk_sizes,
+    pareto=False,
+    pareto_metrics=None,
     **other,
 ):
     from ifsim.planner import predict
@@ -881,7 +883,7 @@ def search_traffic(
             chunk_sizes,
             **other,
         )
-    if objective not in ("throughput", "sustainable_qps", "goodput", "latency", "cost"):
+    if objective not in ("throughput", "sustainable_qps", "goodput", "latency", "cost", "pareto"):
         raise ValueError("invalid traffic search objective")
     if any(x is not None for x in other.values()):
         raise ValueError(
@@ -897,7 +899,7 @@ def search_traffic(
     replicas = opts.pop("replica_limits", None)
     cfg, limits = search_limits(opts, cfg)
     price = limits["max_cost_per_request"]
-    if (price or objective == "cost") and not cfg.gpu_hourly:
+    if (price or objective in ("cost", "pareto") or pareto) and not cfg.gpu_hourly:
         raise ValueError("cost search requires gpu_hourly")
     for key, value in (("target_ttft_ms", max_ttft_ms), ("target_tpot_ms", max_tpot_ms)):
         if value is not None:
@@ -934,6 +936,19 @@ def search_traffic(
         m = row.metrics
         m["prefill_chunk_size"] = chunk
         if meets_limits(m, cfg, limits):
+            pricing = getattr(row, "pricing", None)
+            if pricing and pricing.get("fine_search", {}).get("enabled"):
+                fine = pricing["fine_search"]
+                scope = m["search_metrics"]
+                fine.update(
+                    good_qps=scope["good_qps"],
+                    output_tps=scope["output_tps"],
+                    cost=scope["cost_per_good_request"],
+                    cost_per_good_request=scope["cost_per_good_request"],
+                    latency_p99_ms=scope["latency_ms"]["p99"],
+                )
+                if objective == "cost":
+                    fine["score"] = -float(scope["cost_per_good_request"])
             rows.append(row)
 
     def key(r):
@@ -944,10 +959,129 @@ def search_traffic(
             "goodput": -m["good_qps"],
             "latency": m["latency_ms"]["p95"],
             "cost": m["cost_per_good_request"],
+            "pareto": (-m["good_qps"], m["cost_per_good_request"], m["latency_ms"]["p99"]),
         }
         return primary[objective], -m["good_qps"], r.metrics["cost"], r.cards
 
-    return sorted(rows, key=key)
+    ordered = sorted(rows, key=key)
+    use_pareto = pareto or objective == "pareto"
+    if not use_pareto:
+        return ordered
+    allowed = {
+        "good_qps",
+        "output_tps",
+        "input_tps",
+        "latency_p99_ms",
+        "latency_p95_ms",
+        "cost_per_good_request",
+        "cost",
+        "ttft_ms",
+        "tpot_ms",
+    }
+    metrics = tuple(pareto_metrics or ("good_qps", "latency_p99_ms", "cost_per_good_request"))
+    if not metrics or any(not isinstance(x, str) or x not in allowed for x in metrics):
+        raise ValueError("pareto_metrics must contain supported metric names")
+
+    def value(row, metric):
+        m = row.metrics["search_metrics"]
+        fine = getattr(row, "pricing", {}) or {}
+        fine = fine.get("fine_search", {}) or {}
+        if metric == "good_qps":
+            return m["good_qps"]
+        if metric == "output_tps":
+            return m["output_tps"]
+        if metric == "input_tps":
+            return m.get("input_tps", 0.0)
+        if metric in ("latency_p99_ms", "latency_p95_ms"):
+            return m["latency_ms"][metric.rsplit("_", 2)[1]]
+        if metric in ("cost_per_good_request", "cost"):
+            return m["cost_per_good_request"]
+        if metric in ("ttft_ms", "tpot_ms"):
+            return fine.get(metric, float("inf"))
+        raise AssertionError(metric)
+
+    maximize = {"good_qps", "output_tps", "input_tps"}
+
+    def dominates(left, right):
+        left_values = [value(left, metric) for metric in metrics]
+        right_values = [value(right, metric) for metric in metrics]
+        better_or_equal = all(
+            a >= b if metric in maximize else a <= b
+            for metric, a, b in zip(metrics, left_values, right_values)
+        )
+        strictly_better = any(
+            a > b if metric in maximize else a < b
+            for metric, a, b in zip(metrics, left_values, right_values)
+        )
+        return better_or_equal and strictly_better
+
+    frontier = [
+        row
+        for row in ordered
+        if not any(dominates(other, row) for other in ordered if other is not row)
+    ]
+    candidate_count = len(ordered)
+    event_enabled = any(
+        bool((getattr(row, "pricing", {}) or {}).get("fine_event_replay", {}).get("enabled"))
+        for row in ordered
+    )
+    cost_rows = [
+        {
+            "rank": rank,
+            "plan": repr(row.plan),
+            "qps": row.traffic.qps,
+            "cost_per_good_request": row.metrics["search_metrics"]["cost_per_good_request"],
+            "good_qps": row.metrics["search_metrics"]["good_qps"],
+            "latency_p99_ms": row.metrics["search_metrics"]["latency_ms"]["p99"],
+        }
+        for rank, row in enumerate(ordered, 1)
+    ]
+    frontier_ids = {id(row) for row in frontier}
+    for rank, row in enumerate(ordered, 1):
+        metrics_row = row.metrics["search_metrics"]
+        metrics_row["pareto"] = id(row) in frontier_ids
+        metrics_row["pareto_metrics"] = metrics
+        pricing = getattr(row, "pricing", None)
+        if pricing is not None:
+            fine = pricing.setdefault("fine_search", {})
+            fine["pareto"] = id(row) in frontier_ids
+            fine["pareto_metrics"] = metrics
+            fine["dynamic_cost"] = {
+                "enabled": True,
+                "event_replay": bool(
+                    pricing.get("fine_event_replay", {}).get("enabled")
+                ),
+                "candidate_count": candidate_count,
+                "rank": rank,
+                "cost_per_good_request": metrics_row["cost_per_good_request"],
+                "good_qps": metrics_row["good_qps"],
+                "latency_p99_ms": metrics_row["latency_ms"]["p99"],
+                "pareto": id(row) in frontier_ids,
+                "source": "event_replay_candidate_search"
+                if event_enabled
+                else "theoretical_candidate_search",
+                "candidates": cost_rows,
+            }
+            pricing["fine_multi_search"] = {
+                "enabled": True,
+                "objective": objective,
+                "event_replay": bool(
+                    pricing.get("fine_event_replay", {}).get("enabled")
+                ),
+                "candidate_count": candidate_count,
+                "pareto_count": len(frontier),
+                "pareto_metrics": metrics,
+                "rank": rank,
+                "pareto": id(row) in frontier_ids,
+                "cost_candidates": cost_rows,
+                "source": "event_replay_multi_candidate_search"
+                if event_enabled
+                else "theoretical_multi_candidate_search",
+            }
+            contract = pricing.get("evidence_contract")
+            if isinstance(contract, dict):
+                contract["fine_multi_search"] = pricing["fine_multi_search"]
+    return [row for row in ordered if id(row) in frontier_ids]
 
 # Stable legacy import paths for annotations and pickles.
 Length.__module__ = "ifsim.traffic"

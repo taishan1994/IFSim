@@ -634,6 +634,33 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.32 · 事件重放多候选成本与 Pareto 联合搜索
+
+开放流量搜索现在支持 `pareto=True` 和可选的 `pareto_metrics`。每个网格候选都会先完成事件级理论重放，再用重放后的有效 QPS、P99 延迟和单位达标成本进行联合非支配筛选。默认目标轴为 `good_qps`、`latency_p99_ms` 和 `cost_per_good_request`，吞吐类指标取最大值，延迟与成本取最小值。
+
+```python
+rows = search(
+    model, 1,
+    traffic=traffic,
+    integrated={
+        "fusion": {"replay_top": 1},
+        "sensitivity": {"fine_charge": {
+            "apply": True,
+            "event_replay": True,
+            "models": ["fusion_global"],
+            "phase": "split",
+        }},
+    },
+    objective="cost",
+    pareto=True,
+    pareto_metrics=("good_qps", "latency_p99_ms", "cost_per_good_request"),
+    qps_values=(10, 20, 40),
+    batches=(1, 2, 4),
+)
+```
+
+候选的 `pricing.fine_search` 会同步写入重放后的成本和 P99 延迟。`pricing.fine_search.dynamic_cost` 保存候选总数、排序位置和全部候选成本，`pricing.fine_multi_search` 保存联合搜索的目标轴、非支配候选数量、事件重放标记和成本候选表。Pareto 默认轴包含成本，因此需要在 `TrafficConfig` 中提供 `gpu_hourly`。未开启 `pareto` 时仍按原有单目标排序返回全部可行候选，旧调用结果格式保持兼容。
+
 ## v2.24.31 · 开放流量事件级精细重放
 
 在 `integrated.sensitivity.fine_charge` 中设置 `event_replay=True` 后，开放流量会先得到基线精细开销，再用 Prefill/Decode 理论增量重新驱动 Replay 事件循环。新增开销会进入轮完成时刻，后续到达会重新排队、超时、扩缩容和补位，最终更新逐请求记录、逐种子 QPS、队列和成本。默认关闭，旧 API 与旧结果保持不变。

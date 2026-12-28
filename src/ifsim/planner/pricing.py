@@ -604,6 +604,14 @@ def observe(fn, args, kw, policy, source):
             replayed.pricing["evidence_contract"]["fine_event_replay"] = replayed.pricing[
                 "fine_event_replay"
             ]
+            from .fine_search import summarize as summarize_replayed_search
+
+            replayed.pricing["fine_search"] = summarize_replayed_search(
+                replayed, kw, replayed.pricing
+            )
+            replayed.pricing["evidence_contract"]["fine_search"] = replayed.pricing[
+                "fine_search"
+            ]
             result = replayed
         if legacy and hasattr(result, "extensions") and "routing" in result.extensions:
             from ifsim.operators.routing import summarize

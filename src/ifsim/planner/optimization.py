@@ -75,7 +75,14 @@ def search(
     """Use exactly cards by default. PD may allow spare cards and optimize SLO goodput."""
     dimensions(cards=cards)
     if kwargs.get("traffic") is not None:
-        return search_traffic(**locals())
+        pareto_option = kwargs.pop("pareto", False)
+        pareto_metrics_option = kwargs.pop("pareto_metrics", None)
+        search_args = locals().copy()
+        search_args.pop("pareto_option", None)
+        search_args.pop("pareto_metrics_option", None)
+        search_args["pareto"] = pareto_option
+        search_args["pareto_metrics"] = pareto_metrics_option
+        return search_traffic(**search_args)
     if prefix_cache is not None or cache_configs is not None:
         return search_cache(**locals())
     if min_cache_hit_rate is not None or max_cache_hbm_bytes is not None:

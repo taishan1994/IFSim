@@ -140,6 +140,18 @@ rows = search(model, 1, batches=[4], prompt=32, output=4, traffic=cfg,
 print(rows[0].metrics["search_metrics"])
 ```
 
+开放流量开启精细事件重放时，可以让多个批大小和到达率候选共同参与成本与 Pareto 搜索。传入 `pareto=True` 后，默认保留有效 QPS 最大、P99 延迟和单位达标成本最小的非支配候选。详细的候选成本表见 `pricing.fine_multi_search`。
+
+```python
+rows = search(
+    model, 1, traffic=cfg, batches=[1, 2, 4], qps_values=[500, 1000, 2000],
+    integrated={"sensitivity": {"fine_charge": {
+        "apply": True, "event_replay": True, "models": ["fusion_global"],
+    }}},
+    objective="cost", pareto=True,
+)
+```
+
 CLI 可通过 `--slo-scope per_seed` 覆盖流量 JSON。以下示例沿用单个种子的 Qwen 对照文件，在 JSON 的 `seeds` 填入多个不同整数即可比较两种筛选口径。
 
 ```bash

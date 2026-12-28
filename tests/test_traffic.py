@@ -138,6 +138,41 @@ class TrafficTests(unittest.TestCase):
         self.assertGreater(rows[0].metrics["search_metrics"]["cost_per_good_request"], 0)
         self.assertTrue(rows[0].pricing["fine_event_replay"]["enabled"])
 
+    def test_fine_event_replay_multi_candidate_pareto(self):
+        cfg = dict(
+            fusion=dict(replay_top=1),
+            sensitivity=dict(
+                fine_charge=dict(
+                    apply=True,
+                    event_replay=True,
+                    models=["fusion_global"],
+                    phase="split",
+                )
+            ),
+        )
+        rows = search(
+            M,
+            1,
+            traffic=replace(BASE, qps=10, duration_ms=1000, min_samples=1, gpu_hourly=1),
+            integrated=cfg,
+            objective="cost",
+            pareto=True,
+            qps_values=[10, 20],
+            batches=[1, 2],
+            prompt=32,
+            output=4,
+        )
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            search_metrics = row.metrics["search_metrics"]
+            self.assertTrue(search_metrics["pareto"])
+            self.assertEqual(search_metrics["pareto_metrics"], ("good_qps", "latency_p99_ms", "cost_per_good_request"))
+            self.assertEqual(row.pricing["fine_multi_search"]["candidate_count"], 4)
+            self.assertTrue(row.pricing["fine_multi_search"]["event_replay"])
+            self.assertEqual(row.pricing["fine_multi_search"]["pareto_count"], 2)
+            self.assertEqual(row.pricing["fine_search"]["cost"], search_metrics["cost_per_good_request"])
+            self.assertEqual(row.pricing["fine_search"]["dynamic_cost"]["candidate_count"], 4)
+
     def test_rate(self):
         r = replay(tenants=[Tenant("x", rate_qps=100, burst=2)])
         self.assertEqual(r.metrics["counts"], {"limited": 17, "completed": 3})
