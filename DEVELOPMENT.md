@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-28 · v2.24.4（开发中）
+
+- **全局 Stream 与 DMA 资源调度**。补充 Compute、CUDA Stream、DMA Engine 和网络事件的统一排队与资源并集统计，保留优先级和队列等待证据。
+- 同步 docs/execution-search.md。统一执行专项测试通过。
+
 ## 2026-12-28 · v2.24.3（开发中）
 
 - **CUDA Graph 动态形状和统一提交时钟**。增加 Graph Shape Hit、Eager Fallback、全局 Stream/DMA 调度、SM 抢占账本和 Tile 候选摘要，并将这些结果接入 pricing.resource_arbitration 与 pricing.fine_models。

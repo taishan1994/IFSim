@@ -888,7 +888,24 @@ class Unified(unittest.TestCase):
         self.assertTrue(apply([{"start_ms": 0, "end_ms": 2}], 0.5, 0.2)["preempted"])
         self.assertTrue(search([{"ms": 1}], top=1)["candidates"])
         x = s.predict(
-            pm.M, s.Plan(batch=1), device=pm.B, prompt=16, output=4,
-            integrated=True, requests=pm.req, cuda=s.CudaConfig(copy_streams=2, dma_engines=2)
+            pm.M,
+            s.Plan(batch=1),
+            device=pm.B,
+            prompt=16,
+            output=4,
+            integrated=True,
+            requests=pm.req,
+            cuda=s.CudaConfig(copy_streams=2, dma_engines=2),
         )
         self.assertIn("stream_schedule", x.pricing["resource_arbitration"])
+
+    def test_stream_union(self):
+        from ifsim.execution_engine.stream_scheduler import overlap
+
+        x = overlap(
+            [
+                {"kind": "dma", "start_ms": 0, "end_ms": 2},
+                {"kind": "dma", "start_ms": 1, "end_ms": 3},
+            ]
+        )
+        self.assertEqual(x["union_ms"]["dma"], 3)

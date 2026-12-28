@@ -476,3 +476,8 @@ decision = require(x.pricing, [
 ## v2.24.3 · CUDA Graph 动态形状和统一提交时钟
 
 增加 Graph Shape Hit、Eager Fallback、全局 Stream/DMA 调度、SM 抢占账本和 Tile 候选摘要，并将这些结果接入 pricing.resource_arbitration 与 pricing.fine_models。
+
+
+## v2.24.4 · 全局 Stream 与 DMA 资源调度
+
+补充 Compute、CUDA Stream、DMA Engine 和网络事件的统一排队与资源并集统计，保留优先级和队列等待证据。
