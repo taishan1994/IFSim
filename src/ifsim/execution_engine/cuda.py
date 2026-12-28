@@ -97,6 +97,7 @@ class Program:
         self.rings = {}
         self.exchanges = {}
         self.cache = None
+        self.routes = []
         self.capture_hidden = False
         self.settled = self.breakdown = None
 

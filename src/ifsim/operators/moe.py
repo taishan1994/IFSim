@@ -117,7 +117,7 @@ def pipeline(dispatch, compute, combine, fraction):
 
 
 def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, topology,
-                 detailed=False, fused=True, step=0, cuda=None, *, network=None, buffering=None, rank_cost=None):
+                 detailed=False, fused=True, step=0, cuda=None, *, network=None, buffering=None, rank_cost=None, routing=None, layer=0, phase="prefill"):
     """One layer. Model critical compute rank and critical fabric endpoints independently."""
     h, inner, local = m.hidden, m.expert_dim//p.tp, m.experts//p.ep
     base = device.hardware()
@@ -130,9 +130,10 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
         weights[name] = q.storage(k, n) if q else (width*k*n, 0, 0)
     weight_bytes = sum(sum(parts) for parts in weights.values())
 
-    def price_rank(rows):
-        if rows in cache:
-            return cache[rows]
+    def price_rank(rows, identities=()):
+        key = rows, identities
+        if key in cache:
+            return cache[key]
         ops = []
         scratch = 0
         active, total = len(rows), sum(rows)
@@ -147,14 +148,14 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
                 a = 2*total*k if packed is None else packed
                 b = op.work.hbm_bytes-a-2*total*n
                 extra = b*(price.get("row_tiles", active)/active-1)
-                price = dict(price, group_rows=rows, operand_bytes=size, input_bytes=packed, operand_b_l2_bytes=b+extra,
+                price = dict(price, expert_ids=identities, group_rows=rows, operand_bytes=size, input_bytes=packed, operand_b_l2_bytes=b+extra,
                              operand_b_hbm_bytes=b+(1-factors.l2_reuse)*extra)
             ops.append((op, hw, price))
 
         # Receive permutation and inverse permutation, including 32-bit offsets.
         permute = Work(total, total*(4*h+4), scalar=True)
         emit(Op("expert_permute", permute))
-        for op in swiglu(total, h, inner, width, local, active, detailed=detailed, fused=fused):
+        for op in swiglu(total, h, inner, width, max(local, active), active, detailed=detailed, fused=fused):
             name = op.name
             op = replace(op, name="expert_"+name)
             if not op.matrix:
@@ -175,17 +176,25 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
                  WIDTH[q.activation] if q.native else 2)
         emit(Op("expert_unpermute", permute))
         duration = rank_cost(ops) if rank_cost else sum(x[2]["us"] for x in ops)
-        cache[rows] = duration, ops, scratch
-        return cache[rows]
+        cache[key] = duration, ops, scratch
+        return cache[key]
 
     stages = []
     peak_rows = peak_scratch = peak_wire = 0
     wire_by_rank = [0]*p.ep
     rows_by_rank = [0]*p.ep
-    for n, loads, flow in expert_routes(tokens, m.experts, m.top, p.ep, cfg, step=step):
+    explicit = routing.select(layer, step, phase) if routing else ()
+    if explicit:
+        from .routing import assign
+        counts = (tokens,)*p.ep if isinstance(tokens, int) else tokens
+        batches = assign(routing, explicit, counts, m.experts, m.top, cfg.placement, cfg.chunks)
+    else:
+        batches = ((*v, None) for v in expert_routes(tokens, m.experts, m.top, p.ep, cfg, step=step))
+    for n, loads, flow, route in batches:
         rank_rows = tuple(map(sum, loads))
         active = tuple(sum(x > 0 for x in row) for row in loads)
-        ranks = [price_rank(tuple(sorted(x for x in row if x))) if num else (0, [], 0)
+        ranks = [price_rank(tuple(sorted(x for x in row if x)),
+                            tuple(i for i,x in enumerate(row) if x) if explicit else ()) if num else (0, [], 0)
                  for row, num in zip(loads, active)]
         rank = max(range(p.ep), key=lambda i: ranks[i][0])
         compute, ops, _ = ranks[rank]
@@ -211,10 +220,17 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
                       rank_scratch=tuple(x[2] for x in ranks),
                       critical_rank=rank, rank_us=tuple(x[0] for x in ranks),
                       rank_weight_bytes=tuple(a*weight_bytes for a in active),
-                      imbalance=received*p.ep/assignments,
-                      expert_imbalance=max(map(max, loads))*m.experts/assignments,
+                      imbalance=received*p.ep/max(1, assignments),
+                      expert_imbalance=max(map(max, loads))*m.experts/max(1, assignments),
                       intra_rows=intra, inter_rows=inter,
                       dispatch_us=transfer(2*h+8), combine_us=transfer(2*h), compute_us=compute)
+        if route:
+            detail["routing"] = dict(route, phase=phase, step=step, layer=layer, flow=flow,
+                                     rank_rows=rank_rows, critical_rank=rank,
+                                     weight_bytes=tuple(v*weight_bytes for v in active),
+                                     replica_bytes=max(route["replicas"])*weight_bytes,
+                                     precision=tuple(q.weight if q else dtype for q in policies.values()))
+            detail["source_tokens"] = route["source_tokens"]
         if network and p.ep>1:
             from ifsim.distributed.physical import expert_quote
             for label,size in (("dispatch",2*h+8),("combine",2*h)):

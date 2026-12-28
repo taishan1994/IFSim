@@ -43,7 +43,7 @@ def intervals(req):
 
 def qualify(x, opts, results, config, variant):
     ext = getattr(x, "extensions", None) or getattr(x, "metrics", {})
-    expert = ext.get("experts") or {}
+    expert = ext.get("experts") or ext.get("routing") or {}
     assignments, accepted = expert.get("assignments", 0), expert.get("accepted", 0)
     dropped = expert.get("dropped", 0)
     missing = max(0, assignments - accepted)
@@ -72,7 +72,8 @@ def qualify(x, opts, results, config, variant):
         for name, failed in (
             ("zero_drop", config.zero_drop and (dropped or rejected)),
             ("require_routes", config.require_routes and
-             (missing or accepted != assignments or bool((opts.get("experiment") or {}).get("experts")) and not expert)),
+             (missing or accepted != assignments or bool((opts.get("experiment") or {}).get("experts")) and not expert
+              or bool(getattr(x, "pricing", {}).get("effective", {}).get("routing")) and not expert)),
             ("no_truncation", config.no_truncation and truncated),
             ("no_downgrade", config.no_downgrade and downgraded),
             ("no_reroute", config.no_reroute and rerouted),

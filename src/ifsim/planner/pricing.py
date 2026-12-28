@@ -94,6 +94,14 @@ def finish(result, policy, source, audit, options):
         if policy.trace and (execution.get("integrated_trace") or any(
                 r.get("integrated_trace") for r in getattr(result, "timeline", ()))):
             used.add("trace")
+    if policy and policy.routing:
+        rows = list(execution.get("routes", []))
+        rows.extend(route for t in getattr(result, "timeline", ()) for route in t.get("routes", ()))
+        if rows:
+            from ifsim.operators.routing import summarize
+            target = result.metrics if hasattr(result, "metrics") else result.extensions
+            target["routing"] = summarize(rows)
+            used.add("routing")
     clock = ("client" if "host" in used else "arrival_window" if options.get("traffic")
              else "pool" if hasattr(result, "pd") else "token" if hasattr(result, "timeline") else "phase")
     cfg = policy.describe() if policy else {}
@@ -113,6 +121,23 @@ def finish(result, policy, source, audit, options):
 def observe(fn, args, kw, policy, source):
     if active.get() is not None:
         return fn(*args, **kw)
+    from .integration import _policy, Integration
+    experiment = kw.get("experiment")
+    legacy = marker = None
+    if policy and isinstance(experiment, dict) and "experts" in experiment:
+        if policy.routing:
+            raise ValueError("only one expert routing policy may own the phase")
+        old = experiment["experts"]
+        if isinstance(old, dict) and not old.get("cold") and set(experiment) == {"experts"}:
+            legacy = dict(old)
+            legacy.pop("cold", None)
+            legacy.setdefault("phase", "prefill")
+            legacy.setdefault("repeat", False)
+            fields = {k: v if v is not None else False for k, v in vars(policy).items()}
+            fields["routing"] = legacy
+            policy = Integration(**fields)
+            marker = _policy.set(policy)
+            kw = {k: v for k,v in kw.items() if k != "experiment"}
     audit = dict(workers={}, resources={}, service=set())
     token = active.set(audit)
     try:
@@ -120,6 +145,20 @@ def observe(fn, args, kw, policy, source):
         if policy and policy.ledger and hasattr(result, "plan"):
             from ifsim.execution_engine.ownership import attach
             attach(result, kw, policy.ledger)
-        return finish(result, policy, source, audit, kw)
+        result = finish(result, policy, source, audit, kw)
+        if legacy and hasattr(result, "extensions") and "routing" in result.extensions:
+            from ifsim.operators.routing import summarize
+            blocks = result.extensions["routing"]["blocks"]
+            first = [r for r in blocks if r["layer"] == blocks[0]["layer"] and r["step"] == blocks[0]["step"]]
+            report = summarize(first)
+            report.update(capacity=first[0]["capacity"], rows=list(map(sum,zip(*(r["rank_rows"] for r in first)))),
+                          remote=sum(v for r in first for i, row in enumerate(r["flow"])
+                                     for j, v in enumerate(row) if i!=j),
+                          replica_bytes=sum({r["layer"]: r["replica_bytes"] for r in blocks}.values()),
+                          integrated=True)
+            result.extensions["experts"] = report
+        return result
     finally:
         active.reset(token)
+        if marker is not None:
+            _policy.reset(marker)

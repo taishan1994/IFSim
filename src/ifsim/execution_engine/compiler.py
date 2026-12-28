@@ -141,7 +141,7 @@ def compile_phase(
     compute_hw = lru_cache(maxsize=None)(resources.compute)
 
     @lru_cache(maxsize=128)
-    def price_experts(m, tokens, gate, down, step, policy_sm, phase):
+    def price_experts(m, tokens, gate, down, step, policy_sm, phase, layer):
         from .integrated import rank_price
         return grouped_cost(
             m,
@@ -160,6 +160,7 @@ def compile_phase(
             policy_sm,
             network=integration.network if integration else None,
             buffering=integration.buffering if integration else None,
+            routing=integration.routing if integration else None, layer=layer, phase=phase,
             rank_cost=(lambda ops: rank_price(ops, resources, integration, phase, policy_sm)) if integration else None,
         )
 
@@ -671,9 +672,10 @@ def compile_phase(
                 sources or t,
                 policies["gate_up"],
                 policies["down"],
-                step if moe.hot_schedule or moe.hot_stride else 0,
+                step if moe.hot_schedule or moe.hot_stride or integration and integration.routing else 0,
                 policy_sm,
                 "decode" if decoding else "mixed" if background or (lanes and any(x.decode for x in lanes)) else "prefill",
+                int(index or 0) if integration and integration.routing else 0,
             )
             if sources is not None:
                 workspace = stages[0][0]["rank_workspace"][source]
@@ -703,6 +705,15 @@ def compile_phase(
                         }
                     )
             local = m.experts // p.ep
+            if integration and integration.routing:
+                copies = Counter(dst for _, dst in integration.routing.replicas)
+                local += max(copies.values(), default=0)
+                for detail, _ in stages:
+                    if "routing" in detail:
+                        route = detail["routing"]
+                        program.routes.append(route)
+                        for k in ("accepted", "dropped", "rerouted"):
+                            work["moe_" + k] += route[k]*count
             resident["parameters"] += local * 3 * m.hidden * (m.expert_dim // p.tp)
             fields = ("payload", "scales", "zeros")
             for parts in weights.values():
@@ -716,7 +727,7 @@ def compile_phase(
                 local * sum(map(sum, weights.values())) * count
             )
             for chunk_index, (stage, ops) in enumerate(stages):
-                sent = stage["tokens"] * m.top
+                sent = max(map(sum, stage["flow"])) if "routing" in stage else stage["tokens"] * m.top
                 rank = stage["critical_rank"]
                 work["moe_max_imbalance"] = max(
                     work["moe_max_imbalance"], stage["imbalance"]
@@ -898,6 +909,13 @@ def compile_phase(
                             scalar=True,
                         ),
                     )
+                if moe and op.name == "weighted_sum" and integration and integration.routing:
+                    selected_routes = [r for r in program.routes if r["layer"] == int(index or 0)]
+                    if selected_routes:
+                        accepted = sum(sum(r["flow"][source]) for r in selected_routes)
+                        active = sum(r["nonempty"][source] for r in selected_routes)
+                        op = replace(op, work=Work(m.hidden * (2*accepted-active),
+                                                   2*((accepted+t)*m.hidden+accepted), scalar=True))
                 if (
                     handoff
                     and op.name in ("conv1d", "delta_chunk")

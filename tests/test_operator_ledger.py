@@ -107,3 +107,41 @@ class AddressRuns(unittest.TestCase):
         partials = [v["logical"] for x in kernels if x["layer"] == 0
                     for v in x.get("accesses", []) if v["region"].startswith("partial_")]
         self.assertEqual(partials, [8 * 3 * (16+2) * 4] * 2)
+
+
+class RouteLedger(unittest.TestCase):
+    T = replace(M, experts=8, top=2, expert_dim=256)
+    def evaluate(self, routes, **kw):
+        config = dict(trace=True, routing=routes, required=["routing"],
+                      transactions=dict(state="cold", l2_bytes=4*2**20))
+        return run(self.T, plan=s.Plan(ep=2), integrated=config, moe=dict(chunks=kw.pop("chunks",1)),
+                   theory=dict(verification=dict(strict=True)), **kw)
+
+    def test_assignments_and_dynamic_parity(self):
+        for mode in ("drop","reroute"):
+            routes = dict(routes=[[list(range(8))]]*2, overflow=mode, replicas=[[0,1]])
+            a = self.evaluate(routes, output=1, chunks=3, quant="nvfp4")
+            b = self.evaluate(routes, requests=[s.Request("a",16,1), s.Request("b",16,1)],
+                              output=1, chunks=3, quant="nvfp4")
+            self.assertAlmostEqual(a.ttft_ms, b.ttft_ms)
+            for report in (a.extensions["routing"], b.metrics["routing"]):
+                self.assertEqual(report["assignments"], 128)
+                self.assertEqual(report["dropped"], 80 if mode=="drop" else 0)
+                for row in report["blocks"]:
+                    self.assertEqual(sum(row["expert_rows"]), sum(row["rank_rows"]))
+                    self.assertEqual(sum(map(sum,row["flow"])), row["accepted"])
+                    self.assertEqual(row["assignments"], row["accepted"]+row["dropped"])
+                    self.assertEqual(row["precision"], ("nvfp4","nvfp4"))
+
+    def test_actual_traffic_and_identities(self):
+        local = [[[0,1]], [[4,5]]]
+        cross = local[::-1]
+        a = self.evaluate(dict(routes=local, capacity_factor=8), output=2)
+        b = self.evaluate(dict(routes=cross, capacity_factor=8), output=2)
+        self.assertEqual(a.prefill_work["moe_wire_bytes"], 0)
+        self.assertGreater(b.prefill_work["moe_wire_bytes"], 0)
+        c = self.evaluate(dict(routes=local, capacity_factor=8, patterns=[
+            dict(layer=0, phase="decode", step=0, routes=[[[2,3]], [[6,7]]])]), output=2)
+        self.assertLess(c.decode_work["integrated_weight_hits"], a.decode_work["integrated_weight_hits"])
+        self.assertGreater(c.tpot_ms, a.tpot_ms)
+        self.assertGreater(b.ttft_ms, a.ttft_ms)

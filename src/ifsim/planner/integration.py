@@ -364,6 +364,7 @@ class Integration:
     ledger: object = None
     operators: object = None
     access: object = None
+    routing: object = None
 
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
@@ -387,6 +388,8 @@ class Integration:
         section(self, "tensors", TensorGraph, False)
         section(self, "ledger", Ledger, False)
         section(self, "operators", Operators, False)
+        from ifsim.operators.routing import Routing
+        section(self, "routing", Routing, False)
         section(self, "access", Access, False)
         if self.access and not self.transactions:
             raise ValueError("access requires transactions")

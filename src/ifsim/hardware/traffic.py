@@ -107,6 +107,10 @@ def price_traffic(steps, resources, cfg, stats, phase, view=None, access=None):
             nxt = steps[i+1] if i+1 < len(steps) else None
             volume, weights = resolve(x, nxt, access, cfg, stats, volume, weights,
                                        steps[i-1] if i else None)
+        if view and (x.demand.estimate or {}).get("expert_ids"):
+            rows, k, n, *_ = x.op.shape
+            a = x.demand.input_bytes if x.demand.input_bytes is not None else 2*rows*k
+            weights = min(volume, ceil((x.demand.logical-a-2*rows*n)/line)*line)
         write = edge_bytes(x, steps[i + 1]) if i + 1 < len(steps) else 0
         if write > min(x.op.hbm, steps[i + 1].op.hbm if i + 1 < len(steps) else 0):
             write = 0

@@ -118,7 +118,13 @@ class Preview:
         shape = x.op.shape
         fmt = x.demand.precision.weight if x.demand.precision else x.demand.operand_bytes
         key = f"{ns}/weight/{x.layer}/{x.op.name}/{shape[1:3]}/{fmt}/{weight}"
-        whit = issue(key, weight)
+        identities = (x.demand.estimate or {}).get("expert_ids", ())
+        if identities and weight:
+            base = f"{ns}/expert/{x.layer}/{x.op.name}/{shape[1:3]}/{fmt}"
+            whit = sum(issue(f"{base}/{e}", weight*(j+1)//len(identities) - weight*j//len(identities))
+                       for j, e in enumerate(identities))
+        else:
+            whit = issue(key, weight)
         other = volume - read - weight - write
         history = min(int(x.demand.history_bytes), other)
         state = min(int(x.demand.state_bytes), other - history)

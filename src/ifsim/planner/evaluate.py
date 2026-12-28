@@ -286,6 +286,10 @@ def predict(
         raise Incompatible("DP migration requires multiple replicas")
     if custom and plan.ep > 1 and not any(z.experts for z in shapes):
         raise Incompatible("EP requires routed layers")
+    routes = integration and integration.routing
+    if routes:
+        exact_decode = True
+        moe = MoEConfig() if moe is None else moe
     if requests is not None and plan.ep > 1 and moe is None:
         moe = MoEConfig()
     if isinstance(moe, dict):
@@ -574,7 +578,7 @@ def predict(
     graph = compile_model(
         m,
         p,
-        overrides=overrides,
+        overrides=(*overrides, *(f"{i}.routes" for i in range(m.layers))) if routes else overrides,
         depths=depths,
         preempt=sm.preempt_layer if sm else None,
         custom=custom,
@@ -674,10 +678,12 @@ def predict(
     pre, pre_work = Counter(), Counter()
     reports = []
     for i, segment in enumerate(rounds, 1):
-        program = Program() if (cache_domain or cuda or integration and (integration.trace or integration.ledger)) and requests is None else None
+        program = Program() if (routes or cache_domain or cuda or integration and (integration.trace or integration.ledger)) and requests is None else None
         if cache_domain and program:
             program.cache = cache_domain.preview()
-        times, work, selected = phase(segment.query, False, segment, program=program)
+        times, work, selected = phase(segment.query, False, segment, step=i-1 if routes else 0, program=program)
+        if program and program.routes:
+            execution.setdefault("routes", []).extend(program.routes)
         if program and program.cache:
             program.cache.commit()
         if program and cuda:
@@ -962,7 +968,7 @@ def predict(
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
             program = (
-                Program() if cache_domain or cuda or _microbatch or requests is KERNEL_ENGINE or integration and (integration.trace or integration.ledger) else None
+                Program() if routes or cache_domain or cuda or _microbatch or requests is KERNEL_ENGINE or integration and (integration.trace or integration.ledger) else None
             )
             if lanes:
                 if cache_domain:
@@ -1110,6 +1116,7 @@ def predict(
                 **({'integrated':{k[11:]:v for k,v in work.items() if k.startswith('integrated_')}} if integration else {}),
                 **({"_program": program.expand(keys, p.pp, graph.depths)} if program and (cuda or _microbatch or requests is KERNEL_ENGINE) else {}),
                 **({"integrated_trace": program.breakdown} if program and program.breakdown else {}),
+                **({"routes": program.routes} if program and program.routes else {}),
                 **({"_cache_pending": [program.cache]} if program and program.cache else {}),
                 **({"_stage_memory": local} if pooled else {}),
                 **({"kernels": selected} if selected else {}),
@@ -1399,7 +1406,7 @@ def predict(
             ep_policy=ep_policy,
             auto_cp=auto,
             cp_chunks=cp_chunk_sizes,
-            dynamic=bool(moe and (moe.hot_schedule or moe.hot_stride)),
+            dynamic=bool(routes or moe and (moe.hot_schedule or moe.hot_stride)),
         )
         if integration:
             result.metrics["integrated"]=integration.describe()
@@ -1438,10 +1445,12 @@ def predict(
                 if bg
                 else None
             )
-            program = Program() if cache_domain or cuda or integration and (integration.trace or integration.ledger) else None
+            program = Program() if routes or cache_domain or cuda or integration and (integration.trace or integration.ledger) else None
             if cache_domain:
                 program.cache = cache_domain.preview()
-            times, work, selected = phase(prompt + step, True, segment, program=program)
+            times, work, selected = phase(prompt + step, True, segment, step=step-1 if routes else 0, program=program)
+            if program and program.routes:
+                execution.setdefault("routes", []).extend(program.routes)
             if cache_domain:
                 program.cache.commit()
             if integration and program and program.breakdown:

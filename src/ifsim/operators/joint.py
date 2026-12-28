@@ -21,6 +21,8 @@ def designs(x, resources, policy, fused=False):
                           operand_bytes=d.operand_bytes, group_rows=rows, name=x.op.name,
                           cuda=cuda, buffering=policy.buffering, fusion=f if fused else None)
     for c in choices:
+        if (d.estimate or {}).get("expert_ids"):
+            c["expert_ids"] = d.estimate["expert_ids"]
         s = c["resource_us"]
         grid = c.get("cta")
         traffic = c["hbm_bytes"] + (grid.get("checkpoint_traffic", 0) if grid else 0)
