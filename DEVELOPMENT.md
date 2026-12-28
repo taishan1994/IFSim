@@ -4,6 +4,10 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-28 · v2.24.41（开发中）
+
+- **统一 Pareto 指标注册表**。新增 `pareto_registry`，统一指标名称和最大化/最小化方向，并写入 `pareto_contract`。
+
 ## 2026-12-28 · v2.24.40（开发中）
 
 - **统一 ClockContract**。为静态、开放流量 Replay 和动态路径记录 arrival、admission、compute、transfer、completion、drain、billing 七类理论时钟。

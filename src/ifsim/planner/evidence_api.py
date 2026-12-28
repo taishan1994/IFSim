@@ -75,6 +75,7 @@ def normalize(report):
         fine_multi_search=report.get("fine_multi_search", {}),
         calibration=report.get("calibration", {}),
         clock_contract=report.get("clock_contract", {}),
+        pareto_contract=report.get("pareto_contract", {}),
     )
 
 

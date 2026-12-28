@@ -634,6 +634,10 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.41 · 统一 Pareto 指标注册表
+
+Planner 结果新增 `pricing.pareto_contract`，统一记录 `good_qps`、延迟、成本和显存指标的方向，避免不同搜索入口使用相反排序语义。
+
 ## v2.24.40 · 统一 ClockContract
 
 每个 Planner 结果新增 `pricing.clock_contract`，明确请求到达、准入、计算、传输、完成、排空和计费时钟的理论口径。

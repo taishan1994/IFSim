@@ -226,6 +226,12 @@ def finish(result, policy, source, audit, options):
     from .clock_contract import describe as describe_clock
 
     report["clock_contract"] = vars(describe_clock(result, options))
+    from .pareto_registry import resolve as resolve_pareto
+
+    report["pareto_contract"] = {
+        "metrics": resolve_pareto(options.get("pareto_metrics")),
+        "source": "unified_pareto_registry",
+    }
     from .evidence import collect
 
     report["evidence"] = collect(result, ext, execution, policy)
