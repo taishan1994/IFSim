@@ -155,6 +155,7 @@ class Pending:
     def commit(self):
         from ifsim.planner.pricing import applied, active
         self.owner.workers[self.key] = self.state
+        self.owner.objects[self.key] = self.snapshot
         report = active.get()
         if self.bill.get("dynamic"):
             report.setdefault("dynamic_events",[]).append(dict(worker=self.key,ids=self.bill["ids"],**self.bill["dynamic"]))
@@ -175,6 +176,7 @@ class Domain:
         config=(active.get() or {}).get("round_work")
         self.dynamic=RoundWork(config,resources.device) if config else None
         self.workers = {}
+        self.objects = {}
         self.layout = []
         for i, n in enumerate(depths):
             self.layout.extend([i]*n)
@@ -197,7 +199,10 @@ class Domain:
         weights = [0]*len(local)
         scratch = [0]*len(local)
         cache = [0]*len(local)
-        ops, dynamic = (self.dynamic.quote(lanes,worker,contexts,weights,scratch)
+        from collections import OrderedDict
+        objects,dirty=self.objects.get(worker,(OrderedDict(),set()))
+        snapshot=objects.copy(),dirty.copy()
+        ops, dynamic = (self.dynamic.quote(lanes,worker,snapshot,weights,scratch)
                         if self.dynamic else ([],{}))
         load, evicted = 0, []
         phase = "decode" if all(x.decode for x in lanes) else "prefill"
@@ -315,4 +320,6 @@ class Domain:
         for lane in lanes:
             if lane.emit and lane.history+lane.query >= self.ends.get(lane.id, float("inf")):
                 contexts.pop(lane.id,None)
-        return memory, Pending(self,worker,(encoded,resident,contexts),bill)
+        action=Pending(self,worker,(encoded,resident,contexts),bill)
+        action.snapshot=snapshot
+        return memory, action

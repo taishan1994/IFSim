@@ -46,7 +46,7 @@ def lower(options, policy, audit):
             updates["timeline"]=policy.timeline or True
         else:
             updates["arena"]=replace(arena,allocations=blocks)
-    for key in ("formats",):
+    for key in ("formats","locality"):
         if key in exp:
             audit.setdefault("round_work",{})[key]=exp.pop(key)
     if updates:
@@ -80,4 +80,11 @@ class RoundWork:
                     extra.append(Kernel("transport/"+row["name"],count*row["ms"],count*size,0,
                                         count*row["wire"]["bytes"],()))
                     report.setdefault("formats",[]).append(dict(row,count=count))
+        cfg=self.config.get("locality")
+        if cfg and lanes and any(x.decode==(cfg.get("phase","prefill")=="decode") for x in lanes):
+            from ifsim.hardware.locality import trace
+            rows,_=trace(dict(device=self.device),**cfg,cache=state[0],dirty=state[1])
+            for i,row in enumerate(rows):
+                extra.append(Kernel(f"locality/{i}",row["ms"],row["hbm_bytes"],0,0,()))
+            report["locality"]=rows
         return [(0,-1,k) for k in extra],report

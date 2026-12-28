@@ -86,3 +86,10 @@ class Unified(unittest.TestCase):
         t=x.metrics["dynamic_events"][0]["formats"][0]
         self.assertEqual(t["count"],2)
         self.assertGreater(t["conversion_ms"][0],0)
+
+    def test_locality(self):
+        self.covers("locality",metric="ttft_ms")
+        cfg=dict(kernels=[dict(writes={"a":8}),dict(reads={"b":8}),dict(reads={"a":8})],l2_bytes=8,writeback=True)
+        rows=predict("continuous",experiment=dict(locality=cfg)).metrics["dynamic_events"][0]["locality"]
+        self.assertEqual(rows[1]["writeback_bytes"],8)
+        self.assertEqual(rows[2]["hit_bytes"],0)

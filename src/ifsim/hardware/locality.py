@@ -6,9 +6,7 @@ from ifsim.hardware.core import dimensions, positive
 from ifsim.execution_engine.accounting import charge, device
 
 
-def apply(
-    r,
-    m,
+def trace(
     o,
     kernels,
     l2_bytes=0,
@@ -17,7 +15,9 @@ def apply(
     fuse=(),
     l2_gbs=None,
     phase="prefill",
-    replace_ops=(),
+    cache=None,
+    dirty=None,
+    writeback=False,
 ):
     dimensions(buffers=buffers)
     if min(l2_bytes, smem_bytes) < 0 or phase not in ("prefill", "decode"):
@@ -27,8 +27,9 @@ def apply(
     positive(l2=local)
     reads = Counter(t for k in kernels for t in k.get("reads", {}))
     seen = set()
-    cache = OrderedDict()
-    occupied = 0
+    cache = OrderedDict() if cache is None else cache
+    dirty = set() if dirty is None else dirty
+    occupied = sum(cache.values())
     rows = []
     total = 0
     for i, k in enumerate(kernels):
@@ -38,7 +39,7 @@ def apply(
             from ifsim.serving.schedule import Incompatible
 
             raise Incompatible("staging exceeds shared memory")
-        read = write = hit = saved = 0
+        read = write = hit = saved = flushed = 0
         for group in ("reads", "writes"):
             for key, size in k.get(group, {}).items():
                 dimensions(size=size)
@@ -58,18 +59,28 @@ def apply(
                     continue
                 previous = cache.pop(key, 0)
                 occupied -= previous
+                if previous and previous!=size and key in dirty:
+                    flushed += previous
+                    dirty.remove(key)
                 if group == "reads":
                     if previous == size:
                         hit += size
                     else:
                         read += size
+                elif writeback and size<=l2_bytes:
+                    dirty.add(key)
                 else:
                     write += size
                 if size <= l2_bytes:
                     while occupied + size > l2_bytes:
-                        occupied -= cache.popitem(last=False)[1]
+                        old, amount = cache.popitem(last=False)
+                        occupied -= amount
+                        if old in dirty:
+                            flushed += amount
+                            dirty.remove(old)
                     cache[key] = size
                     occupied += size
+        write += flushed
         spill = 2 * k.get("spill_bytes", 0)
         compute = k.get("compute_ms", 0)
         if min(spill, compute) < 0:
@@ -83,6 +94,7 @@ def apply(
             {
                 "hbm_bytes": read + write + spill,
                 "hit_bytes": hit,
+                "writeback_bytes": flushed,
                 "fused_bytes": saved,
                 "spill_bytes": spill,
                 "ms": time,
@@ -90,6 +102,11 @@ def apply(
         )
     if set(fuse) != seen:
         raise ValueError("unknown fusion")
+    return rows,total
+
+
+def apply(r,m,o,kernels,l2_bytes=0,buffers=1,smem_bytes=0,fuse=(),l2_gbs=None,phase="prefill",replace_ops=()):
+    rows,total=trace(o,kernels,l2_bytes,buffers,smem_bytes,fuse,l2_gbs,phase)
     ledger = getattr(r, phase + "_ms")
     if not set(replace_ops) <= ledger.keys():
         raise ValueError("unknown phase entry")
