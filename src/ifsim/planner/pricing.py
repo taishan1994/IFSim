@@ -280,6 +280,12 @@ def finish(result, policy, source, audit, options):
     report["participation"] = build_participation(
         policy, report, result, options, audit
     )
+    from ..validation.coverage import summarize as summarize_coverage
+
+    report["coverage"] = summarize_coverage(report["participation"])
+    from .finalize import freeze
+
+    report["freeze"] = freeze(report)
     # Kept outside dataclass fields so legacy equality, asdict and signatures stay stable.
     object.__setattr__(result, "pricing", report)
     if report["missing"]:

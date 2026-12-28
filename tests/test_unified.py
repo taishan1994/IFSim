@@ -812,3 +812,17 @@ class Unified(unittest.TestCase):
         self.assertEqual(explain(["x"])["count"], 1)
         self.assertEqual(interval(10, 0.1)["upper"], 11)
         self.assertEqual(coverage({"models": {}})["enabled"], 0)
+
+    def test_freeze_contract(self):
+        from ifsim.planner.finalize import freeze
+
+        for route in pm.cases:
+            x = pm.run(route, "operators", True)
+            p = x.pricing
+            self.assertIn("coverage", p)
+            self.assertIn("freeze", p)
+            self.assertTrue(p["freeze"]["api_compatible"])
+            self.assertTrue(p["freeze"]["pure_theory"])
+            self.assertEqual(
+                p["coverage"]["enabled"], p["participation"]["summary"]["enabled"]
+            )
