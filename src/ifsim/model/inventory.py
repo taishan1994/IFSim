@@ -194,5 +194,6 @@ class Inventory:
 
 def ensure_live(stages, *reports):
     return [replace(stage, activation=max(stage.activation, *(
-            work.get(f"integrated_tensor_peak_{i}", 0) for work in reports)))
+            work.get(f"integrated_tensor_peak_{i}", 0) for work in reports)) +
+            max(work.get(f"integrated_accumulator_peak_{i}", 0) for work in reports))
             for i, stage in enumerate(stages)]

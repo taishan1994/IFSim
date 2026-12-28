@@ -57,3 +57,53 @@ class HybridSteps(unittest.TestCase):
         def price(rate):
             return run(Q, prompt=65, output=2, integrated=dict(operators=dict(sfu_gops=rate)))
         self.assertGreater(price(.1).tpot_ms, price(100).tpot_ms)
+
+
+class AddressRuns(unittest.TestCase):
+    def test_one_shard_quantization_and_spill(self):
+        base = run(integrated=True, quant="bf16")
+        exact = run(integrated=dict(access=True), quant="bf16")
+        self.assertEqual((exact.ttft_ms, exact.tpot_ms), (base.ttft_ms, base.tpot_ms))
+        a = run(integrated=dict(access=dict(accumulator_splits=2), trace=True),
+                quant=dict(weight="int4", mode="separate", zero_point=True),
+                theory=dict(verification=dict(strict=True)))
+        first = a.execution["integrated_trace"][0]["kernels"]
+        pre = next(x for x in first if x["name"] == "qkv.dequantize")
+        gemm = next(x for x in first if x["name"] == "qkv")
+        self.assertEqual([x["region"] for x in pre["accesses"]], ["weight","scale","zero","expanded_weight"])
+        self.assertEqual(gemm["accesses"][0]["region"], "expanded_weight")
+        self.assertEqual(gemm["accesses"][-1]["logical"], 2 * 4 * 16 * 192)
+        b = run(integrated=dict(access=dict(accumulator_splits=2)), quant="bf16")
+        self.assertGreater(b.peak.total, base.peak.total)
+        self.assertGreater(b.ttft_ms, base.ttft_ms)
+
+    def test_fragmented_pages(self):
+        def price(pages):
+            return run(output=2, block=4, attention_backend="paged",
+                       integrated=dict(trace=True, access=dict(page_map=pages), transactions=dict(sector=1024)))
+        a,b = price([]), price(list(range(0,18,2)))
+        self.assertGreater(b.tpot_ms, a.tpot_ms)
+        k = next(x for x in b.execution["integrated_trace"][-1]["kernels"] if x["name"]=="attention")
+        self.assertEqual(k["kv_runs"], [(0,4), (8,12), (16,20), (24,28)])
+        self.assertEqual(k["accesses"][1]["issued"], 4096)
+        with self.assertRaisesRegex(ValueError, "page_map"):
+            price([0])
+
+    def test_chain_matches_dense(self):
+        def price(kernel):
+            return run(requests=[s.Request("a", 32, 6)], integrated=dict(access=True, trace=True),
+                       experiment=dict(speculation=dict(k=2, tree=[1,1], acceptance=1, verify_kernel=kernel)))
+        a,b = price("dense"),price("sparse")
+        self.assertEqual(a.elapsed_ms,b.elapsed_ms)
+
+    def test_split_pair_and_full_selection(self):
+        from ifsim.operators.sparse import positions
+        from ifsim.operators.access import page_runs
+        full = positions(17, 17, 17, "striped", 3)
+        self.assertEqual(page_runs(full, 4, ()), [(0,17)])
+        r = run(prompt=129, output=2, block=16, attention_backend="split_kv",
+                integrated=dict(trace=True, access=True))
+        kernels = r.execution["integrated_trace"][-1]["kernels"]
+        partials = [v["logical"] for x in kernels if x["layer"] == 0
+                    for v in x.get("accesses", []) if v["region"].startswith("partial_")]
+        self.assertEqual(partials, [8 * 3 * (16+2) * 4] * 2)

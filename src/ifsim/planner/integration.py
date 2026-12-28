@@ -294,6 +294,20 @@ class Prefix:
 
 
 @dataclass(frozen=True)
+class Access:
+    page_map: tuple = ()
+    accumulator_splits: int = 1
+    accumulator_bytes: int = 4
+
+    def __post_init__(self):
+        dimensions(splits=self.accumulator_splits, accumulator_bytes=self.accumulator_bytes)
+        pages = tuple(self.page_map)
+        if any(type(v) is not int or v < 0 for v in pages) or len(set(pages)) != len(pages):
+            raise ValueError("page_map must contain distinct nonnegative integers")
+        object.__setattr__(self, "page_map", pages)
+
+
+@dataclass(frozen=True)
 class Operators:
     solve_gops: float | None = None
     sfu_gops: float | None = None
@@ -349,6 +363,7 @@ class Integration:
     tensors: object = None
     ledger: object = None
     operators: object = None
+    access: object = None
 
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
@@ -372,6 +387,9 @@ class Integration:
         section(self, "tensors", TensorGraph, False)
         section(self, "ledger", Ledger, False)
         section(self, "operators", Operators, False)
+        section(self, "access", Access, False)
+        if self.access and not self.transactions:
+            raise ValueError("access requires transactions")
         if self.ledger and (self.ledger.launch_us and self.kernel_us):
             raise ValueError("choose kernel_us or ledger.launch_us")
         if self.ledger and self.ledger.allocate_us and not self.tensors:

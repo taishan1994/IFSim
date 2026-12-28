@@ -40,6 +40,8 @@ def check_kernel_bill(trace):
     flow_ids = set()
     hidden = Counter()
     for k in kernels:
+        if "accesses" in k and not volume(sum(v["issued"] for v in k["accesses"]), k["sector_bytes"]):
+            return False
         if "hidden_ms" in k:
             if k["hidden_ms"] < -1e-9 or not same(k["network_raw_ms"], k["ms"] + k["hidden_ms"]):
                 return False

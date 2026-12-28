@@ -220,6 +220,8 @@ def compile_phase(
             exposed=1.0,
             precision=None,
         ):
+            if op.tree and integration and integration.access and all(n == 1 for n in op.tree):
+                op = replace(op, tree=())
             if op.tree and op.name in ("attention", "mla_prefill"):
                 from ..operators.tree import sparse_work
 
@@ -393,16 +395,20 @@ def compile_phase(
                     )
                 if integration and program and count and exposed*us>0 and not wop.link_bytes:
                     from .integrated import record
-                    subwork = None
-                    if integration.operators:
-                        from ifsim.operators.substeps import describe
+                    subwork = addresses = None
+                    if integration.operators or integration.access:
                         span = op.span or ((background, past+1, True, 0) if op.background
                                           else (p.batch, seq, decode, history))
+                    if integration.operators:
+                        from ifsim.operators.substeps import describe
                         subwork = describe(op, m, p, chunk, span, info)
+                    if integration.access:
+                        from ifsim.operators.access import descriptor
+                        addresses = descriptor(op, m, p, span, info, block, attn, integration.access)
                     record(program,op,estimate,compute_us,memory_us,operand_bytes,input_bytes,precision,
                            (work["history_read_bytes"] - prior_history) / count,
                            (wop, hw, policy_sm, (estimate or {}).get("group_rows")) if op.matrix else None,
-                           subwork)
+                           subwork, addresses)
                 times[op.name] += exposed * count * us / 1000
 
         def run_attention(op, count):
@@ -532,6 +538,8 @@ def compile_phase(
                         program.rings[id(program.blocks[program.key][-1])] = (
                             detail['layout']['step_pairs'], raw, ring_overlap)
                 return
+            if op.tree and integration and integration.access and all(n == 1 for n in op.tree):
+                op = replace(op, tree=())
             if op.tree and not m.latent:
                 add(op, count)
                 return

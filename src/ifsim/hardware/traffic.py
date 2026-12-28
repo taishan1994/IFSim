@@ -91,7 +91,7 @@ def transfers(x, cfg):
     return total, weight if active == copies == 1 else 0
 
 
-def price_traffic(steps, resources, cfg, stats, phase, view=None):
+def price_traffic(steps, resources, cfg, stats, phase, view=None, access=None):
     line = cfg.sector
     profile = resources.profile
     rate = cfg.l2_gbs or (profile.l2_gbs if profile else None)
@@ -102,6 +102,11 @@ def price_traffic(steps, resources, cfg, stats, phase, view=None):
         if not x.demand:
             continue
         volume, weights = transfers(x, cfg)
+        if access:
+            from ifsim.operators.access import resolve
+            nxt = steps[i+1] if i+1 < len(steps) else None
+            volume, weights = resolve(x, nxt, access, cfg, stats, volume, weights,
+                                       steps[i-1] if i else None)
         write = edge_bytes(x, steps[i + 1]) if i + 1 < len(steps) else 0
         if write > min(x.op.hbm, steps[i + 1].op.hbm if i + 1 < len(steps) else 0):
             write = 0
