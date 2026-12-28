@@ -435,3 +435,39 @@ print(p["freeze"]["inactive"])
 ## v2.24.2 · 统一 Planner 证据接口
 
 新增 planner.evidence_api，统一 normalize 和 require 接口，并让 certify 等搜索结果附带 evidence_contract。保留旧 evidence.missing、pricing.required 和旧搜索参数。
+
+### 数值敏感性、严格资源和统一证据
+
+对两个已经完成的理论预测做数值 A/B 比较。
+
+```python
+from ifsim.planner.sensitivity import compare
+delta = compare(baseline, candidate)
+assert delta["sensitive"]
+print(delta["changed"])
+```
+
+严格检查资源映射时开启新字段。默认值保持兼容。
+
+```python
+x = s.predict(
+    model,
+    integrated=dict(
+        timeline=dict(reservations=[
+            dict(resource="sm/0", start_ms=0, end_ms=1)
+        ]),
+        strict_uncovered=True,
+        contract=True,
+    ),
+)
+```
+
+`unknown/0`、未声明的 `path/*` 和非法物理资源会进入 `pricing.uncovered`，严格模式会拒绝该候选。所有 Planner 搜索结果都可以通过统一接口核验。
+
+```python
+from ifsim.planner.evidence_api import normalize, require
+contract = normalize(x.pricing)
+decision = require(x.pricing, [
+    dict(capability="operators", level="checked")
+])
+```
