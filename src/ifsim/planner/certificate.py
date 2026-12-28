@@ -797,6 +797,9 @@ def certify(
             from .evidence_api import aggregate
 
             record["evidence_contract"]["aggregate"] = aggregate(fine_rows)
+            from .evidence_api import aggregate_failures
+
+            record["evidence_contract"]["failures"] = aggregate_failures(fine_rows)
         record.update(worst=worst, status="accepted")
         winners.append((record, (p, base_inputs)))
         detailed[id(record)] = (record, base)

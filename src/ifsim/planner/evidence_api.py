@@ -44,6 +44,19 @@ def aggregate(reports):
     }
 
 
+def aggregate_failures(reports):
+    """Return stable scenario-qualified failures for a cross-scenario gate."""
+    failures = []
+    for name, report in (reports or {}).items():
+        robust = (report or {}).get("fine_robust", {})
+        if robust.get("required") and not robust.get("enabled"):
+            failures.append(f"{name}:fine_robust:unavailable")
+        failures.extend(
+            f"{name}:fine_robust:{item}" for item in robust.get("violations", ())
+        )
+    return tuple(sorted(set(failures)))
+
+
 def normalize(report):
     return dict(
         applied=tuple(report.get("applied", ())),

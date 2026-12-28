@@ -222,6 +222,8 @@ def capacity(
 
     def value(row, metric):
         info = row.metrics["capacity"]
+        if metric == "capacity":
+            return info["good_qps"]
         return info[metric]
 
     maximize = {"good_qps", "capacity"}
