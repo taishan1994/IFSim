@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ifsim"
-version = "2.24.17"
+version = "2.24.18"
 description = "Analytical inference kernel cost models and chunked batch planning"
 requires-python = ">=3.10"
 

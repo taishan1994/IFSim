@@ -5,6 +5,7 @@ def freeze(report):
     participation = report.get("participation", {})
     models = participation.get("models", {})
     inactive = [name for name, row in models.items() if not row.get("scheduled")]
+    fine = report.get("fine_contract", {})
     observed_only = [
         name
         for name, row in models.items()
@@ -19,4 +20,6 @@ def freeze(report):
         strict_ready=not inactive,
         pure_theory=True,
         api_compatible=True,
+        fine_strict_ready=fine.get("strict_ready", True),
+        fine_missing=list(fine.get("missing", ())),
     )

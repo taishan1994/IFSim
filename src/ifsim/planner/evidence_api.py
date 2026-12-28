@@ -12,6 +12,10 @@ def normalize(report):
         participation=report.get("participation", {}),
         attribution=report.get("attribution", {}),
         fine_contract=report.get("fine_contract", {}),
+        fine_charge=report.get("fine_charge", {}),
+        fine_projection=report.get("fine_projection", {}),
+        fine_search=report.get("fine_search", {}),
+        fine_sensitivity=report.get("fine_sensitivity", {}),
     )
 
 

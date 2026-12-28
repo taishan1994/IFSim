@@ -1064,3 +1064,8 @@ class Unified(unittest.TestCase):
         self.assertEqual(len(x["rows"]), 3)
         self.assertTrue(x["monotonic_tpot"])
 
+    def test_fine_contract_is_in_evidence_freeze(self):
+        x = pm.run("continuous", "operators", True)
+        self.assertIn("fine_contract", x.pricing["evidence_contract"])
+        self.assertIn("fine_strict_ready", x.pricing["freeze"])
+

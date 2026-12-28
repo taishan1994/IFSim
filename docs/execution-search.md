@@ -556,3 +556,8 @@ Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、
 ## v2.24.17 · 精细计价敏感性
 
 新增 `pricing.fine_sensitivity`，按 0.5、1.0、1.5 倍理论开销生成 TTFT、TPOT、吞吐和总开销行，并检查 TPOT 单调性。它为 Pareto 和鲁棒 SLO 搜索提供可复用的理论扫描，不改变默认候选排序。
+
+
+## v2.24.18 · 精细模型统一证据出口
+
+将 `fine_charge`、`fine_projection`、`fine_search`、`fine_sensitivity` 和 `fine_contract` 同步放入 `evidence_contract`，并在 `freeze` 中增加 `fine_strict_ready` 与 `fine_missing`。至此跨路径精细计价阶段的摘要、投影、搜索和严格拒绝使用同一证据出口。
