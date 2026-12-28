@@ -414,6 +414,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     if service:
         service.slo = target_ttft_ms, target_tpot_ms
         service.bind(cfg, graph, store, p_live, d_live, clocks, slots, timeline, options)
+    from ifsim.planner.meter import Meter, recording
+    meter = Meter(p,d,np,nd,pooled,service,spec,0. if service else min(r.arrival_ms for r in roots)) if recording.get() else None
     clients = iter(roots)
     for _ in range(agent_slots or cfg.concurrency or len(roots)):
         req = next(clients)
@@ -876,6 +878,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             service.advance(dt)
         if not isfinite(dt) or dt < -EPS:
             raise RuntimeError("PD simulation stalled")
+        if meter:
+            meter.tick(now,dt,clocks,flows)
         if store:
             for side, i in clocks:
                 if side == "read":
@@ -919,6 +923,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 
     if service:
         stats = service.result(reports, target_ttft_ms, target_tpot_ms, total_bytes)
+        if meter:
+            stats["gpu_meter"] = meter.report(now)
         if spec:
             stats["speculation"] = spec.report(p_cards+d_cards)
             stats["draft_cards"] = draft_cards
@@ -939,6 +945,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                    hbm_stall_ms=sum(p.stalls.values())+sum(d.stalls.values()),
                    decode_device=asdict(device))
 
+    if meter:
+        metrics["gpu_meter"] = meter.report(now)
     if spec:
         metrics["speculation"] = spec.report(p_cards+d_cards)
         metrics["draft_cards"] = draft_cards

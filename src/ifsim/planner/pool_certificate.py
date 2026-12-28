@@ -45,6 +45,7 @@ def task_run(result):
         output_tps=result.output_tps,
         tool_cost=m.get("tool_cost", 0),
         met=result.joint_slo["met"],
+        **({k:m[k] for k in ("gpu_meter","speculation") if k in m} if "gpu_meter" in m else {}),
     )
 
 

@@ -18,8 +18,11 @@ OBJECTIVES = {
     "concurrency": "concurrency",
     "sustainable_qps": "qps",
     "cost": "cost_per_good",
+    "energy": "joules_per_good",
+    "energy_per_token": "joules_per_token",
+    "cost_per_token": "cost_per_token",
 }
-MINIMIZE = {"latency_p99_ms", "cost_per_good", "ttft_ms", "tpot_ms", "peak_bytes"}
+MINIMIZE = {"cost_per_token","joules_per_good","joules_per_token","latency_p99_ms", "cost_per_good", "ttft_ms", "tpot_ms", "peak_bytes"}
 
 
 def merge(left, right):
@@ -275,6 +278,12 @@ def certify(
     dimensions(cards=cards)
     cfg = dict(certify)
     log = cfg.pop("log", [])
+    billing = cfg.pop("billing",None)
+    from .billing import METRICS, measure, qualify as charge, settings as billing_settings
+    if billing is not None:
+        billing = billing_settings(billing)
+    elif objective in ("energy","cost_per_token","energy_per_token"):
+        raise ValueError("objective requires billing")
     keep = cfg.pop("keep", None)
     if keep is not None:
         dimensions(keep=keep)
@@ -294,8 +303,11 @@ def certify(
     if multiple is not None:
         dimensions(multiple=multiple)
     traffic = TrafficConfig(**traffic) if isinstance(traffic, dict) else traffic
+    override = "hourly" in cfg
     price = cfg.pop("hourly", traffic.gpu_hourly if traffic else 0)
-    if not isfinite(price) or price < 0 or objective == "cost" and not price:
+    if billing is not None and override:
+        billing.setdefault("hourly",price)
+    if not isfinite(price) or price < 0 or objective == "cost" and not price and billing is None:
         raise ValueError("provide a valid hourly price")
     limits = {
         k: v
@@ -315,7 +327,12 @@ def certify(
         if k in cfg:
             limits[k] = cfg.pop(k)
     positive(**limits)
-    if "max_cost_per_good" in limits and not price:
+    if billing is not None:
+        for k in METRICS:
+            if "max_"+k in cfg:
+                limits["max_"+k] = cfg.pop("max_"+k)
+        positive(**limits)
+    if "max_cost_per_good" in limits and not price and billing is None:
         raise ValueError("cost constraints require hourly")
     if "min_hit_rate" in cfg:
         limits["min_hit_rate"] = cfg.pop("min_hit_rate")
@@ -419,7 +436,20 @@ def certify(
     start = len(log)
     detailed = {}
 
+    def assess(x,inputs,variant):
+        caps = limits if billing is None else {k:v for k,v in limits.items() if k!="max_cost_per_good"}
+        rows = list(summaries(x,inputs,cards,price,caps))
+        if billing is not None:
+            charge(x,rows,metric,limits)
+        qualify(x,inputs,rows,workload,variant)
+        if traffic and not x.metrics.get("tokens",{}).get("met",True):
+            for item in rows:
+                item["failures"].append("token_slo")
+        return rows
+
     def evaluate(plan, inputs):
+        if billing is not None:
+            return measure(lambda:predict(model,plan,**inputs),inputs,billing,cards)
         if not agent or traffic:
             return predict(model, plan, **inputs)
         from .pool_certificate import capture
@@ -504,11 +534,7 @@ def certify(
                     raise Incompatible("inventory")
                 if name == "base":
                     base, base_inputs = r, opts
-                results = list(summaries(r, opts, cards, price, limits))
-                qualify(r, opts, results, workload, v)
-                if traffic and not r.metrics.get("tokens", {}).get("met", True):
-                    for row in results:
-                        row["failures"].append("token_slo")
+                results = assess(r, opts, v)
             except (Incompatible, UnsupportedPrecision) as error:
                 if isinstance(error, Missing):
                     record.setdefault("pricing", {})[name] = error.report
@@ -532,9 +558,15 @@ def certify(
             "peak_bytes",
             "cost_per_good",
         )
+        if billing is not None:
+            keys = tuple(k for k in keys if k!="cost_per_good") + METRICS
         worst = {
-            k: (max if k in MINIMIZE else min)(x[k] for x in samples) for k in keys
+            k: ((max if k in MINIMIZE else min)(x[k] for x in samples)
+                if all(x[k] is not None for x in samples) else None) for k in keys
         }
+        if billing is not None:
+            record["binding"] = {k:[dict(case=name,seed=x.get("seed")) for name,rows in record["cases"].items()
+                                     for x in rows if x[k]==worst[k]] for k in keys if worst[k] is not None}
         concurrency = p.requests
         if split and not traffic and base.pd.concurrency is not None:
             concurrency = base.pd.concurrency
@@ -553,7 +585,11 @@ def certify(
         describe(log[start:], uncertainty, variants)
         winners = [(row, r) for row, r in winners if not row["reasons"]]
     keys = {"output_tps", "latency_p99_ms", "peak_bytes", "good_qps", metric}
-    if price:
+    if billing is not None:
+        for k in ("cost_per_good","joules_per_good"):
+            if all(r["worst"][k] is not None for r,_ in winners):
+                keys.add(k)
+    elif price:
         keys.add("cost_per_good")
     for row, r in winners:
         row["pareto"] = not any(
@@ -571,8 +607,7 @@ def certify(
             # A bound on the uncertainty interval or a Pareto filter may
             # remove a higher-ranked entry after the ordinary SLO gates.
             r = evaluate(p, inputs)
-            fresh = list(summaries(r, inputs, cards, price, limits))
-            qualify(r, inputs, fresh, workload, row["variant"])
+            fresh = assess(r,inputs,row["variant"])
             if traffic:
                 for item in fresh:
                     item["holdout"] = item.get("seed") in holdout_seeds

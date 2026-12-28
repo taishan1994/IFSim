@@ -498,6 +498,10 @@ def scoped(fn, *, predict=False):
             provenance = origin.set("explicit" if value is not None else "explicit_none")
         try:
             if predict:
+                if "billing" in kw:
+                    from .billing import measure
+                    cfg = kw.pop("billing")
+                    return measure(lambda: observe(fn,args,kw,current(),origin.get()),kw,cfg)
                 return observe(fn, args, kw, current(), origin.get())
             return fn(*args, **kw)
         finally:

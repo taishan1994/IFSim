@@ -327,6 +327,10 @@ def extended_predict(fn):
 def extended_search(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
+        if "billing" in kwargs or any(isinstance(kwargs.get(k),dict) and "billing" in kwargs[k]
+                                       for k in ("certify","capacity","refinement","frontier")):
+            from .billing import unified_search
+            return unified_search(args,kwargs)
         if "certify" in kwargs:
             from .certificate import certify
             return certify(*args,**kwargs)

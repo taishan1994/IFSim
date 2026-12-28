@@ -463,6 +463,9 @@ def simulate(model, plan, options, experiment, policy):
                 finally:
                     running.reset(key)
             run = fleet.statistics(x, client, policy.host)
+            from ifsim.planner.meter import recording
+            if recording.get() and x and "speculation" in x.metrics:
+                run["speculation"] = x.metrics["speculation"]
             run["peak_bytes"] = max(probe.peak.total, x.peak_bytes if x else 0)
             runs.append(run)
             extra = max(extra, fleet.extra_cards)
