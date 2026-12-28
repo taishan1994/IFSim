@@ -34,6 +34,17 @@ def collect(result, ext, execution):
             if work:
                 rows.append(dict(capability=field,worker=event["worker"],requests=event["ids"],
                                  work=work,charged=True))
+    for run in ext.get("runs") or [ext]:
+        spec = run.get("speculation") or {}
+        for req, path in (spec.get("paths") or {}).items():
+            for step in path:
+                if step.get("rows",0)>1:
+                    rows.append(dict(capability="speculation", requests=[req], work=step["rows"],
+                                     seed=run.get("seed",spec.get("seed")),charged=True,
+                                     accepted=step["accepted"], discarded=step["discarded"]))
+        for link, amount in (run.get("path_bytes") or {}).items():
+            if amount:
+                rows.append(dict(capability="paths",link=link,seed=run.get("seed"),work=amount,charged=True))
     return rows
 
 

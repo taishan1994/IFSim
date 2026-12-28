@@ -122,6 +122,13 @@ def finish(result, policy, source, audit, options):
                   missing=sorted(set(policy.required if policy else ()) - used))
     from .evidence import collect
     report["evidence"] = collect(result,ext,execution)
+    for name in ("speculation","paths"):
+        if any(x["capability"]==name for x in report["evidence"]):
+            used.add(name)
+            unused.pop(name,None)
+            if name=="paths":
+                used.add("network")
+    report.update(applied=sorted(used),missing=sorted(set(policy.required if policy else ())-used))
     # Kept outside dataclass fields so legacy equality, asdict and signatures stay stable.
     object.__setattr__(result, "pricing", report)
     if report["missing"]:

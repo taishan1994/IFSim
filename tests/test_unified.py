@@ -43,3 +43,10 @@ class Unified(unittest.TestCase):
         self.assertEqual(quote(1,1),{"0":16,"1":16})
         with self.assertRaisesRegex(ValueError,"requests"):
             quote(1,2)
+
+    def test_pricing_paths(self):
+        for route,flag in (("continuous","speculation"),("open_pd","paths")):
+            x=pm.run(route,flag)
+            self.assertIn(flag,x.pricing["applied"])
+            self.assertTrue(any(e["capability"]==flag for e in x.pricing["evidence"]))
+            self.assertNotIn(flag,pm.run(route,"priced").pricing["applied"])

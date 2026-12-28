@@ -923,6 +923,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 
     if service:
         stats = service.result(reports, target_ttft_ms, target_tpot_ms, total_bytes)
+        if switch_bytes:
+            stats["path_bytes"] = dict(switch_bytes)
         if meter:
             stats["gpu_meter"] = meter.report(now)
         if spec:
