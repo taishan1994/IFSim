@@ -420,3 +420,8 @@ print(p["freeze"]["inactive"])
 `fine_models` 记录 CUDA Graph、模型到 Kernel Lowering、并行布局、Cache 和 Agent 的适用摘要。它不会把独立 `theory` 报告自动冒充为已收费的端到端时间。`freeze.strict_ready` 为假时，Planner 应先查看 `inactive` 和 `uncovered`。
 
 所有这些结果仍然是纯理论计算。`validation.calibration.interval` 只返回单独的误差区间，不会覆盖理论值。
+
+
+## v2.24.0 · 数值敏感性参与度
+
+新增 planner.sensitivity 的 A/B 数值比较，逐字段记录 TTFT、TPOT、吞吐、总时长和显存变化，并将比较结果作为统一参与度证据。

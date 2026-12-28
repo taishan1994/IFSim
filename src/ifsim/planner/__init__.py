@@ -89,6 +89,8 @@ _LEGACY = {
     "schedule": ("schedule", "schedule"),
     "extended_predict": ("extensions", "extended_predict"),
     "extended_search": ("extensions", "extended_search"),
+    "compare_sensitivity": ("planner.sensitivity", "compare"),
+    "require_evidence": ("planner.evidence_api", "require"),
     "policy": ("precision", "policy"),
     "quantized_linear": ("precision", "quantized_linear"),
     "kv_width": ("precision", "kv_width"),

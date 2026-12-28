@@ -831,3 +831,26 @@ class Unified(unittest.TestCase):
             self.assertIn("parallel", x.pricing["fine_models"])
         x = pm.run("prefix", "priced", True)
         self.assertEqual(x.pricing["fine_models"]["cache"]["active"], True)
+
+    def test_sensitivity_and_evidence_api(self):
+        from ifsim.planner.sensitivity import compare
+        from ifsim.planner.evidence_api import normalize, require
+
+        a = pm.run("continuous", "priced")
+        b = pm.run("continuous", "sampling")
+        s = compare(a, b)
+        self.assertIn("ttft_ms", s["changed"])
+        self.assertTrue(s["sensitive"])
+        self.assertEqual(normalize(b.pricing)["applied"], tuple(b.pricing["applied"]))
+        self.assertTrue(require(b.pricing)["ok"])
+
+    def test_strict_uncovered(self):
+        cfg = dict(
+            timeline=dict(
+                reservations=[dict(resource="unknown/0", start_ms=0, end_ms=1)]
+            ),
+            strict_uncovered=True,
+            contract=True,
+        )
+        with self.assertRaises(Exception):
+            predict("continuous", integrated=cfg)
