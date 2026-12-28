@@ -56,13 +56,24 @@ def build(policy, report, result, options, audit=None):
     execution = getattr(result, "execution", None) or {}
     metrics = getattr(result, "metrics", None) or getattr(result, "extensions", {})
     timing = any(
-        metrics.get(k) is not None
+        metrics.get(k) is not None or getattr(result, k, None) is not None
         for k in ("ttft_ms", "tpot_ms", "elapsed_ms", "output_tps")
     )
     models = {}
+    auto_sections = {
+        "arena",
+        "network",
+        "events",
+        "buffering",
+        "transactions",
+        "fusion",
+        "elastic",
+    }
     for name in SECTIONS:
         value = cfg.get(name)
         if not _configured(value):
+            continue
+        if name in auto_sections and name not in applied and counts[name] == 0:
             continue
         observed = counts[name] > 0 or name in applied
         charged_count = charged[name]
