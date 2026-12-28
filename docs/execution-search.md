@@ -388,3 +388,35 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.23.8 · 统一架构参与度冻结
 
 将参与度、统一时钟、因果归因、硬件运行、资源仲裁、覆盖度和纯理论声明统一挂到 pricing 结果，冻结 API 兼容性和未参与模型清单。
+
+## v2.23.8 使用参与度和精细模型注册表
+
+每个开启 `integrated` 的结果都增加 `pricing.participation`、`pricing.coverage`、`pricing.attribution`、`pricing.fine_models` 和 `pricing.freeze`。这些字段是新增字段，旧的 TTFT、TPOT、吞吐、显存和报告字段保持不变。
+
+```python
+x = s.predict(model, integrated=dict(
+    operators=dict(hybrid=True),
+    buffering=dict(staged=True),
+    contract=True,
+))
+p = x.pricing
+print(p["participation"]["models"])
+print(p["coverage"])
+print(p["attribution"]["critical_spans"])
+print(p["freeze"]["inactive"])
+```
+
+参与度状态含义如下。
+
+| 状态 | 含义 |
+|---|---|
+| `enabled` | 配置中开启 |
+| `scheduled` | 已进入执行计划 |
+| `observed` | 产生了可观察事件 |
+| `charged` | 事件进入收费账本 |
+| `end_to_end` | 具备进入请求时钟或容量路径的证据 |
+| `inactive` | 开启但没有匹配到有效工作 |
+
+`fine_models` 记录 CUDA Graph、模型到 Kernel Lowering、并行布局、Cache 和 Agent 的适用摘要。它不会把独立 `theory` 报告自动冒充为已收费的端到端时间。`freeze.strict_ready` 为假时，Planner 应先查看 `inactive` 和 `uncovered`。
+
+所有这些结果仍然是纯理论计算。`validation.calibration.interval` 只返回单独的误差区间，不会覆盖理论值。
