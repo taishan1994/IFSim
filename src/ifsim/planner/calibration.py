@@ -35,3 +35,50 @@ def charge(charge, config=None):
     out["calibrated"] = True
     out["calibration"] = cfg
     return out
+
+
+def _network_work(result):
+    values = []
+    execution = getattr(result, "execution", None) or {}
+    metrics = getattr(result, "metrics", None) or {}
+    for source in (execution, metrics, getattr(result, "extensions", {}) or {}):
+        if isinstance(source, dict):
+            value = source.get("network_ms", 0)
+            if isinstance(value, (int, float)):
+                values.append(value)
+    return max(values, default=0.0)
+
+
+def apply_result(result, config=None, options=None):
+    """Apply memory and network calibration to a theoretical result."""
+    from dataclasses import replace
+
+    cfg = resolve(config)
+    options = options or {}
+    memory_factor = cfg["memory_factor"]
+    network_factor = cfg["network_factor"]
+    peak = getattr(result, "peak", None)
+    peak_bytes = getattr(peak, "total", None)
+    updates = {}
+    if isinstance(peak_bytes, (int, float)):
+        calibrated_peak = peak_bytes * memory_factor
+        device = options.get("device")
+        limit = getattr(device, "gib", 0) * 2**30 if device is not None else 0
+        if limit:
+            updates["fits"] = bool(getattr(result, "fits", True) and calibrated_peak <= limit)
+        ext = dict(getattr(result, "extensions", {}) or {})
+        ext["calibrated_peak_bytes"] = calibrated_peak
+        ext["calibration_memory_factor"] = memory_factor
+        updates["extensions"] = ext
+    network_ms = _network_work(result)
+    if network_ms and network_factor != 1:
+        delta = network_ms * (network_factor - 1)
+        if hasattr(result, "ttft_ms"):
+            updates["ttft_ms"] = result.ttft_ms + delta
+            if result.tpot_ms is not None:
+                updates["tpot_ms"] = result.tpot_ms + delta
+            output = max(0, int(options.get("output", 128)) - 1)
+            updates["output_tps"] = 1000 * getattr(getattr(result, "plan", None), "requests", 1) * (output + 1) / max(
+                updates["ttft_ms"] + output * (updates.get("tpot_ms", result.tpot_ms) or 0), 1e-12
+            )
+    return replace(result, **updates) if updates else result

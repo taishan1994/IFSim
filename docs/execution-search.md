@@ -634,6 +634,10 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.39 · 显存与网络校准参与端到端计算
+
+校准接口现在会缩放理论峰值显存并重新判断 `fits`。当执行结果包含 `network_ms` 时，网络校准因子会进入 TTFT、TPOT 和输出吞吐，随后由统一成本和 Pareto 搜索消费。
+
 ## v2.24.38 · 纯理论模型校准接口
 
 在 `integrated.sensitivity.fine_charge.calibration` 中可声明 `runtime_factor`、`memory_factor`、`network_factor`、`source` 和 `confidence`。当前运行时因子会直接缩放精细 Prefill/Decode 理论开销，因此会同步影响事件重放、鲁棒 SLO、容量和成本 Pareto。校准只改变理论参数，不表示真实 GPU 测量，结果中的 `pricing.calibration` 和 `evidence_contract.calibration` 保留校准来源。
