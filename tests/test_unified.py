@@ -711,3 +711,22 @@ class Unified(unittest.TestCase):
             [r["reasons"] for r in log],
             [[], ["base/max_tpot_ms"], ["base/max_tpot_ms"]],
         )
+
+    def test_participation_registry(self):
+        from ifsim.planner.participation import build
+
+        for route in pm.cases:
+            x = pm.run(route, "operators", True)
+            p = x.pricing["participation"]
+            self.assertEqual(p["mode"], "integrated")
+            self.assertGreaterEqual(p["summary"]["enabled"], 1)
+            self.assertTrue(p["models"]["operators"]["scheduled"])
+            self.assertIn("end_to_end", p["models"]["operators"])
+            legacy = pm.run(route, "defaults")
+            self.assertEqual(legacy.pricing["participation"]["mode"], "legacy")
+        x = pm.run("continuous", "snapshots", True)
+        self.assertIn("snapshots", x.pricing["participation"]["models"])
+        self.assertIn(
+            x.pricing["participation"]["models"]["snapshots"]["impact"],
+            ("memory_or_structure", "timing_or_capacity", "none"),
+        )

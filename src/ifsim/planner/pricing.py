@@ -17,7 +17,9 @@ def plain(x):
 
 
 def names(values):
-    if not isinstance(values, (list, tuple)) or not all(isinstance(x, str) and x for x in values):
+    if not isinstance(values, (list, tuple)) or not all(
+        isinstance(x, str) and x for x in values
+    ):
         raise ValueError("required must contain capability names")
     return tuple(dict.fromkeys(values))
 
@@ -28,19 +30,40 @@ class Missing(Incompatible):
         super().__init__("missing capabilities: " + ", ".join(report["missing"]))
 
 
-def worker(resources, plan, dtype, kv_dtype, quant, overrides, mode, backend, cuda, requests):
+def worker(
+    resources, plan, dtype, kv_dtype, quant, overrides, mode, backend, cuda, requests
+):
     audit = active.get()
     if audit is None:
         return
     from ifsim.serving.pd import KERNEL_ENGINE, ROUND_ENGINE
-    kind = ("kernel" if requests is KERNEL_ENGINE else "round" if requests is ROUND_ENGINE
-            else "continuous" if requests is not None else "static")
-    row = dict(device=plain(resources.device), plan=plain(plan), dtype=dtype, kv_dtype=kv_dtype,
-               quant=plain(quant), overrides=plain(overrides), performance_model=mode,
-               attention_backend=backend, cuda=plain(cuda), kind=kind,
-               sfu_gops=resources.profile.sfu_gops if resources.profile else None)
+
+    kind = (
+        "kernel"
+        if requests is KERNEL_ENGINE
+        else "round"
+        if requests is ROUND_ENGINE
+        else "continuous"
+        if requests is not None
+        else "static"
+    )
+    row = dict(
+        device=plain(resources.device),
+        plan=plain(plan),
+        dtype=dtype,
+        kv_dtype=kv_dtype,
+        quant=plain(quant),
+        overrides=plain(overrides),
+        performance_model=mode,
+        attention_backend=backend,
+        cuda=plain(cuda),
+        kind=kind,
+        sfu_gops=resources.profile.sfu_gops if resources.profile else None,
+    )
     key = repr(row)
-    entry = audit["workers"].setdefault(key, dict(**row, bindings=0, phases=set(), applied=set()))
+    entry = audit["workers"].setdefault(
+        key, dict(**row, bindings=0, phases=set(), applied=set())
+    )
     entry["bindings"] += 1
     audit["resources"][id(resources)] = entry
     if resources.profile:
@@ -65,9 +88,25 @@ def priced(resources, phase, stats):
     if not w:
         return
     w["phases"].add(phase)
-    fields = dict(feedback="feedback_rows", paths="path_bytes", access="access_kernels", operators="operator_kernels", joint="joint_launches", staged="staged_kernels", ledger="event_count", tensors="tensor_count", fusion="fusions", buffering="pipeline_kernels", transactions="transaction_bytes",
-                  network="wire_bytes", kernel_us="setup_ms", events="forks")
-    w["applied"].update(section for section, field in fields.items() if stats.get(field))
+    fields = dict(
+        feedback="feedback_rows",
+        paths="path_bytes",
+        access="access_kernels",
+        operators="operator_kernels",
+        joint="joint_launches",
+        staged="staged_kernels",
+        ledger="event_count",
+        tensors="tensor_count",
+        fusion="fusions",
+        buffering="pipeline_kernels",
+        transactions="transaction_bytes",
+        network="wire_bytes",
+        kernel_us="setup_ms",
+        events="forks",
+    )
+    w["applied"].update(
+        section for section, field in fields.items() if stats.get(field)
+    )
     if "deferred_bytes" in stats:
         w["applied"].add("cache_state")
     if stats.get("reservation_ms"):
@@ -81,76 +120,147 @@ def finish(result, policy, source, audit, options):
     used = set(audit["service"])
     for worker in audit["workers"].values():
         used.update(worker["applied"])
-        workers.append(dict(worker, applied=sorted(worker["applied"]), phases=sorted(worker["phases"])))
+        workers.append(
+            dict(
+                worker,
+                applied=sorted(worker["applied"]),
+                phases=sorted(worker["phases"]),
+            )
+        )
     ext = getattr(result, "metrics", None) or getattr(result, "extensions", {})
     execution = getattr(result, "execution", None) or {}
     if policy:
-        if (execution.get("reshard", {}).get("path_bytes") or ext.get("path_bytes") or
-                any(k.startswith("path/") for k in ext.get("resource_clock", {}).get("path_bytes", {}))):
+        if (
+            execution.get("reshard", {}).get("path_bytes")
+            or ext.get("path_bytes")
+            or any(
+                k.startswith("path/")
+                for k in ext.get("resource_clock", {}).get("path_bytes", {})
+            )
+        ):
             used.add("paths")
         if "paths" in used:
             used.add("network")
         used.add("integrated")
-        if policy.arena and (execution.get("integrated_memory") or any(
-                r.get("integrated_memory") for r in getattr(result, "timeline", ()))):
+        if policy.arena and (
+            execution.get("integrated_memory")
+            or any(r.get("integrated_memory") for r in getattr(result, "timeline", ()))
+        ):
             used.add("arena")
         if policy.host and "client" in ext:
             used.add("host")
-        if policy.trace and (execution.get("integrated_trace") or any(
-                r.get("integrated_trace") for r in getattr(result, "timeline", ()))):
+        if policy.trace and (
+            execution.get("integrated_trace")
+            or any(r.get("integrated_trace") for r in getattr(result, "timeline", ()))
+        ):
             used.add("trace")
-    if audit.get("batches") and any(t.get("microbatch_cap") for t in getattr(result,"timeline",())):
+    if audit.get("batches") and any(
+        t.get("microbatch_cap") for t in getattr(result, "timeline", ())
+    ):
         used.add("pipeline")
     if audit.get("dynamic_events"):
-        ext["dynamic_events"]=audit["dynamic_events"]
+        ext["dynamic_events"] = audit["dynamic_events"]
         for item in audit["dynamic_events"]:
-            used.update(item.keys()-{"worker","ids","phase","seed"})
-    if audit.get("input_events") and hasattr(result,"metrics"):
+            used.update(item.keys() - {"worker", "ids", "phase", "seed"})
+    if audit.get("input_events") and hasattr(result, "metrics"):
         events = audit["input_events"]
-        result.metrics["inputs"] = dict(events=events, **{
-            k:sum(v[k] for v in events) for k in ("ms","image_count","inserted_tokens","loaded_bytes","cross_rows")})
+        result.metrics["inputs"] = dict(
+            events=events,
+            **{
+                k: sum(v[k] for v in events)
+                for k in (
+                    "ms",
+                    "image_count",
+                    "inserted_tokens",
+                    "loaded_bytes",
+                    "cross_rows",
+                )
+            },
+        )
     if policy and policy.routing:
         rows = list(execution.get("routes", []))
-        rows.extend(route for t in getattr(result, "timeline", ()) for route in t.get("routes", ()))
+        rows.extend(
+            route
+            for t in getattr(result, "timeline", ())
+            for route in t.get("routes", ())
+        )
         if rows:
             from ifsim.operators.routing import summarize
+
             target = result.metrics if hasattr(result, "metrics") else result.extensions
             target["routing"] = summarize(rows)
             used.add("routing")
-    clock = ("client" if "host" in used else "arrival_window" if options.get("traffic")
-             else "pool" if hasattr(result, "pd") else "token" if hasattr(result, "timeline") else "phase")
+    clock = (
+        "client"
+        if "host" in used
+        else "arrival_window"
+        if options.get("traffic")
+        else "pool"
+        if hasattr(result, "pd")
+        else "token"
+        if hasattr(result, "timeline")
+        else "phase"
+    )
     cfg = policy.describe() if policy else {}
-    unused = {k: "no eligible work or no observed charge" for k, v in cfg.items()
-              if v and k not in used and k not in ("auto", "required")}
-    report = dict(source=source, enabled=bool(policy), effective=cfg, workers=workers,
-                  applied=sorted(used), unused=unused, clock=clock,
-                  replacement="compiled kernel prices" if policy else "legacy",
-                  missing=sorted(set(policy.required if policy else ()) - used))
+    unused = {
+        k: "no eligible work or no observed charge"
+        for k, v in cfg.items()
+        if v and k not in used and k not in ("auto", "required")
+    }
+    report = dict(
+        source=source,
+        enabled=bool(policy),
+        effective=cfg,
+        workers=workers,
+        applied=sorted(used),
+        unused=unused,
+        clock=clock,
+        replacement="compiled kernel prices" if policy else "legacy",
+        missing=sorted(set(policy.required if policy else ()) - used),
+    )
     from .evidence import collect
-    report["evidence"] = collect(result,ext,execution,policy)
-    for name in ("speculation","paths"):
-        if any(x["capability"]==name for x in report["evidence"]):
+
+    report["evidence"] = collect(result, ext, execution, policy)
+    for name in ("speculation", "paths"):
+        if any(x["capability"] == name for x in report["evidence"]):
             used.add(name)
-            unused.pop(name,None)
-            if name=="paths":
+            unused.pop(name, None)
+            if name == "paths":
                 used.add("network")
-    report.update(applied=sorted(used),missing=sorted(set(policy.required if policy else ())-used))
+    report.update(
+        applied=sorted(used),
+        missing=sorted(set(policy.required if policy else ()) - used),
+    )
     uncovered = []
     if policy:
-        pool = any(options.get(k) is not None for k in ("pd","agent","prefix_cache"))
-        stream = pool or (options.get("requests") is not None or
-                               options.get("traffic") is not None and policy.elastic)
+        pool = any(options.get(k) is not None for k in ("pd", "agent", "prefix_cache"))
+        stream = pool or (
+            options.get("requests") is not None
+            or options.get("traffic") is not None
+            and policy.elastic
+        )
         if policy.timeline and policy.timeline.reservations and not stream:
             uncovered.append("timeline.reservations")
         if pool and policy.timeline:
             for w in policy.timeline.reservations:
-                kind,_,index=w.resource.partition("/")
-                if not (w.resource=="fabric" or kind=="path" and policy.network and index in dict(policy.network.links)
-                        or kind in ("sm","hbm","dma","nic") and index.isdecimal()):
-                    uncovered.append("timeline.reservations/"+w.resource)
+                kind, _, index = w.resource.partition("/")
+                if not (
+                    w.resource == "fabric"
+                    or kind == "path"
+                    and policy.network
+                    and index in dict(policy.network.links)
+                    or kind in ("sm", "hbm", "dma", "nic")
+                    and index.isdecimal()
+                ):
+                    uncovered.append("timeline.reservations/" + w.resource)
         if policy.arena and policy.arena.leases and not stream:
             uncovered.append("arena.leases")
     report["uncovered"] = uncovered
+    from .participation import build as build_participation
+
+    report["participation"] = build_participation(
+        policy, report, result, options, audit
+    )
     # Kept outside dataclass fields so legacy equality, asdict and signatures stay stable.
     object.__setattr__(result, "pricing", report)
     if report["missing"]:
@@ -162,58 +272,92 @@ def observe(fn, args, kw, policy, source):
     if active.get() is not None:
         return fn(*args, **kw)
     from .integration import _policy, Integration
+
     experiment = kw.get("experiment")
     legacy = marker = None
     if policy and isinstance(experiment, dict) and "experts" in experiment:
         if policy.routing:
             raise ValueError("only one expert routing policy may own the phase")
         old = experiment["experts"]
-        if isinstance(old, dict) and not old.get("cold") and set(experiment) == {"experts"}:
+        if (
+            isinstance(old, dict)
+            and not old.get("cold")
+            and set(experiment) == {"experts"}
+        ):
             legacy = dict(old)
             legacy.pop("cold", None)
             legacy.setdefault("phase", "prefill")
             legacy.setdefault("repeat", False)
-            fields = {k: v if v is not None else False for k, v in vars(policy).items()
-                      if not k.startswith("_")}
+            fields = {
+                k: v if v is not None else False
+                for k, v in vars(policy).items()
+                if not k.startswith("_")
+            }
             fields["routing"] = legacy
             policy = Integration(**fields)
             marker = _policy.set(policy)
-            kw = {k: v for k,v in kw.items() if k != "experiment"}
+            kw = {k: v for k, v in kw.items() if k != "experiment"}
     audit = dict(workers={}, resources={}, service=set())
     token = active.set(audit)
     try:
-        if policy and isinstance(kw.get("experiment"),dict) and any(
-                kw.get(k) is not None for k in ("requests","pd","traffic","prefix_cache","agent")):
+        if (
+            policy
+            and isinstance(kw.get("experiment"), dict)
+            and any(
+                kw.get(k) is not None
+                for k in ("requests", "pd", "traffic", "prefix_cache", "agent")
+            )
+        ):
             from .dynamic import lower
-            kw, lowered = lower(kw,policy,audit)
+
+            kw, lowered = lower(kw, policy, audit)
             if lowered is not policy:
-                policy=lowered
-                marker=_policy.set(policy)
+                policy = lowered
+                marker = _policy.set(policy)
         if policy and policy.contract:
             from ifsim.validation.contracts import traced
+
             kw = traced(kw)
         if kw.get("requests") is not None:
             from ifsim.model.inputs import prepare
+
             kw = prepare(kw, policy, audit)
         result = fn(*args, **kw)
         if policy and policy.ledger and hasattr(result, "plan"):
             from ifsim.execution_engine.ownership import attach
+
             attach(result, kw, policy.ledger)
-        if policy and policy.contract and hasattr(result,"plan"):
+        if policy and policy.contract and hasattr(result, "plan"):
             from ifsim.validation.contracts import attach as certify_path
-            if certify_path(result,kw,policy.contract):
+
+            if certify_path(result, kw, policy.contract):
                 applied("contract")
         result = finish(result, policy, source, audit, kw)
         if legacy and hasattr(result, "extensions") and "routing" in result.extensions:
             from ifsim.operators.routing import summarize
+
             blocks = result.extensions["routing"]["blocks"]
-            first = [r for r in blocks if r["layer"] == blocks[0]["layer"] and r["step"] == blocks[0]["step"]]
+            first = [
+                r
+                for r in blocks
+                if r["layer"] == blocks[0]["layer"] and r["step"] == blocks[0]["step"]
+            ]
             report = summarize(first)
-            report.update(capacity=first[0]["capacity"], rows=list(map(sum,zip(*(r["rank_rows"] for r in first)))),
-                          remote=sum(v for r in first for i, row in enumerate(r["flow"])
-                                     for j, v in enumerate(row) if i!=j),
-                          replica_bytes=sum({r["layer"]: r["replica_bytes"] for r in blocks}.values()),
-                          integrated=True)
+            report.update(
+                capacity=first[0]["capacity"],
+                rows=list(map(sum, zip(*(r["rank_rows"] for r in first)))),
+                remote=sum(
+                    v
+                    for r in first
+                    for i, row in enumerate(r["flow"])
+                    for j, v in enumerate(row)
+                    if i != j
+                ),
+                replica_bytes=sum(
+                    {r["layer"]: r["replica_bytes"] for r in blocks}.values()
+                ),
+                integrated=True,
+            )
             result.extensions["experts"] = report
         return result
     finally:
