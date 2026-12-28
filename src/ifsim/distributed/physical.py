@@ -196,21 +196,49 @@ def expert_quote(p, top, bw, cfg, flow, size, reverse):
     return _replay(p, top, bw, cfg, "routed", [edges], lanes * p.ep)
 
 
-def route(steps, program, plan, topology, bw, cfg, stats, work, grouped):
-    totals = Counter(
-        wire_bytes=work.get("moe_wire_bytes", 0),
-        flows=work.get("moe_flows", 0),
-        rounds=work.get("moe_rounds", 0),
+def exchange_bill(x, plan, exchange, topology):
+    """Network bytes count one send per directed edge. Loopback stays local."""
+    chunk, detail, size = exchange
+    name = x.op.name
+    lanes = plan.tp * plan.prefill_ranks
+    base = x.stage * lanes * plan.ep
+    flows, tx, rx = [], Counter(), Counter()
+    prefix = f"pp{x.stage}/layer{x.layer}/chunk{chunk}/{name}"
+    loopback = 0
+    for i, row in enumerate(detail["flow"]):
+        for j, n in enumerate(row):
+            if i == j:
+                loopback += n * size * lanes
+            elif n:
+                a, b = (j, i) if name == "combine" else (i, j)
+                for lane in range(lanes):
+                    src, dst = base + a * lanes + lane, base + b * lanes + lane
+                    tx[src] += n * size
+                    rx[dst] += n * size
+                    remote = bool(topology and src // topology.per_node != dst // topology.per_node)
+                    flows.append(dict(id=f"{prefix}/{src}-{dst}", src=src, dst=dst,
+                                      bytes=n * size, inter_node=remote))
+    x.detail.update(
+        algorithm="routed", direction=name, chunk=chunk, owner=prefix,
+        network_raw_ms=detail[name + "_us"] / 1000, flow_records=flows,
+        flows=len(flows), rounds=int(bool(flows)), loopback_bytes=loopback,
+        tx_bytes=dict(tx), rx_bytes=dict(rx), endpoint_bytes=sum(tx.values()) + sum(rx.values()),
+        critical_bytes=max((*tx.values(), *rx.values()), default=0),
+        wire_bytes=sum(tx.values()),
     )
+
+
+def route(steps, program, plan, topology, bw, cfg, stats, work, grouped):
+    totals = Counter(wire_bytes=0, flows=0, rounds=0)
     hop = 0
     for x in steps:
         k = x.op
-        if not (k.local or k.remote):
+        if grouped and id(k) in program.exchanges:
+            exchange_bill(x, plan, program.exchanges[id(k)], topology)
+            totals.update(network_ms=k.ms, wire_bytes=x.detail["wire_bytes"],
+                          flows=x.detail["flows"], rounds=x.detail["rounds"])
             continue
-        if grouped and k.name in ("dispatch", "combine"):
-            # Priced at the actual token exchange, before hiding communication.
-            x.detail["algorithm"] = "routed"
-            totals["network_ms"] += k.ms
+        if not (k.local or k.remote):
             continue
         q = quote(
             plan,

@@ -1,5 +1,6 @@
 """Reconcile compiled timelines against their summaries and client observations."""
 
+from collections import Counter
 from itertools import pairwise
 from math import isclose, isfinite
 
@@ -36,7 +37,24 @@ def check_kernel_bill(trace):
         ):
             return False
     forks = {}
+    flow_ids = set()
     for k in kernels:
+        if "flow_records" in k:
+            tx, rx = Counter(), Counter()
+            for f in k["flow_records"]:
+                if f["id"] in flow_ids or f["src"] == f["dst"] or f["bytes"] <= 0:
+                    return False
+                flow_ids.add(f["id"])
+                tx[f["src"]] += f["bytes"]
+                rx[f["dst"]] += f["bytes"]
+            if not (
+                tx == {int(i): v for i, v in k["tx_bytes"].items()}
+                and rx == {int(i): v for i, v in k["rx_bytes"].items()}
+                and volume(sum(tx.values()), k["wire_bytes"])
+                and volume(2 * sum(tx.values()), k["endpoint_bytes"])
+                and volume(max((*tx.values(), *rx.values()), default=0), k["critical_bytes"])
+            ):
+                return False
         if "sector_bytes" in k and not volume(
             k["sector_bytes"], k["hbm_bytes"] + k["l2_hit_bytes"]
         ):

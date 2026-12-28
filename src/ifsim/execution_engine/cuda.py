@@ -95,12 +95,16 @@ class Program:
         self.key = "input"
         self.demands = {}
         self.rings = {}
+        self.exchanges = {}
         self.capture_hidden = False
         self.settled = self.breakdown = None
 
-    def add(self, name, ms, hbm=0, local=0, remote=0, shape=(), cta=None):
-        if ms > 0 or self.capture_hidden and name == 'cp_ring_kv' and (local or remote):
-            self.blocks[self.key].append(Kernel(name, ms, hbm, local, remote, shape, cta))
+    def add(self, name, ms, hbm=0, local=0, remote=0, shape=(), cta=None, exchange=None):
+        if ms > 0 or self.capture_hidden and (exchange or name == 'cp_ring_kv' and (local or remote)):
+            kernel = Kernel(name, ms, hbm, local, remote, shape, cta)
+            self.blocks[self.key].append(kernel)
+            if exchange:
+                self.exchanges[id(kernel)] = exchange
 
     def expand(self, keys, pp, depths=None):
         if self.settled is not None:

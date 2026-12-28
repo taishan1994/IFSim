@@ -116,3 +116,27 @@ class TileAdmission(unittest.TestCase):
             chosen = cost(p.tiles, policy)
             self.assertEqual(chosen["us"], min(legal))
             self.assertLessEqual(chosen["shared_per_cta"] * chosen["resident"], p.smem_per_sm)
+
+
+class NetworkBill(unittest.TestCase):
+    def test_routed_exchanges(self):
+        from dataclasses import replace
+        from ifsim.validation.billing import check_kernel_bill
+        import json
+
+        t = replace(M, experts=8, top=2, expert_dim=256)
+        for chunks in (1, 2, 3):
+            opts = dict(plan=s.Plan(ep=2), moe=dict(chunks=chunks, overlap=1))
+            a = run(t, integrated=dict(trace=True), theory=dict(verification=dict(strict=True)), **opts)
+            b = run(t, integrated=True, **opts)
+            self.assertEqual((a.ttft_ms, a.tpot_ms), (b.ttft_ms, b.tpot_ms))
+            for row in a.execution["integrated_trace"]:
+                self.assertTrue(check_kernel_bill(json.loads(json.dumps(row))))
+                self.assertEqual(row["summary"]["wire_bytes"], 33280 if row["phase"] == "prefill" else 2080)
+                kernels = [k for k in row["kernels"] if "flow_records" in k]
+                self.assertEqual({k["direction"] for k in kernels}, {"dispatch", "combine"})
+                self.assertTrue(any(k["loopback_bytes"] for k in kernels))
+                for k in kernels:
+                    self.assertEqual(k["wire_bytes"] * 2, k["endpoint_bytes"])
+                kernels[0]["flow_records"][0]["bytes"] += 1
+                self.assertFalse(check_kernel_bill(row))

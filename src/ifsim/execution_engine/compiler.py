@@ -693,7 +693,7 @@ def compile_phase(
             work["moe_resident_weight_bytes"] += (
                 local * sum(map(sum, weights.values())) * count
             )
-            for stage, ops in stages:
+            for chunk_index, (stage, ops) in enumerate(stages):
                 sent = stage["tokens"] * m.top
                 rank = stage["critical_rank"]
                 work["moe_max_imbalance"] = max(
@@ -751,7 +751,8 @@ def compile_phase(
                     if program:
                         if name == "dispatch":
                             program.add(
-                                name, exposed / count, 0, intra / count, inter / count
+                                name, exposed / count, 0, intra / count, inter / count,
+                                exchange=(chunk_index, stage, size) if p.ep > 1 else None,
                             )
                         else:
                             combine = (
@@ -800,7 +801,7 @@ def compile_phase(
                     if kernel_details and op.name == "expert_gate_up":
                         selected[-1]["moe"] = stage
                 if program:
-                    program.add(*combine)
+                    program.add(*combine, exchange=(chunk_index, stage, 2 * m.hidden) if p.ep > 1 else None)
                 if p.ep > 1:
                     add(
                         Op(

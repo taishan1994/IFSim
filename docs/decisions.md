@@ -21,3 +21,17 @@
 使用 `performance_model="hardware_aware"` 并指定 `integrated={"buffering": {"smem_bytes": 12288}}` 时，GEMM 和 Grouped GEMM 先逐项检查 K 维、线程、寄存器、驻留及 SMEM，再从合法集合选择耗时最低的 Tile。配置进入缓存键。额外的融合开销越界时仍保留单核路径。
 
 对 Tile `(m,n,k)` 和每元素 `b` 字节，同时在用的级数为 `L=min(buffers,ceil(K/k))`。每个 CTA 需要 `ceil(L·k·(m+n)·b)` 字节，再应用 CUDA 分配粒度。每 SM 驻留数取线程、寄存器、SMEM 和块数上限的最小整数。以 BF16、双缓冲、K≥64 为例，16×64×32 需要 10,240 B，32×128×32 需要 20,480 B。B200 六种默认设计在 12 KiB 上限下第一种仍可运行，低于 10,240 B 时这个例子无解。独立枚举函数 `gemm_candidates` 仍采用原签名和原始 Tile 配置。此处比较基础核价，流水线与融合联合选型见后续章节。
+
+## v2.8.32 对齐 Grouped MoE 的通信账单
+
+`integrated={"trace": True}` 的 Grouped MoE 路径中，每个 `dispatch` 和 `combine` 都有层、块、方向和逐流 `id`。同一阶段内每个定向发送只算一次。对路由表 `F[i,j]`、隐藏宽度 `H`，派发每行 `2H+8` B，合并反向每行 `2H` B，分别在 TP 与 Prefill 分片的通道上展开。
+
+| 字段 | 单个交换的定义 |
+|---|---|
+| `wire_bytes` | 所有非对角发送量之和，可按核加总为阶段流量 |
+| `loopback_bytes` | 对角项，留在本 Rank，单独统计 |
+| `endpoint_bytes` | 发送和接收两端之和，等于两倍线上字节 |
+| `critical_bytes` | 所有 Rank 的发送量与接收量中最大的一项 |
+| `local_bytes / remote_bytes` | 延续旧口径，各自为节点内、节点间的关键端点量 |
+
+`tests/test_decisions.py` 使用两层、H=128、EP2、Top-2、每源 16 Token。每层跨卡 32 行，合计 `2×32×(264+256)=33280` B。单 Token Decode 每步 2080 B。即便通信时间被完全隐藏，流量也保留。核对 ID、端点和总量不再需要重复累加旧的汇总项。
