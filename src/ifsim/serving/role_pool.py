@@ -207,6 +207,10 @@ class RoleGateway(Gateway):
             decision.update(class_shapes={k:list(v) for k,v in self.shapes.items()},class_forecasts=self.class_forecasts)
         self.decisions.append(decision)
         target = decision["path"][0]["roles"]
+        if self.review:
+            target = self.review.decide(self,target,self.control.choices,
+                [w["count"] if self.classes else w for _,w in windows])
+            decision.update(reviewed_target=target,reviewed_chunk=self.chunk)
         self.event(
             "mpc", source=current, target=target, feasible=decision["feasible"], net_gain=decision["net_gain"]
         )
@@ -222,12 +226,14 @@ class RoleGateway(Gateway):
             a, b = self.solo(j.req.prompt)
             if j.first is None:
                 p += a * (1 - j.history / j.req.prompt)
-            d += b * max(0, (j.req.predicted_output or j.req.output) - max(1, j.generated))
+            length = self.review.length(self,j.req) if self.review else j.req.predicted_output or j.req.output
+            d += b * max(0, length - max(1, j.generated))
         for q in self.queues.values():
             for r, _, _ in q:
                 a, b = self.solo(r.prompt)
                 p += a
-                d += b * ((r.predicted_output or r.output) - 1)
+                length = self.review.length(self,r) if self.review else r.predicted_output or r.output
+                d += b * (length - 1)
         end = min(self.cfg.horizon, self.now + self.pool.forecast_ms)
         count = expected(self.cfg, self.now, end)
         if count:
@@ -240,6 +246,14 @@ class RoleGateway(Gateway):
     def scale(self, waiting):
         c = self.pool
         self.tick = self.now + self.cfg.scale_interval_ms
+        if self.forced is not None:
+            from .review import apply
+            target = apply(self,self.forced)
+            if target and not self.pending and self.now+EPS >= self.hold:
+                self.apply_roles(target,waiting,0.,0.,0.)
+            if self.now+EPS>=self.cfg.horizon:
+                self.tick = inf
+            return
         if c.mpc and EPS < self.now <= self.cfg.horizon + EPS:
             t = self.forecaster.t
             self.forecaster.close(self.observations.pop(t, 0))

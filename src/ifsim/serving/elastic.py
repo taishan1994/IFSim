@@ -88,6 +88,7 @@ class Gateway:
         self.ready = set()
         self.finished = False
         self.flushed = set()
+        self.review = self.forced = self.chunk = None
 
     def bind(self, pd, graph, store, p_live, d_live, clocks, slots, timeline, options):
         from ifsim.planner import predict
@@ -168,6 +169,8 @@ class Gateway:
         self.skip += len(self.members[r.id])
 
     def done(self, k):
+        if self.review:
+            self.review.done.add(k)
         self.active[self.owners[k]] -= 1
 
     def available(self, side, i, j, live, rank=0):
@@ -305,12 +308,26 @@ class Gateway:
             self.event("move_decode", id=job.req.id, source=i, target=target, tokens=length)
 
     def scale(self, waiting):
+        selected = None
+        if self.forced is not None:
+            from .review import apply
+            selected = apply(self,self.forced)
+            if not selected:
+                self.tick = self.now + self.cfg.scale_interval_ms
+                return
+        elif self.review:
+            if self.now+EPS >= self.cfg.horizon:
+                self.tick = inf
+                return
+            selected = self.review.split(self,waiting)
         queued = [j.req for j in waiting] + [r for q in self.queues.values() for r, _, _ in q]
         for side, live in self.live.items():
             demand = sum(len(v) for v in live) + sum(side == "P" or r.output > 1 for r in queued)
             if side == "D":
                 demand -= len(self.moving)
             wanted = max(self.minimum[side], min(len(live), ceil(demand / self.target[side])))
+            if selected:
+                wanted = selected["PD".index(side)]
             present = sorted(k for k in self.ready | self.boot.keys() | self.cold.keys() if k[0] == side)
             if wanted >= len(present):
                 self.low.pop(side, None)
@@ -561,6 +578,14 @@ def simulate_pd(
         trace, owners, info = workload(cfg, seed, prompt, output, cache, requests, agent)
         ctrl = controller(cfg, seed, owners)
         ctrl.shape = prompt, output
+        from ifsim.planner.integration import current
+        if current() and current().control:
+            from .review import Review
+            if cfg.role_pool and not cfg.role_pool.mpc:
+                raise ValueError("role review requires MPC")
+            if "future" in (cache.policy, cache.prefetch_policy):
+                raise ValueError("online control cannot use future cache hints")
+            ctrl.review = Review(current().control,model,plan,device,topology,options,requests,agent)
         ctrl.cfg_p_budget = options["max_num_batched_tokens"] or model.context
         ctrl.topology = topology
         stats = run_pd(
@@ -577,6 +602,8 @@ def simulate_pd(
             service=ctrl,
             **options,
         )
+        if ctrl.review:
+            stats["control"] = ctrl.review.records
         good = sum(x.get("met", False) for x in ctrl.reports)
         stats["cost_per_good_request"] = stats["cost"] / good if good else None
         completed = [

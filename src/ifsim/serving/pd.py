@@ -781,6 +781,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         if service:
             service.solo = solo
             service.update(waiting, len(reports))
+            if getattr(service,"chunk",None) and service.chunk != cap:
+                cap = store.cap = service.chunk
+                store.suffix.cache_clear()
+                solo.cache_clear()
             if service.finished and not fabric.tasks:
                 break
         if fabric and cache.prefetch_policy in ("slack", "future","online") and len(waiting) > 1:

@@ -415,6 +415,7 @@ class Integration:
     timeline: object = None
     inputs: object = None
     snapshots: object = None
+    control: object = None
 
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
@@ -424,6 +425,8 @@ class Integration:
         nonnegative(kernel_us=self.kernel_us)
         from ifsim.model.inputs import Inputs
         from ifsim.serving.snapshots import Snapshots
+        from ifsim.serving.review import Control
+        section(self, "control", Control, False)
         section(self, "snapshots", Snapshots, False)
         section(self, "inputs", Inputs, False)
         section(self, "prefix", Prefix, False)
