@@ -145,6 +145,7 @@ def round_pipeline(full, parts, size, cuda, price):
     from collections import Counter
 
     profiles, groups, program, experts = [], [], [], []
+    traces, summaries = [], []
     times, work = Counter(), Counter()
     width = max(len(a) for a, _, _ in parts)
     for offset in range(0, width, size):
@@ -161,6 +162,10 @@ def round_pipeline(full, parts, size, cuda, price):
             return None
         row = item["_profile"]
         profiles.append([row])
+        if "integrated" in item:
+            summaries.append(item["integrated"])
+        if "integrated_trace" in item:
+            traces.append(item["integrated_trace"])
         program.extend(item["_program"])
         groups.append([x.id for a, _, _ in batch for x in a])
         times.update(item["ops_ms"])
@@ -169,12 +174,18 @@ def round_pipeline(full, parts, size, cuda, price):
             experts.append(item["ep"])
         if item["peak_bytes"] > full["peak_bytes"]:
             full.update(peak_bytes=item["peak_bytes"], peak_stage=item["peak_stage"])
+            if "integrated_memory" in item:
+                full["integrated_memory"] = item["integrated_memory"]
     full.pop("_profile")
     if cuda:
         full["_program"] = program
     else:
         full.pop("_program")
     report = simulate(profiles, 1)
+    if summaries:
+        report["micro_summaries"] = summaries
+    if traces:
+        report["micro_traces"] = traces
     report.update(
         groups=groups,
         serial_ms=sum(sum(x[0]) for x in profiles),

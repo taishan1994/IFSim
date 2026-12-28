@@ -59,16 +59,31 @@ Ring 的一个报文用时为 `T/(P−1)`，按 `step_pairs` 把最终 Attention
 通过 `certify` 约束候选的服务水平与工作量。未开启限制时保留原候选集，日志仍提供 `workload`。示例如下。
 
 ```python
+import ifsim as s
+
+model = s.Model(128, 2, 8, 2, 16, 256, 512, 4096, experts=8, top=2, expert_dim=256)
+device = s.DEVICES["b200"]
+routes = [[list(range(8))], [list(range(8))]]
+variants = {
+    name: dict(integrated=dict(trace=True, routing=dict(
+        routes=routes, replicas=[[0, 1]], overflow=name)))
+    for name in ("drop", "reroute")
+}
 log = []
-results = s.search(model, 2, batches=[1], device=device, max_tpot_ms=30,
-    integrated={"trace": True},
+results = s.search(model, 2, batches=[1], device=device, prompt=16, output=4,
+    max_tpot_ms=30, integrated=True,
     certify={"plans": [{"ep": 2}], "max_itl_ms": 30, "log": log,
+             "variants": variants,
              "workload": {"zero_drop": True, "require_routes": True,
                           "no_truncation": True, "no_downgrade": True,
                           "required_checks": ["integrated.kernels"]}})
+for row in log:
+    print(row["variant"], row["status"], row["cases"]["base"][0]["workload"])
 ```
 
+本例的总意向数为 `2 个 EP 源 × (16 个输入 + 3 个 Decode) × 2 层 × Top-2 = 152`。丢弃方案保留 66 次，缺少 86 次。改派方案执行了全部 152 次，满足零丢弃，仍会记录 86 次改派。
+
 - `max_tpot_ms` 检查每请求平均间隔。`max_itl_ms` 检查所有相邻 Token 的最大差。仅有最大间隔摘要时记录 `max_only`，没有第二个 Token 时返回 `itl_ms=None`、`no_samples` 和样本数 0。旧 TPOT 数值字段保留兼容占位。存在多 Token 且无法核实间隔时严格 ITL 约束会拒绝。
-- `zero_drop` 排除专家分派丢弃和未完成请求，`require_routes` 核对已声明路由的意向与实际数量。64 次意向中完成 24 次，即缺失 40 次。改派可能补满行数，`no_reroute` 可进一步排除改派。
+- `zero_drop` 排除专家分派丢弃和未完成请求，`require_routes` 核对已声明路由的意向与实际数量。另取单层、只输出首 Token 时，64 次意向中完成 24 次，即缺失 40 次。改派可能补满行数，`no_reroute` 可进一步排除改派。
 - `no_truncation` 核对可见的上下文截断和请求输出缺口。`no_downgrade` 排除显式降级、回退及研究者通过 `downgraded_variants` 指定的方案。这里只核验可观测工作量，不推断语义质量。
 - `required_checks` 中的校验必须实际执行并通过，跳过和缺失均记录为 `unchecked`。例如需要逐核凭证时应打开追踪。

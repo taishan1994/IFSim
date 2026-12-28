@@ -991,6 +991,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         original = {r.id:r.output for r in trace}
         for row in reports:
             row["truncated_tokens"] = original[row["id"]] - len(row["token_ms"])
+            if fabric:
+                row["output_truncated_tokens"] = row["truncated_tokens"]
     joint = sorted(set(tt["missed_ids"]+tp["missed_ids"]) | cancelled)
     missed = set(joint)
     good = sum(r.output for r in trace if r.id not in missed)

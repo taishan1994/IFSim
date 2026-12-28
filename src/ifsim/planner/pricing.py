@@ -142,7 +142,8 @@ def observe(fn, args, kw, policy, source):
             legacy.pop("cold", None)
             legacy.setdefault("phase", "prefill")
             legacy.setdefault("repeat", False)
-            fields = {k: v if v is not None else False for k, v in vars(policy).items()}
+            fields = {k: v if v is not None else False for k, v in vars(policy).items()
+                      if not k.startswith("_")}
             fields["routing"] = legacy
             policy = Integration(**fields)
             marker = _policy.set(policy)
@@ -150,6 +151,9 @@ def observe(fn, args, kw, policy, source):
     audit = dict(workers={}, resources={}, service=set())
     token = active.set(audit)
     try:
+        if policy and policy.contract:
+            from ifsim.validation.contracts import traced
+            kw = traced(kw)
         if kw.get("requests") is not None:
             from ifsim.model.inputs import prepare
             kw = prepare(kw, policy, audit)
@@ -157,6 +161,10 @@ def observe(fn, args, kw, policy, source):
         if policy and policy.ledger and hasattr(result, "plan"):
             from ifsim.execution_engine.ownership import attach
             attach(result, kw, policy.ledger)
+        if policy and policy.contract and hasattr(result,"plan"):
+            from ifsim.validation.contracts import attach as certify_path
+            if certify_path(result,kw,policy.contract):
+                applied("contract")
         result = finish(result, policy, source, audit, kw)
         if legacy and hasattr(result, "extensions") and "routing" in result.extensions:
             from ifsim.operators.routing import summarize

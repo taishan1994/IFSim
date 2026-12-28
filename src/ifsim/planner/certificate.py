@@ -46,7 +46,8 @@ def settings(base, variant, case):
             prev = parse(result.get("integrated"))
             if prev is not None:
                 prev = {
-                    k: False if v is None else v for k, v in prev.describe().items()
+                    k: False if v is None and k in prev._explicit_off else v
+                    for k,v in prev.describe().items()
                 }
                 patch = dict(patch, integrated=merge(prev, patch["integrated"]))
         if isinstance(patch.get("pd"), dict) and result.get("pd") is not None:

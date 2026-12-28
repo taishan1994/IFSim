@@ -1,0 +1,28 @@
+{
+  "plans": [
+    {}
+  ],
+  "required": [
+    "operators",
+    "staged",
+    "contract"
+  ],
+  "workload": {
+    "zero_drop": true,
+    "no_truncation": true,
+    "required_checks": [
+      "contract.submissions",
+      "contract.peak",
+      "contract.events"
+    ]
+  },
+  "variants": {
+    "bf16": {
+      "quant": "bf16"
+    },
+    "nvfp4": {
+      "quant": "nvfp4"
+    }
+  },
+  "keep": 1
+}

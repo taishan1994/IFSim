@@ -14,7 +14,7 @@ def phase(summary):
         branches=-summary.get("parallel_saved_ms", 0),
         network=summary.get("network_delta_ms", 0),
     )
-    for key in ("ownership", "overlap", "operators", "inputs", "feedback"):
+    for key in ("ownership", "overlap", "operators", "inputs", "feedback", "prefix"):
         if key + "_delta_ms" in summary:
             effects[key] = summary[key + "_delta_ms"]
     base = summary["base_ms"]
@@ -52,7 +52,10 @@ def schedule(result):
         external = {
             k: v
             for k, v in times.items()
-            if k in result.extensions or k in ("cuda_submit", "kv_reshard")
+            if k in ("cuda_submit", "kv_reshard")
+            or k in result.extensions and (
+                k != "pipeline" or label+"_delta_ms" in result.extensions[k]
+            )
         }
         predicted = row["compiled_ms"] + fsum(external.values())
         row.update(
@@ -61,6 +64,10 @@ def schedule(result):
         row["reconciled"] &= isclose(predicted, duration, abs_tol=1e-8, rel_tol=1e-9)
         data[label] = row
     return data
+
+
+def micro_summaries(row):
+    return (row.get("pipeline") or {}).get("micro_summaries", ())
 
 
 def attribution(result):
@@ -93,7 +100,8 @@ def attribution(result):
                 else "prefill"
             )
         key = str(row["seed"]) + "/" + kind if "seed" in row else kind
-        totals.setdefault(key, Counter()).update(row["integrated"])
+        for s in micro_summaries(row) or [row["integrated"]]:
+            totals.setdefault(key, Counter()).update(s)
         counts[key] += 1
     phases = {k: dict(rounds=counts[k], **phase(v)) for k, v in totals.items()}
     return dict(

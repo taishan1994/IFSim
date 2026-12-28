@@ -7,10 +7,14 @@
 在 `integrated.transactions` 中显式选择跨轮 L2。默认 `state="phase"` 保持既有分阶段策略。`cold` 从空缓存出发，`steady` 先按第一次负载预热一遍，`snapshot` 从 `initial` 读取显式条目。容量单位为 B，速率单位为 GB/s。跨轮模式按位置逐步计算 Decode。
 
 ```python
+import ifsim as s
+
+model = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
+device = s.DEVICES["b200"]
 cfg = dict(state="cold", l2_bytes=4*2**20, l2_gbs=15000, namespace="model-A")
-x = s.predict(model, device=device, integrated={"transactions": cfg})
+x = s.predict(model, device=device, prompt=16, output=4, integrated={"transactions": cfg})
 initial = x.execution["l2_snapshot"]
-y = s.predict(model, device=device,
+y = s.predict(model, device=device, prompt=16, output=4,
               integrated={"transactions": dict(cfg, state="snapshot", initial=initial)})
 ```
 

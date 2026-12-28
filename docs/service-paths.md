@@ -30,6 +30,9 @@ print(r.metrics["inputs"])
 `integrated.host.feedback="async"` 兼容旧的输出 CPU 队列。`"sync"` 将 GPU 选词、跨卡合并与 ID 广播和指定的 `sample_us` 放到提交前。反分词与客户端交付继续异步执行。`sample_us` 只计一次。旧 `experiment.output_path` 和新入口共用选词公式，若同时声明同一段服务会报错。
 
 ```python
+import ifsim as s
+
+m = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
 host = dict(feedback="sync", top_k=32, top_p=0.9, sample_us=100,
     tokenize_us=1, detokenize_us=1000, stream_tokens=2, max_pending_tokens=2)
 x = s.predict(m, requests=[s.Request("a",16,4)], integrated=dict(host=host))
@@ -47,6 +50,9 @@ print(x.requests[0]["device_token_ms"], x.requests[0]["token_ms"])
 `experiment.speculation` 可与 `pd`、`prefix_cache` 或两者组合。Prefill 先交付首 Token，跨池工作等待所需 KV 到达。提议可以使用本地多头、独立小模型或独立 GPU 池。指定 GPU 池时按发送、Draft 执行、接收、目标验证、回滚、提交推进，发送与接收在 PD 的同一时间轴上按 `draft_tx`、`draft_rx` 竞争物理链路。
 
 ```python
+import ifsim as s
+
+m = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
 spec = dict(k=3, nodes=[[0,.6],[0,.4],[1,.8],[2,.4],[3,.5]],
     tree_policy={}, verify_kernel="sparse", draft=m,
     draft_pool=dict(workers=1, device="h100", dynamic_kv=True))

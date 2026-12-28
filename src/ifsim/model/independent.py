@@ -314,6 +314,8 @@ def independent(
         if s + 1 < p.pp:
             heappush(queue, (end, i, index, s + 1))
         else:
+            if policy and policy.ledger:
+                events[-1]["emit"] = dict(emit) if isinstance(emit, dict) else {i: emit}
             if isinstance(emit, dict):
                 for idx, tokens in emit.items():
                     times[idx].extend([end] * tokens)

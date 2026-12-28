@@ -3,7 +3,7 @@
 from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
-from math import ceil
+from math import ceil, fsum
 
 from ifsim.operators.moe import MoEConfig
 from ifsim.operators.attention import AttentionConfig
@@ -1127,14 +1127,22 @@ def predict(
                 applied("prefix")
                 available=1-integration.events.hbm_reserved if integration.events else 1
                 local=prefix_pool.price(program,lanes,work,times,local,base.hbm*available,integration)
+            if integration and integration.ledger and program and (auxiliary or prefix_pool):
+                from ..execution_engine.ownership import late_kernels
+                late_kernels(program, work)
             allocation = []
             if arena and not pooled:
                 local, allocation = charge(local, arena, p.pp)
             peak = max(local, key=lambda x: x.total)
             if peak.total > capacity:
                 return None
+            # In the legacy path CUDA emits a different operation order than
+            # the shape-only estimator. Round contention needs the same exact
+            # clock for both, including on Python versions before 3.12.
+            # Integrated traces already have a common settled event order.
+            duration = sum(times.values()) if integration else fsum(times.values())
             return dict(
-                ms=sum(times.values()),
+                ms=duration,
                 tokens=t,
                 logits_rows=segment.logits_rows,
                 peak_bytes=peak.total,
@@ -1206,7 +1214,8 @@ def predict(
                 costs[rank] = cost
             critical = max(costs, key=lambda i: costs[i]["ms"])
             result = dict(costs[critical])
-            if lifecycle and not pooled:
+            if arena and not pooled and (lifecycle or p.ep > 1):
+                # The slowest rank can differ from the rank with the memory peak.
                 result["integrated_memory"] = [dict(a, rank=i) for i in range(p.ep)
                                                for a in costs[i]["integrated_memory"]]
             if cache_domain or auxiliary:
@@ -1470,6 +1479,8 @@ def predict(
         if cache_domain:
             execution["l2_snapshot"] = cache_domain.snapshot()
         return replace(result, execution=execution)
+    if integration and integration.ledger:
+        execution["integrated_exact_decode"] = exact_decode
     # Decode positions are prompt+1 ... prompt+output-1.
     intervals = []
     dec, dec_work = Counter(), Counter()

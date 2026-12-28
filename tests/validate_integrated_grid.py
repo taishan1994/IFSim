@@ -71,7 +71,9 @@ class IntegratedMatrix(unittest.TestCase):
                         theory=dict(verification=dict(strict=True)),
                     )
                     compact = s.predict(m, **opts, integrated=True)
-                    trace = s.predict(m, **opts, integrated=dict(trace=True))
+                    trace = s.predict(m, **opts, integrated=dict(contract=True))
+                    self.assertEqual(trace.extensions["contract"]["external_commits"], 0)
+                    self.assertIn("contract", trace.pricing["applied"])
                     for key in ("ttft_ms", "tpot_ms", "output_tps"):
                         a, b = getattr(compact, key), getattr(trace, key)
                         self.assertAlmostEqual(a, b, delta=max(1e-12, 1e-9 * a))

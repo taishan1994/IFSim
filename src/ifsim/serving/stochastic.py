@@ -286,6 +286,8 @@ def simulate(agent, requests, **args):
                 "prompt_tokens": sum(x["prompt_tokens"] for x in r.requests),
             }
         )
+        from ifsim.validation.contracts import capture_run
+        capture_run(r,args,runs[-1])
         from ifsim.planner.pool_certificate import capture, task_run
         if capture.get():
             runs[-1].update(task_run(r))

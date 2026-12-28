@@ -72,10 +72,113 @@ def slo_data(markdown):
     return json.dumps(data,separators=(",",":"),allow_nan=False)
 
 
+def acceptance_data(markdown):
+    """Build an offline view. All numeric rows come from the checked-in sweeps."""
+    from collections import Counter
+    from html import escape
+    from math import isfinite, isclose
+
+    root = Path(__file__).parent / "docs/data"
+
+    def read(name):
+        with (root / name).open(encoding="utf-8", newline="") as f:
+            return list(csv.DictReader(f))
+
+    def encode(value):
+        return escape(
+            json.dumps(
+                value, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+            ),
+            quote=True,
+        )
+
+    paths = read("paths-v215.csv")
+    settings = json.loads((root / "paths-v215-settings.json").read_text("utf8"))
+    if set(settings) != {r["setting"] for r in paths}:
+        raise ValueError("path settings do not match the available controls")
+    markdown = markdown.replace("V215_SETTINGS", encode(settings))
+    status = Counter(r["status"] for r in paths)
+    keys = {(r["route"], r["setting"]) for r in paths}
+    if (
+        len(keys) != 384
+        or status != {"checked": 326, "legacy": 8, "unsupported": 50}
+        or any(r["external"] != "0" for r in paths if r["status"] == "checked")
+    ):
+        raise ValueError("update the path acceptance summary")
+    modes = {}
+    for prefix, name in (("", "b200-v215.csv"), ("refined_", "b200-refined-v215.csv")):
+        for mode in ("hardware_aware", "ideal"):
+            modes[prefix + mode] = {"bf16": [], "nvfp4": []}
+        for row in read(name):
+            mode = row["performance_model"]
+            points = modes[prefix + mode][row["quant"]]
+            n = int(row["concurrency"])
+            point = dict(
+                c=n,
+                ttft=float(row["ttft_ms"]),
+                tpot=float(row["tpot_ms"]),
+                itl=float(row["max_itl_ms"]),
+                input=float(row["input_tps"]),
+                output=float(row["output_tps"]),
+                peak=float(row["peak_gib"]),
+            )
+            if prefix and not {"operators", "staged"} <= set(row["applied"].split("|")):
+                raise ValueError("missing refined cost at " + str(row))
+            if not (
+                n == len(points) + 1
+                and 10 * n == int(row["requests"])
+                and int(row["intervals"]) == 10 * n * 1023
+                and all(isfinite(x) and x > 0 for x in point.values())
+                and isclose(point["input"], 8 * point["output"], abs_tol=1e-6)
+                and point["itl"] + 1e-8 >= point["tpot"]
+                and row["status"] in ("accepted", "rejected")
+                and (point["ttft"] <= 2000 and point["tpot"] <= 30)
+                == (row["status"] == "accepted")
+            ):
+                raise ValueError("inconsistent end-to-end grid row " + str(row))
+            points.append(point)
+        for key, label in (("hardware_aware", "硬件感知"), ("ideal", "理想上界")):
+            for quant, series in modes[prefix + key].items():
+                if len(series) != 32:
+                    raise ValueError("expected 32 points per mode and precision")
+                peak = max(
+                    (p for p in series if p["ttft"] <= 2000 and p["tpot"] <= 30),
+                    key=lambda p: p["c"],
+                )
+                line = (
+                    f"|{label}|{quant.upper()}|{peak['c']}|{peak['ttft']:.3f}|"
+                    f"{peak['tpot']:.3f}|{peak['itl']:.3f}|{peak['input']:.2f}|"
+                    f"{peak['output']:.2f}|{peak['peak']:.2f}|"
+                )
+                if line not in markdown:
+                    raise ValueError(f"update the {name} table: {line}")
+    return markdown.replace("V215_PATHS", encode(paths)).replace(
+        "V215_DATA", encode(modes)
+    )
+
+
+def on_template_context(context, template_name, config, **kwargs):
+    # Static error templates normally use a server-root URL. The portable
+    # build keeps 404.html next to index.html, just like an ordinary chapter.
+    if (
+        template_name == "404.html"
+        and not config.use_directory_urls
+        and any(key.split("/")[-1] == "offline" for key in config.plugins)
+    ):
+        context["base_url"] = "."
+    return context
+
+
 def on_page_markdown(markdown, page, **kwargs):
+    if not kwargs.get("config", {}).get("use_directory_urls", True):
+        # Local file builds emit sibling .html pages in the same folder as JS.
+        for asset in ("b200-slo.js", "acceptance.js"):
+            markdown = markdown.replace(f'src="../{asset}"', f'src="./{asset}"')
+    if page.file.src_uri == "acceptance.md":
+        return acceptance_data(markdown)
     if page.file.src_uri == "b200-slo.md":
-        return markdown.replace("SLO_DATA",slo_data(markdown))
-    if page.file.src_uri == "integrated.md":
+        return markdown.replace("SLO_DATA", slo_data(markdown))
+    if page.file.src_uri in ("integrated.md", "service-paths.md", "decision-search.md"):
         # Leave code literals intact when translating inline equations.
         return re.sub(r"```[\s\S]*?```|`[^`\n]*`|\$([^$\n]+)\$",
                       lambda m: convert(m.group(1), display="inline") if m.group(1) else m.group(0), markdown)

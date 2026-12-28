@@ -185,6 +185,7 @@ class PrefixPool:
                             "integrated_hbm_bytes": traffic,
                             "integrated_ms": ms,
                             "integrated_delta_ms": ms,
+                            "integrated_prefix_delta_ms": 1000 * traffic / bw,
                             "integrated_kernels": 1,
                             "local_ms": ms,
                         }
@@ -205,6 +206,6 @@ class PrefixPool:
                         )
         if program.breakdown:
             program.breakdown["kernels"] = trace
-            for field in ("hbm_bytes", "ms", "delta_ms", "kernels", "setup_ms"):
+            for field in ("hbm_bytes", "ms", "delta_ms", "kernels", "setup_ms", "prefix_delta_ms"):
                 program.breakdown["summary"][field] = work["integrated_" + field]
         return local

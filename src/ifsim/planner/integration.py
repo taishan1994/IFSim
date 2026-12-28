@@ -419,8 +419,14 @@ class Integration:
     inputs: object = None
     snapshots: object = None
     control: object = None
+    contract: object = None
 
     def __post_init__(self):
+        # A later candidate/traffic patch can activate an automatic dependency.
+        # Preserve explicit opt-outs without freezing a dormant section as off.
+        object.__setattr__(self, "_explicit_off", frozenset(
+            k for k,v in vars(self).items() if v is False
+        ))
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
         from .pricing import names
@@ -455,7 +461,13 @@ class Integration:
             raise ValueError("backpressure requires streaming timeline")
         if self.arena and self.arena.leases and not self.timeline:
             raise ValueError("leases require timeline")
-        section(self, "ledger", Ledger, bool(self.timeline))
+        from ifsim.validation.contracts import Contract
+        section(self,"contract",Contract,False)
+        if self.contract:
+            object.__setattr__(self,"trace",True)
+            if not self.arena or self.ledger is False:
+                raise ValueError("contract requires arena and event ledger")
+        section(self, "ledger", Ledger, bool(self.timeline or self.contract))
         section(self, "operators", Operators, False)
         from ifsim.operators.routing import Routing
         section(self, "routing", Routing, False)

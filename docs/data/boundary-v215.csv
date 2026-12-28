@@ -1,0 +1,7 @@
+quant,concurrency,requests,performance_model,ttft_ms,tpot_ms,input_tps,output_tps,peak_gib,status,reasons,max_itl_ms,intervals,applied
+bf16,5,50,hardware_aware,1694.32575195,8.68273029,4439.2624932,554.90781165,57.38432217,accepted,,676.04552495,51150,arena|buffering|events|fusion|hardware_aware|integrated|operators|staged|transactions
+bf16,6,60,hardware_aware,2035.48711246,9.12912826,5075.71927258,634.46490907,58.09092617,rejected,base/max_ttft_ms,676.16292348,61380,arena|buffering|events|fusion|hardware_aware|integrated|operators|staged|transactions
+bf16,7,70,hardware_aware,2370.94211589,9.57554077,5654.78398461,706.84799808,58.79753017,rejected,base/max_ttft_ms,676.28032222,71610,arena|buffering|events|fusion|hardware_aware|integrated|operators|staged|transactions
+nvfp4,13,130,hardware_aware,1777.80554561,5.02689186,20157.64481193,2519.70560149,28.73436046,accepted,,273.6963848,132990,arena|buffering|events|fusion|hardware_aware|integrated|operators|staged|transactions
+nvfp4,14,140,hardware_aware,1917.21808858,5.2774913,20702.29541185,2587.78692648,29.44072032,accepted,,273.81374156,143220,arena|buffering|events|fusion|hardware_aware|integrated|operators|staged|transactions
+nvfp4,15,150,hardware_aware,2052.32806731,5.52845881,21197.96038485,2649.74504811,30.14708018,rejected,base/max_ttft_ms,273.93109852,153450,arena|buffering|events|fusion|hardware_aware|integrated|operators|staged|transactions

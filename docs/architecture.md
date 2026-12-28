@@ -15,6 +15,20 @@ v2.0.0 按八个包组织实现。旧版顶层模块和 `extensions` 保留兼�
 | [Planner](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/planner) | 部署预测、候选搜索、SLO、成本与 Pareto 前沿 | evaluate.py、optimization.py、api.py、engine.py、frontier.py、cli.py |
 | [Validation](https://github.com/taishan1994/IFSim/tree/main/src/ifsim/validation) | 解析对照、守恒检查、多种子统计和敏感性 | cases.py、analytical.py、ensemble.py、metrics.py、analysis.py、__init__.py |
 
+### 端到端计价的源码位置
+
+以下路径均相对 `src/ifsim/`。从 `predict` 或 `search` 进入时，先看 [生效策略](work-graph.md)，确认默认、显式覆盖和本次实际使用的能力。定价和搜索都可以用[验收页](acceptance.md)的反例独立复核。
+
+|要追踪的计算|实现模块|公式和示例|
+|---|---|---|
+|算子为何要读写这些字节、经过多少个阶段|`model/inventory.py`、`operators/access.py`、`operators/substeps.py`|[算子执行明细](operator-ledger.md)|
+|哪个 Tile、缓冲区和融合方案胜出|`hardware/cache_state.py`、`hardware/stages.py`、`operators/joint.py`|[访存与内核选择](kernel-choice.md)|
+|专家实际分到多少行、跨卡走哪条链路|`operators/routing.py`、`distributed/paths.py`、`execution_engine/overlap.py`|[部署决策与准入](decisions.md)|
+|何时能发射、提交和回收|`execution_engine/ownership.py`、`execution_engine/clock.py`、`execution_engine/calendar.py`|[时间与资源](event-resources.md)|
+|视觉、LoRA、采样、投机和前缀是否改变可见时刻|`model/inputs.py`、`model/feedback.py`、`serving/packets.py`、`serving/pd_spec.py`、`serving/snapshots.py`|[服务路径](service-paths.md)|
+|调度和搜索为何拒绝或选择某个方案|`serving/deadlines.py`、`serving/review.py`、`planner/pricing.py`、`planner/billing.py`、`planner/screening.py`|[搜索与统计口径](decision-search.md)|
+|时钟、显存、吞吐与约束能否复核|`validation/contracts.py`、`validation/workload.py`、`validation/blind.py`|[八路径验收](acceptance.md)|
+
 ### 一次推演如何跨模块执行
 
 1. Planner 枚举卡数与布局，扣除独立 Draft 池的最大库存。Serving 生成请求与到达，Model 选择实际候选树。

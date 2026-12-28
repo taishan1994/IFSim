@@ -200,6 +200,9 @@ def ensemble(predict, model, plan, options, experiment):
         }
         for s, r in zip(seeds, runs)
     ]
+    from .contracts import capture_run
+    for item, run in zip(data, runs):
+        capture_run(run, options, item)
     if dynamic:
         for item, run in zip(data, runs):
             item.update(

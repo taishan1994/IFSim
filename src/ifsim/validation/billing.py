@@ -143,7 +143,7 @@ def reconcile(x, options):
             "skipped" if ok is None else "checked" if ok else "failed"
         )
 
-    from .attribution import schedule, phase
+    from .attribution import schedule, phase, micro_summaries
 
     if hasattr(x, "stages"):
         records_by_phase = schedule(x)
@@ -154,13 +154,15 @@ def reconcile(x, options):
             else None,
         )
     else:
-        summaries = [t["integrated"] for t in timeline if "integrated" in t]
+        summaries = [s for t in timeline if "integrated" in t
+                     for s in (micro_summaries(t) or [t["integrated"]])]
         check(
             "attribution",
             all(phase(r)["reconciled"] for r in summaries) if summaries else None,
         )
     traces = list(execution.get("integrated_trace", ()))
-    traces.extend(t["integrated_trace"] for t in timeline if t.get("integrated_trace"))
+    traces.extend(trace for t in timeline if t.get("integrated_trace")
+                  for trace in ((t.get("pipeline") or {}).get("micro_traces") or [t["integrated_trace"]]))
     check("kernels", all(map(check_kernel_bill, traces)) if traces else None)
     stages = execution.get("integrated_memory", [])
     pools = [row for t in timeline for row in t.get("integrated_memory", ())]

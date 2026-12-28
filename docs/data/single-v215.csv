@@ -1,0 +1,9 @@
+quant,policy,ttft_ms,tpot_ms,output_tps,peak_bytes,applied
+bf16,auto,260.7971130649186,6.892471338311602,140.04768447200615,57740082176.0,arena|buffering|contract|events|fusion|hardware_aware|integrated|ledger|trace|transactions
+bf16,operators,265.0782404650342,6.892471338311602,139.96573317120877,57740082176.0,arena|buffering|contract|events|fusion|hardware_aware|integrated|ledger|operators|trace|transactions
+bf16,staged,338.95754344870625,6.897283693393228,138.4742107323115,57740082176.0,arena|buffering|contract|events|fusion|hardware_aware|integrated|ledger|operators|staged|trace|transactions
+bf16,joint,338.30126526381287,6.895721962374818,138.51642997766723,57740082176.0,access|arena|buffering|contract|events|fusion|hardware_aware|integrated|joint|ledger|operators|staged|tensors|trace|transactions
+nvfp4,auto,130.56365519738168,2.0170692169223714,466.7220215768391,20908524288.0,arena|buffering|contract|events|fusion|hardware_aware|integrated|ledger|trace|transactions
+nvfp4,operators,134.84478259749721,2.0170692169223714,465.8130962965676,20908524288.0,arena|buffering|contract|events|fusion|hardware_aware|integrated|ledger|operators|trace|transactions
+nvfp4,staged,136.41897922183148,2.0182668230418317,465.22067918963603,20908524288.0,arena|buffering|contract|events|fusion|hardware_aware|integrated|ledger|operators|staged|trace|transactions
+nvfp4,joint,136.41897922183148,2.0169637407700858,465.5026009745115,20908524288.0,access|arena|buffering|contract|events|fusion|hardware_aware|integrated|joint|ledger|operators|staged|tensors|trace|transactions

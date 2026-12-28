@@ -41,6 +41,15 @@ def intervals(req):
                 tpot_samples=sum(r.get("tpot_ms") is not None for r in req))
 
 
+def truncated_tokens(r):
+    """A conversation can drop both input history and a cancelled output tail."""
+    reported=r.get("truncated_tokens",0)
+    missing=max(0,r.get("output",0)-len(r["token_ms"])) if "token_ms" in r else 0
+    if "raw_prompt_tokens" in r:
+        return reported+max(missing,r.get("output_truncated_tokens",0))
+    return max(reported,missing)
+
+
 def qualify(x, opts, results, config, variant):
     ext = getattr(x, "extensions", None) or getattr(x, "metrics", {})
     expert = ext.get("experts") or ext.get("routing") or {}
@@ -53,11 +62,11 @@ def qualify(x, opts, results, config, variant):
         from .billing import reconcile
         checks.update(reconcile(x, opts))
         checks.update(ext.get("theory", {}).get("verification", {}).get("checks", {}))
+        checks.update(ext.get("contract", {}).get("checks", {}))
     for row in results:
         requests = [r for r in getattr(x, "requests", ext.get("client", {}).get("requests", ()))
                     if "seed" not in row or r.get("seed", row["seed"]) == row["seed"]]
-        truncated = sum(r.get("truncated_tokens", 0) + max(0, r.get("output", 0) - len(r["token_ms"]))
-                        if "token_ms" in r else r.get("truncated_tokens", 0) for r in requests)
+        truncated = sum(truncated_tokens(r) for r in requests)
         cancelled = any(r.get("cancelled") for r in requests)
         if cancelled:
             row["failures"].append("cancelled")

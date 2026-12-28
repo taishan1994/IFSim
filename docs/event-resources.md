@@ -34,6 +34,9 @@ print(r.metrics["resource_clock"])
 - `execution.residency.rounds` 按轮列出有效长度、KV、图池和总字节。`integrated_memory` 还区分 `used_bytes`、`reserved_bytes`、额外空洞和尾部连续余量。动态流式 `simultaneous` 默认按需扩展 KV，显式 `kv_lookahead`、推测候选与在途页仍需预留。参数相同的 TP/CP 副本沿用代表卡上界。
 
 ```python
+import ifsim as s
+
+m = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
 cfg = dict(arena=dict(mode="simultaneous", page=256))
 x = s.predict(m, prompt=16, output=4, device=s.DEVICES["b200"], integrated=cfg)
 print(x.execution["residency"])
@@ -50,6 +53,9 @@ print(x.execution["residency"])
 `integrated.network.links` 用 GB/s 描述有向物理链路，`paths` 为业务指定路径。名称相同表示同一容量约束，独立收发需使用不同名称。已有的 GPU 端口、节点 NIC、HBM 和 PD 总带宽继续生效。在旧参数之外增加交换资源，未匹配的路径沿用原拓扑。支持 `tp`、`pp`、`cp`、`ep`、`pd`、`return`、`draft_tx`、`draft_rx`、`import`、`migrate`、`offload`、`prefetch`、`peer` 和通配符 `*`。
 
 ```python
+import ifsim as s
+
+m = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
 pd = s.PDConfig(trace=True, request_count=2, prefill_instances=2, decode_instances=2)
 net = dict(links={"a":0.01, "b":0.01}, paths=[
     dict(kind="pd", src=0, links=["a"]), dict(kind="pd", src=1, links=["b"])])

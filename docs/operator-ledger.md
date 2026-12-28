@@ -32,6 +32,10 @@ Norm 的平方归约和缩放分列。旋转部分每个 Q/K 行执行 `3×rotar
 通过 `integrated.routing` 声明每个 EP 源的有序专家偏好。先按源和 Token 顺序处理容量，再把结果切成 `moe.chunks` 个传输块。每个专家副本的行上限为 `ceil(capacity_factor × 总行数 × TopK / 专家数)`。同一专家有多个驻留 Rank 时取剩余容量充足、当前负载较低的一张卡，同负载优先本地。
 
 ```python
+import ifsim as s
+
+model = s.Model(128, 2, 8, 2, 16, 256, 512, 4096, experts=8, top=2, expert_dim=256)
+device = s.DEVICES["b200"]
 choices = [[list(range(8))], [list(range(8))]]
 cfg = dict(routes=choices, replicas=[[0,1]], overflow="reroute",
            patterns=[dict(phase="decode", step=0, layer=0, routes=[[[2,3]], [[6,7]]])])

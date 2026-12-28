@@ -1,0 +1,7 @@
+{
+  "operators": true,
+  "buffering": {
+    "staged": true
+  },
+  "contract": true
+}
