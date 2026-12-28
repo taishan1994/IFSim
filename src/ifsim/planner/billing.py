@@ -320,6 +320,8 @@ def candidate(result,row,bill):
     from .fine_audit import attach as attach_fine_audit
 
     out = attach_fine_audit(out, result)
+    pricing = getattr(result, "pricing", {}) or {}
+    out["evidence_contract"] = pricing.get("evidence_contract", {})
     if (
         out.get("fine_search", {}).get("enabled")
         and bill.get("cost_per_good") is not None

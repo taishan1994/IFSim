@@ -27,6 +27,8 @@ def point(row, options, watts, hourly):
         if fine.get("enabled") and fine.get("latency_ms") is not None:
             latency = fine["latency_ms"]
         cost = scope["cost_per_good_request"]
+        if fine.get("cost_per_good_request") is not None:
+            cost = fine["cost_per_good_request"]
     elif hasattr(row,"timeline") and "latency_ms" in row.metrics:
         m=row.metrics
         runs=m.get("monte_carlo",{}).get("runs",[])
@@ -156,6 +158,10 @@ def frontier(search, args, options, cases=None, watts=None, hourly=None, only=Tr
         if key not in keys:
             continue
         report = reports[key]
+        pricing = getattr(row, "pricing", {}) or {}
+        report["evidence_contract"] = pricing.get("evidence_contract", {})
+        report["fine_event_replay"] = pricing.get("fine_event_replay", {})
+        report["fine_robust"] = pricing.get("fine_robust", {})
         report["pareto"] = not any(dominates(x, key) for x in keys)
         report["rank_reversals"] = [
             name

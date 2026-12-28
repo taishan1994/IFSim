@@ -634,6 +634,10 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.34 · Frontier 与 Billing 证据消费
+
+鲁棒 Frontier 现在优先使用事件重放后的精细成本，并把 `evidence_contract`、`fine_event_replay` 和 `fine_robust` 写入每个情景报告。统一 Billing 候选也保留同一份证据契约，避免成本搜索重新计算后丢失事件重放来源。
+
 ## v2.24.33 · 多场景鲁棒 SLO、容量搜索与事件证据闭环
 
 事件级重放现在会随每个 certification 场景进入 `record.evidence_contract`，记录场景列表、事件重放场景、`fine_robust`、`fine_search` 和重放摘要。容量搜索也会在 `metrics.capacity` 中同步保存 `evidence_contract`、`fine_robust` 和 `event_replay`，因此容量、成本和多场景 Pareto 结果引用同一份精细证据。该字段是追加字段，旧的 `certificate`、`capacity` 和 `pricing` 字段保持不变。
