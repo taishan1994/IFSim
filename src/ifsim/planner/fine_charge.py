@@ -139,9 +139,14 @@ def apply_metrics(result, options, charge):
         updated["ttft_ms"] = _shift(updated["ttft_ms"], charge["prefill_ms"])
     if "tpot_ms" in updated:
         updated["tpot_ms"] = _shift(updated["tpot_ms"], charge["decode_ms"])
+    total_delta = charge["prefill_ms"] + output * charge["decode_ms"]
+    if "latency_ms" in updated:
+        updated["latency_ms"] = _shift(updated["latency_ms"], total_delta)
+    if "max_gap_ms" in updated:
+        updated["max_gap_ms"] = _shift(updated["max_gap_ms"], charge["decode_ms"])
     elapsed = updated.get("elapsed_ms")
     if isinstance(elapsed, (int, float)):
-        delta = charge["prefill_ms"] + output * charge["decode_ms"]
+        delta = total_delta
         old = max(elapsed, 1e-12)
         updated["elapsed_ms"] = elapsed + delta
         for key in ("output_tps", "goodput_tps", "task_goodput_tps"):
@@ -164,11 +169,26 @@ def apply_metrics(result, options, charge):
             ]
             if cohort and "good" in item:
                 item["good"] = sum(bool(row.get("met")) for row in cohort)
+                if "latency_ms" in item:
+                    item["latency_ms"] = _shift(item["latency_ms"], total_delta)
+                if "ttft_ms" in item:
+                    item["ttft_ms"] = _shift(item["ttft_ms"], charge["prefill_ms"])
+                if "tpot_ms" in item:
+                    item["tpot_ms"] = _shift(item["tpot_ms"], charge["decode_ms"])
                 if traffic is not None:
                     item["good_qps"] = item["good"] / (traffic.duration_ms / 1000)
                     item["success_rate"] = item["good"] / len(cohort)
+                if item["good"] and isinstance(item.get("cost"), (int, float)):
+                    item["cost_per_good_request"] = item["cost"] / item["good"]
             runs.append(item)
         updated["runs"] = runs
+        costs = [
+            row["cost_per_good_request"]
+            for row in runs
+            if isinstance(row.get("cost_per_good_request"), (int, float))
+        ]
+        if costs:
+            updated["cost_per_good_request"] = max(costs)
     fields = {"metrics": updated}
     if isinstance(requests, list):
         fields["requests"] = updated_requests

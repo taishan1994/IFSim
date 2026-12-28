@@ -612,3 +612,8 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 ## v2.24.26 · 精细门控覆盖 Refinement 与 Frontier
 
 `refinement` 和 `frontier` 现在也执行 `fine_robust.require=True` 的统一门控。粗筛阶段把违反精细鲁棒边界的候选降低优先级，精算阶段写入相同的 `fine_robust:<limit>` 原因。Frontier 的基准和情景表只保留通过精细门控的候选，避免精细证据只出现在结果字段而没有参与最终集合。
+
+
+## v2.24.27 · 精细流量汇总一致性
+
+开放流量的精细计价现在同步更新顶层 `latency_ms`、`max_gap_ms`、逐种子 `latency_ms` 和 `cost_per_good_request`。请求轨迹、种子运行记录和成本搜索读取同一套理论增量，旧结果在未开启 `fine_charge` 时保持不变。
