@@ -3,7 +3,12 @@
 from ifsim.hardware.core import positive
 
 
+def _fine(row):
+    return (getattr(row, "pricing", {}) or {}).get("fine_search", {}) or {}
+
+
 def point(row, options, watts, hourly):
+    fine = _fine(row)
     if hasattr(row, "traffic"):
         m = row.metrics
         scope = m["search_metrics"]
@@ -13,6 +18,8 @@ def point(row, options, watts, hourly):
         )
         volume = scope["good_qps"]
         latency = scope["latency_ms"]["p99"]
+        if fine.get("enabled") and fine.get("latency_ms") is not None:
+            latency = fine["latency_ms"]
         cost = scope["cost_per_good_request"]
     elif hasattr(row,"timeline") and "latency_ms" in row.metrics:
         m=row.metrics
@@ -26,6 +33,8 @@ def point(row, options, watts, hourly):
     elif hasattr(row, "extensions"):
         completed = row.plan.requests
         latency = row.ttft_ms + (options.get("output", 128) - 1) * (row.tpot_ms or 0)
+        if fine.get("enabled") and fine.get("latency_ms") is not None:
+            latency = fine["latency_ms"]
         volume = 1000 * completed / latency
         consumed = row.plan.cards * latency
         cost = consumed * hourly / (3600000 * completed) if hourly is not None else None

@@ -7,6 +7,16 @@ def summarize(result, options, pricing):
     ttft = projected.get("ttft_ms", getattr(result, "ttft_ms", None))
     tpot = projected.get("tpot_ms", getattr(result, "tpot_ms", None))
     tps = projected.get("output_tps", getattr(result, "output_tps", None))
+    output = max(0, int(options.get("output", 128)) - 1)
+    latency = (
+        float(ttft) + output * float(tpot)
+        if ttft is not None and tpot is not None
+        else None
+    )
+    elapsed = getattr(result, "elapsed_ms", None)
+    if elapsed is None:
+        metrics = getattr(result, "metrics", {}) or {}
+        elapsed = metrics.get("elapsed_ms")
     objective = options.get("objective", "throughput")
     if objective in ("latency", "ttft"):
         score = -(float(ttft) if ttft is not None else float("inf"))
@@ -21,6 +31,8 @@ def summarize(result, options, pricing):
         ttft_ms=ttft,
         tpot_ms=tpot,
         output_tps=tps,
+        latency_ms=latency,
+        elapsed_ms=elapsed,
         slo=(projection.get("slo") or {}),
         source="unified_fine_search_summary",
     )

@@ -597,3 +597,8 @@ integrated = dict(sensitivity=dict(fine_charge=dict(
 ```
 
 这仍是有限理论网格上的鲁棒筛选，不代表无限随机过程或真实设备的统计保证。
+
+
+## v2.24.24 · 精细 Frontier 延迟
+
+`frontier` 现在读取 `pricing.fine_search.latency_ms`。静态候选使用精细 TTFT 与 TPOT 重新计算请求级端到端延迟，开放流量使用同一精细延迟摘要覆盖基础 P99。没有开启精细计价时沿用原有延迟和成本计算。
