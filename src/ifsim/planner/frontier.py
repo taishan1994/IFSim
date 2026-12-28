@@ -7,6 +7,12 @@ def _fine(row):
     return (getattr(row, "pricing", {}) or {}).get("fine_search", {}) or {}
 
 
+def _fine_allowed(row):
+    from .fine_gate import failures
+
+    return not failures(row)
+
+
 def point(row, options, watts, hourly):
     fine = _fine(row)
     if hasattr(row, "traffic"):
@@ -68,7 +74,7 @@ def frontier(search, args, options, cases=None, watts=None, hourly=None, only=Tr
         positive(hourly=hourly)
         if options.get("traffic") is not None:
             raise ValueError("traffic uses its own hourly price")
-    base = search(*args, **options)
+    base = [row for row in search(*args, **options) if _fine_allowed(row)]
     if not base:
         return []
     profiles = {"base": {}}
@@ -98,7 +104,9 @@ def frontier(search, args, options, cases=None, watts=None, hourly=None, only=Tr
             from ifsim.distributed.topology import Topology
 
             opts["topology"] = Topology(**opts["topology"])
-        rows = base if name == "base" else search(*args, **opts)
+        rows = base if name == "base" else [
+            row for row in search(*args, **opts) if _fine_allowed(row)
+        ]
         table = {}
         for row in rows:
             key = identity(row)

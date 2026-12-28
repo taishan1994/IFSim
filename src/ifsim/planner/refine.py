@@ -59,6 +59,8 @@ def refine(
             else x.ttft_ms + (o.get("output", 128) - 1) * (x.tpot_ms or 0)
         )
 
+    from .fine_gate import failures as fine_failures
+
     queue = []
     seen = set()
     start = len(log)
@@ -98,7 +100,7 @@ def refine(
             try:
                 x = predict(model, p, **dict(o, exact_decode=False))
                 row.update(fast_tps=x.output_tps, midpoint_fits=x.fits)
-                priority = score(x,o)
+                priority = float("inf") if fine_failures(x) else score(x, o)
             except (Incompatible, UnsupportedPrecision) as exc:
                 row.update(estimate_failed=str(exc))
                 priority = float("inf")
@@ -112,9 +114,12 @@ def refine(
         except (Incompatible, UnsupportedPrecision) as e:
             row.update(status="rejected", reason=str(e))
             continue
+        fine_errors = fine_failures(x)
         reason = (
             "memory"
             if not x.fits
+            else fine_errors[0]
+            if fine_errors
             else "ttft"
             if max_ttft_ms is not None and x.ttft_ms > max_ttft_ms
             else "tpot"

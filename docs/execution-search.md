@@ -607,3 +607,8 @@ integrated = dict(sensitivity=dict(fine_charge=dict(
 ## v2.24.25 · 精细流量账本
 
 Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时间，并更新可用的逐种子 `good`、成功率和有效 QPS。这样成本搜索、SLO 检查和单位成本分母不会继续读取未计价的旧请求轨迹。没有请求级时间戳时仍只更新已有指标摘要，不会伪造逐请求数据。
+
+
+## v2.24.26 · 精细门控覆盖 Refinement 与 Frontier
+
+`refinement` 和 `frontier` 现在也执行 `fine_robust.require=True` 的统一门控。粗筛阶段把违反精细鲁棒边界的候选降低优先级，精算阶段写入相同的 `fine_robust:<limit>` 原因。Frontier 的基准和情景表只保留通过精细门控的候选，避免精细证据只出现在结果字段而没有参与最终集合。
