@@ -258,3 +258,18 @@ class Unified(unittest.TestCase):
             self.assertAlmostEqual(record["physical_tps"],record["good_token_tps"])
             winners.append(rows[0].plan.batch)
         self.assertEqual(len(set(winners)),1)
+
+    def test_stability(self):
+        def scan(n):
+            log=[]
+            rows=s.search(pm.M,1,batches=[2],device=pm.B,prompt=16,output=4,traffic=pm.traffic,
+                objective="sustainable_qps",qps_values=[1000,2000],certify=dict(plans=[{}],
+                log=log,stability=dict(windows_ms=[10],min_tail=n,max_slope_qps=0)))
+            return rows,log
+        rows,log=scan(3)
+        self.assertTrue(rows)
+        self.assertEqual(log[0]["qps_grid"]["feasible"],2000)
+        self.assertEqual(log[0]["cases"]["window/10"][0]["stability"]["samples"],10)
+        rows,log=scan(100)
+        self.assertFalse(rows)
+        self.assertEqual(log[0]["qps_grid"]["unresolved"],[1000,2000])

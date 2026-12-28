@@ -105,3 +105,7 @@ control.sequences=True 将角色或 P/D 数量与 Chunk 的组合在每个未来
 ## v2.21.1 · 统一候选和有效吞吐分母
 
 搜索目标 good_token_throughput 令 certify、capacity、frontier 和 refinement 共享逐种子候选记录及最差达标 Token/s 排序。流量按窗口内达标 Token 计，缺少逐 Token 时钟的任务按完成时刻计最终输出。成本与能耗保留到排空的卡时积分，缺失费率保持未知。
+
+## v2.21.2 · 可持续 QPS 与尾部边界
+
+certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗，同时检查积压斜率、P95/P99 和原有成功率。min_tail 默认 100，样本不足保留未决。qps_grid 给出有限搜索网格上的可行最高值和含未决点的上界，不外推长期稳定性。

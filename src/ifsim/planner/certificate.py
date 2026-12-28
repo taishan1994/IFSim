@@ -311,6 +311,12 @@ def certify(
             raise ValueError("unknown blind reference")
     workload = Workload(**cfg.pop("workload", {}))
     from .pricing import Missing, names, origin
+    stability=cfg.pop("stability",None)
+    if stability is not None:
+        from ifsim.validation.stability import Stability
+        if not traffic:
+            raise ValueError("stability requires open traffic")
+        stability=Stability(**stability)
     evidence = cfg.pop("evidence", ())
     required = names(cfg.pop("required", ()))
     if set(workload.downgraded_variants) - set(variants):
@@ -445,6 +451,9 @@ def certify(
     if set(points)&set(cases):
         raise ValueError("ambiguous sensitivity case")
     cases = {"base": {}, **cases, **{k:{} for k in points}}
+    durations={}
+    if stability:
+        durations=stability.expand(cases,traffic.duration_ms)
     rates = qps_values if qps_values is not None else [traffic.qps if traffic else None]
     chunks = (
         chunk_sizes if chunk_sizes is not None else [options.get("prefill_chunk_size")]
@@ -470,6 +479,8 @@ def certify(
         if billing is not None:
             charge(x,rows,metric,limits)
         qualify(x,inputs,rows,workload,variant)
+        if stability:
+            stability.check(x,rows)
         if traffic and not x.metrics.get("tokens",{}).get("met",True):
             for item in rows:
                 item["failures"].append("token_slo")
@@ -532,7 +543,7 @@ def certify(
             if chunk_sizes is not None:
                 opts["prefill_chunk_size"] = chunk
             if traffic:
-                opts["traffic"] = replace(traffic, qps=qps)
+                opts["traffic"] = replace(traffic, qps=qps,duration_ms=durations.get(name,traffic.duration_ms))
             elif multiple and not pooled:
                 opts.update(
                     requests=[
@@ -685,6 +696,8 @@ def certify(
         selected[0][0]["blind"] = evaluate_blind(blind,selected[0],recipes,evaluate,assess,required,
             dict(model=plain(model),cards=cards,limits=limits,billing=billing,objective=objective,
                  workload=plain(workload),required=required))
+    if stability:
+        stability.bounds(log[start:])
     output = []
     for row, (p, inputs) in selected:
         saved = detailed.get(id(row))
