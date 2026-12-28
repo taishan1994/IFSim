@@ -23,7 +23,16 @@ OBJECTIVES = {
     "energy_per_token": "joules_per_token",
     "cost_per_token": "cost_per_token",
 }
-MINIMIZE = {"cost_per_token","joules_per_good","joules_per_token","latency_p99_ms", "cost_per_good", "ttft_ms", "tpot_ms", "peak_bytes"}
+MINIMIZE = {
+    "cost_per_token",
+    "joules_per_good",
+    "joules_per_token",
+    "latency_p99_ms",
+    "cost_per_good",
+    "ttft_ms",
+    "tpot_ms",
+    "peak_bytes",
+}
 
 
 def merge(left, right):
@@ -48,7 +57,7 @@ def settings(base, variant, case):
             if prev is not None:
                 prev = {
                     k: False if v is None and k in prev._explicit_off else v
-                    for k,v in prev.describe().items()
+                    for k, v in prev.describe().items()
                 }
                 patch = dict(patch, integrated=merge(prev, patch["integrated"]))
         if isinstance(patch.get("pd"), dict) and result.get("pd") is not None:
@@ -110,7 +119,11 @@ def summaries(x, o, cards, price, limits):
             ]
             failures = run["violations"].copy()
             if not req:
-                yield dict(seed=seed, arrivals=run["arrivals"], failures=failures or ["no completions"])
+                yield dict(
+                    seed=seed,
+                    arrivals=run["arrivals"],
+                    failures=failures or ["no completions"],
+                )
                 continue
             peak = run.get("peak_bytes", x.metrics["peak_bytes"])
             rows = sample(
@@ -128,8 +141,10 @@ def summaries(x, o, cards, price, limits):
                 check_max=False,
             )
             rows.update(
-                seed=seed, arrivals=run["arrivals"], success=run["success_rate"],
-                hit_rate=run.get("hit_rate", 0)
+                seed=seed,
+                arrivals=run["arrivals"],
+                success=run["success_rate"],
+                hit_rate=run.get("hit_rate", 0),
             )
             if rows["hit_rate"] < limits.get("min_hit_rate", 0):
                 failures.append("min_hit_rate")
@@ -190,6 +205,7 @@ def sample(
     extra_cost=0,
 ):
     from ifsim.validation.workload import intervals
+
     ttft = distribution(r["ttft_ms"] for r in req)
     tpot = distribution(r.get("tpot_ms", r.get("max_gap_ms")) for r in req)
     row = dict(
@@ -280,50 +296,62 @@ def certify(
     dimensions(cards=cards)
     cfg = dict(certify)
     log = cfg.pop("log", [])
-    billing = cfg.pop("billing",{} if objective=="good_token_throughput" else None)
-    from .billing import METRICS, measure, qualify as charge, settings as billing_settings
+    billing = cfg.pop("billing", {} if objective == "good_token_throughput" else None)
+    from .billing import (
+        METRICS,
+        measure,
+        qualify as charge,
+        settings as billing_settings,
+    )
+
     if billing is not None:
         billing = billing_settings(billing)
-    elif objective in ("energy","cost_per_token","energy_per_token"):
+    elif objective in ("energy", "cost_per_token", "energy_per_token"):
         raise ValueError("objective requires billing")
     keep = cfg.pop("keep", None)
     if keep is not None:
         dimensions(keep=keep)
     from ifsim.validation.workload import Workload, qualify
+
     variants = cfg.pop("variants", {"default": {}})
     from .screening import Screening
-    screen = cfg.pop("screening",None)
+
+    screen = cfg.pop("screening", None)
     if screen is not None:
-        if not isinstance(screen,dict):
+        if not isinstance(screen, dict):
             raise ValueError("expected screening settings")
         screen = Screening(**screen)
-    blind = cfg.pop("blind",None)
+    blind = cfg.pop("blind", None)
     from ifsim.validation.blind import Blind, seeds
+
     if "stress_seeds" in cfg:
         if holdout_seeds:
             raise ValueError("stress_seeds replaces holdout_seeds")
         holdout_seeds = seeds(cfg.pop("stress_seeds"))
     if blind is not None:
-        if not traffic or not isinstance(blind,dict) or "seeds" not in blind:
+        if not traffic or not isinstance(blind, dict) or "seeds" not in blind:
             raise ValueError("blind requires open traffic and independent seeds")
         blind = Blind(**blind)
         if blind.reference is not None and blind.reference not in variants:
             raise ValueError("unknown blind reference")
     workload = Workload(**cfg.pop("workload", {}))
     from .pricing import Missing, names, origin
-    stability=cfg.pop("stability",None)
+
+    stability = cfg.pop("stability", None)
     if stability is not None:
         from ifsim.validation.stability import Stability
+
         if not traffic:
             raise ValueError("stability requires open traffic")
-        stability=Stability(**stability)
+        stability = Stability(**stability)
     evidence = cfg.pop("evidence", ())
     required = names(cfg.pop("required", ()))
     if set(workload.downgraded_variants) - set(variants):
         raise ValueError("unknown downgraded variant")
     cases = cfg.pop("cases", {})
     from .envelope import scenarios, vary, report as envelope
-    points = scenarios(cfg.pop("sensitivity",None))
+
+    points = scenarios(cfg.pop("sensitivity", None))
     only = cfg.pop("pareto", False)
     uncertainty = cfg.pop("uncertainty", None)
     if uncertainty is not None and (not traffic or not isinstance(uncertainty, dict)):
@@ -335,8 +363,14 @@ def certify(
     override = "hourly" in cfg
     price = cfg.pop("hourly", traffic.gpu_hourly if traffic else 0)
     if billing is not None and override:
-        billing.setdefault("hourly",price)
-    if not isfinite(price) or price < 0 or objective == "cost" and not price and billing is None:
+        billing.setdefault("hourly", price)
+    if (
+        not isfinite(price)
+        or price < 0
+        or objective == "cost"
+        and not price
+        and billing is None
+    ):
         raise ValueError("provide a valid hourly price")
     limits = {
         k: v
@@ -358,8 +392,8 @@ def certify(
     positive(**limits)
     if billing is not None:
         for k in METRICS:
-            if "max_"+k in cfg:
-                limits["max_"+k] = cfg.pop("max_"+k)
+            if "max_" + k in cfg:
+                limits["max_" + k] = cfg.pop("max_" + k)
         positive(**limits)
     if "max_cost_per_good" in limits and not price and billing is None:
         raise ValueError("cost constraints require hourly")
@@ -385,7 +419,7 @@ def certify(
             raise ValueError("holdout overlaps training seeds")
         selection_seeds = list(traffic.seeds)
         traffic = replace(traffic, seeds=tuple(traffic.seeds) + tuple(holdout_seeds))
-        if blind and set(blind.seeds)&set(traffic.seeds):
+        if blind and set(blind.seeds) & set(traffic.seeds):
             raise ValueError("blind seeds overlap selection or stress seeds")
     elif qps_values is not None or holdout_seeds or objective == "sustainable_qps":
         raise ValueError("qps and seeds require traffic")
@@ -448,12 +482,12 @@ def certify(
             raise ValueError(
                 "unsupported certification options: " + str(sorted(unknown))
             )
-    if set(points)&set(cases):
+    if set(points) & set(cases):
         raise ValueError("ambiguous sensitivity case")
-    cases = {"base": {}, **cases, **{k:{} for k in points}}
-    durations={}
+    cases = {"base": {}, **cases, **{k: {} for k in points}}
+    durations = {}
     if stability:
-        durations=stability.expand(cases,traffic.duration_ms)
+        durations = stability.expand(cases, traffic.duration_ms)
     rates = qps_values if qps_values is not None else [traffic.qps if traffic else None]
     chunks = (
         chunk_sizes if chunk_sizes is not None else [options.get("prefill_chunk_size")]
@@ -473,22 +507,28 @@ def certify(
     start = len(log)
     detailed = {}
 
-    def assess(x,inputs,variant):
-        caps = limits if billing is None else {k:v for k,v in limits.items() if k!="max_cost_per_good"}
-        rows = list(summaries(x,inputs,cards,price,caps))
+    def assess(x, inputs, variant):
+        caps = (
+            limits
+            if billing is None
+            else {k: v for k, v in limits.items() if k != "max_cost_per_good"}
+        )
+        rows = list(summaries(x, inputs, cards, price, caps))
         if billing is not None:
-            charge(x,rows,metric,limits)
-        qualify(x,inputs,rows,workload,variant)
+            charge(x, rows, metric, limits)
+        qualify(x, inputs, rows, workload, variant)
         if stability:
-            stability.check(x,rows)
-        if traffic and not x.metrics.get("tokens",{}).get("met",True):
+            stability.check(x, rows)
+        if traffic and not x.metrics.get("tokens", {}).get("met", True):
             for item in rows:
                 item["failures"].append("token_slo")
         return rows
 
     def evaluate(plan, inputs):
         if billing is not None:
-            return measure(lambda:predict(model,plan,**inputs),inputs,billing,cards)
+            return measure(
+                lambda: predict(model, plan, **inputs), inputs, billing, cards
+            )
         if not agent or traffic:
             return predict(model, plan, **inputs)
         from .pool_certificate import capture
@@ -512,8 +552,20 @@ def certify(
     recipes = {}
     axes = product(layouts, variants, batches or [None], rates, chunks)
     static = not (traffic or pooled or multiple or options.get("requests"))
-    grid = (screen.order(axes,model,options,variants,cards,limits,static,chunk_sizes is not None)
-            if screen else ((item,None) for item in axes))
+    grid = (
+        screen.order(
+            axes,
+            model,
+            options,
+            variants,
+            cards,
+            limits,
+            static,
+            chunk_sizes is not None,
+        )
+        if screen
+        else ((item, None) for item in axes)
+    )
     evaluated = 0
     for (plan, v, b, qps, chunk), screening in grid:
         p = replace(plan, batch=b) if b is not None else plan
@@ -526,15 +578,17 @@ def certify(
         log.append(record)
         if screen:
             record["screening"] = screening
-            screening.update(qps=qps,concurrency=p.requests)
+            screening.update(qps=qps, concurrency=p.requests)
             if agent and not traffic:
                 screening["concurrency"] = None
             if "proof" in screening:
-                record.update(status="pruned",reasons=[screening["proof"]["source"]])
+                record.update(status="pruned", reasons=[screening["proof"]["source"]])
             elif screening.get("pending"):
-                record["status"]="pending"
+                record["status"] = "pending"
         if traffic:
-            record["seed_groups"] = dict(selection=selection_seeds,stress=list(holdout_seeds))
+            record["seed_groups"] = dict(
+                selection=selection_seeds, stress=list(holdout_seeds)
+            )
         base = None
         for name, changes in cases.items():
             opts = settings(options, variants[v], changes)
@@ -543,7 +597,11 @@ def certify(
             if chunk_sizes is not None:
                 opts["prefill_chunk_size"] = chunk
             if traffic:
-                opts["traffic"] = replace(traffic, qps=qps,duration_ms=durations.get(name,traffic.duration_ms))
+                opts["traffic"] = replace(
+                    traffic,
+                    qps=qps,
+                    duration_ms=durations.get(name, traffic.duration_ms),
+                )
             elif multiple and not pooled:
                 opts.update(
                     requests=[
@@ -557,7 +615,7 @@ def certify(
             elif not pooled and opts.get("requests") is None:
                 opts["exact_decode"] = True
             if name in points:
-                opts = vary(opts,*points[name])
+                opts = vary(opts, *points[name])
             spec = (opts.get("experiment") or {}).get("speculation") or {}
             if "seeds" in spec:
                 raise ValueError("use traffic.seeds for paired scenarios")
@@ -567,13 +625,15 @@ def certify(
             if pooled:
                 from .pool_certificate import configure
 
-                need = configure(opts, p, multiple, limits) + (pool_cards(spec["draft_pool"]) if "draft_pool" in spec else 0)
+                need = configure(opts, p, multiple, limits) + (
+                    pool_cards(spec["draft_pool"]) if "draft_pool" in spec else 0
+                )
                 if name == "base":
                     record.update(cards=need)
             if blind:
-                recipes[p,v,qps,chunk,name] = opts,need
+                recipes[p, v, qps, chunk, name] = opts, need
             if screen and record.get("status"):
-                if split and not traffic and name=="base" and not agent:
+                if split and not traffic and name == "base" and not agent:
                     screening["concurrency"] = opts["pd"].concurrency or p.requests
                 continue
             evaluated += 1
@@ -582,16 +642,29 @@ def certify(
                     raise Incompatible("inventory")
                 validate(model, p)
                 r = evaluate(p, opts)
-                provenance = ("case" if "integrated" in changes else
-                              "variant" if "integrated" in variants[v] else
-                              "certify.default" if origin.get() == "omitted" else origin.get())
+                provenance = (
+                    "case"
+                    if "integrated" in changes
+                    else "variant"
+                    if "integrated" in variants[v]
+                    else "certify.default"
+                    if origin.get() == "omitted"
+                    else origin.get()
+                )
                 if hasattr(r, "pricing"):
-                    r.pricing.update(source=provenance,
-                                     missing=sorted(set(required) - set(r.pricing["applied"])))
+                    r.pricing.update(
+                        source=provenance,
+                        missing=sorted(set(required) - set(r.pricing["applied"])),
+                    )
                     record.setdefault("pricing", {})[name] = r.pricing
                     r.pricing["missing"].extend(r.pricing["uncovered"])
-                    from .evidence import missing
-                    r.pricing["missing"].extend(missing(r.pricing,evidence,traffic.seeds if traffic else ()))
+                    from .evidence_api import require
+
+                    contract = require(
+                        r.pricing, evidence, seeds=traffic.seeds if traffic else ()
+                    )
+                    r.pricing["evidence_contract"] = contract["normalized"]
+                    r.pricing["missing"].extend(contract["failures"])
                     if r.pricing["missing"]:
                         raise Missing(r.pricing)
                 elif required or evidence:
@@ -601,21 +674,37 @@ def certify(
                 if name == "base":
                     base, base_inputs = r, opts
                 results = assess(r, opts, v)
-                if name in points and points[name][0]=="hit_rate":
+                if name in points and points[name][0] == "hit_rate":
                     for score in results:
-                        req = [a for a in getattr(r,"requests",()) if not traffic or
-                              a.get("seed")==score.get("seed") and traffic.warmup_ms<=a["arrival_ms"]<traffic.horizon
-                              and a.get("status","completed")=="completed"]
+                        req = [
+                            a
+                            for a in getattr(r, "requests", ())
+                            if not traffic
+                            or a.get("seed") == score.get("seed")
+                            and traffic.warmup_ms <= a["arrival_ms"] < traffic.horizon
+                            and a.get("status", "completed") == "completed"
+                        ]
                         if opts.get("traffic") or opts.get("prefix_cache"):
-                            denom=sum(a.get("prompt",a.get("prompt_tokens",0)) for a in req)
-                            hits=sum(a.get("cache_hit_tokens",a.get("cached_tokens",0)) for a in req)
-                            score["effective_hit_rate"]=hits/denom if denom else None
+                            denom = sum(
+                                a.get("prompt", a.get("prompt_tokens", 0)) for a in req
+                            )
+                            hits = sum(
+                                a.get("cache_hit_tokens", a.get("cached_tokens", 0))
+                                for a in req
+                            )
+                            score["effective_hit_rate"] = (
+                                hits / denom if denom else None
+                            )
                         else:
-                            score["effective_hit_rate"]=opts["cached_tokens"]/opts.get("prompt",512)
-                if screen and name=="base":
+                            score["effective_hit_rate"] = opts[
+                                "cached_tokens"
+                            ] / opts.get("prompt", 512)
+                if screen and name == "base":
                     screening["method"] = "all_positions" if static else "event_replay"
                     if "midpoint_tps" in screening:
-                        screening["error_tps"] = r.output_tps - screening["midpoint_tps"]
+                        screening["error_tps"] = (
+                            r.output_tps - screening["midpoint_tps"]
+                        )
                     if static:
                         screening["decode_positions"] = len(r.decode_intervals)
             except (Incompatible, UnsupportedPrecision) as error:
@@ -627,7 +716,7 @@ def certify(
                     row["holdout"] = row.get("seed") in holdout_seeds
                 record["reasons"].extend(f"{name}/{why}" for why in row["failures"])
             record["cases"][name] = results
-        if record.get("status") in ("pending","pruned"):
+        if record.get("status") in ("pending", "pruned"):
             continue
         if record["reasons"]:
             record.update(status="rejected")
@@ -644,14 +733,30 @@ def certify(
             "cost_per_good",
         )
         if billing is not None:
-            keys = tuple(k for k in keys if k!="cost_per_good") + METRICS + ("good_token_tps",)
+            keys = (
+                tuple(k for k in keys if k != "cost_per_good")
+                + METRICS
+                + ("good_token_tps",)
+            )
         worst = {
-            k: ((max if k in MINIMIZE else min)(x[k] for x in samples)
-                if all(x[k] is not None for x in samples) else None) for k in keys
+            k: (
+                (max if k in MINIMIZE else min)(x[k] for x in samples)
+                if all(x[k] is not None for x in samples)
+                else None
+            )
+            for k in keys
         }
         if billing is not None:
-            record["binding"] = {k:[dict(case=name,seed=x.get("seed")) for name,rows in record["cases"].items()
-                                     for x in rows if x[k]==worst[k]] for k in keys if worst[k] is not None}
+            record["binding"] = {
+                k: [
+                    dict(case=name, seed=x.get("seed"))
+                    for name, rows in record["cases"].items()
+                    for x in rows
+                    if x[k] == worst[k]
+                ]
+                for k in keys
+                if worst[k] is not None
+            }
         concurrency = p.requests
         if split and not traffic and base.pd.concurrency is not None:
             concurrency = base.pd.concurrency
@@ -671,8 +776,8 @@ def certify(
         winners = [(row, r) for row, r in winners if not row["reasons"]]
     keys = {"output_tps", "latency_p99_ms", "peak_bytes", "good_qps", metric}
     if billing is not None:
-        for k in ("cost_per_good","joules_per_good"):
-            if all(r["worst"][k] is not None for r,_ in winners):
+        for k in ("cost_per_good", "joules_per_good"):
+            if all(r["worst"][k] is not None for r, _ in winners):
                 keys.add(k)
     elif price:
         keys.add("cost_per_good")
@@ -683,19 +788,36 @@ def certify(
     selected = [
         pair for pair in sorted(winners, key=ordering) if pair[0]["pareto"] or not only
     ][:keep]
-    envelope(log[start:],points,metric,metric in MINIMIZE)
+    envelope(log[start:], points, metric, metric in MINIMIZE)
     review = {}
     if screen:
         from .screening import summarize
+
         review = summarize(log[start:])
         for item in log[start:]:
             item["coverage"] = review
     if selected and blind:
         from ifsim.validation.blind import evaluate as evaluate_blind
         from .pricing import plain
-        selected[0][0]["blind"] = evaluate_blind(blind,selected[0],recipes,evaluate,assess,required,
-            dict(model=plain(model),cards=cards,limits=limits,billing=billing,objective=objective,evidence=evidence,
-                 workload=plain(workload),required=required))
+
+        selected[0][0]["blind"] = evaluate_blind(
+            blind,
+            selected[0],
+            recipes,
+            evaluate,
+            assess,
+            required,
+            dict(
+                model=plain(model),
+                cards=cards,
+                limits=limits,
+                billing=billing,
+                objective=objective,
+                evidence=evidence,
+                workload=plain(workload),
+                required=required,
+            ),
+        )
     if stability:
         stability.bounds(log[start:])
     output = []
@@ -707,7 +829,7 @@ def certify(
             # A bound on the uncertainty interval or a Pareto filter may
             # remove a higher-ranked entry after the ordinary SLO gates.
             r = evaluate(p, inputs)
-            fresh = assess(r,inputs,row["variant"])
+            fresh = assess(r, inputs, row["variant"])
             if traffic:
                 for item in fresh:
                     item["holdout"] = item.get("seed") in holdout_seeds

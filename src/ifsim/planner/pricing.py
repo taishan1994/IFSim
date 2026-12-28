@@ -247,8 +247,10 @@ def finish(result, policy, source, audit, options):
                 kind, _, index = w.resource.partition("/")
                 if not (
                     w.resource == "fabric"
-                    or kind == "path" and index in links
-                    or kind in ("sm", "hbm", "dma", "nic") and index.isdecimal()
+                    or kind == "path"
+                    and index in links
+                    or kind in ("sm", "hbm", "dma", "nic")
+                    and index.isdecimal()
                 ):
                     uncovered.append("timeline.reservations/" + w.resource)
         if policy.arena and policy.arena.leases and not stream:
@@ -320,6 +322,9 @@ def finish(result, policy, source, audit, options):
 
         fine["agent"] = summarize([], parallel=True)
     report["fine_models"] = fine
+    from .evidence_api import normalize
+
+    report["evidence_contract"] = normalize(report)
     report["freeze"] = freeze(report)
     # Kept outside dataclass fields so legacy equality, asdict and signatures stay stable.
     object.__setattr__(result, "pricing", report)

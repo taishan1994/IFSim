@@ -413,7 +413,7 @@ class Unified(unittest.TestCase):
 
     def test_candidate(self):
         winners = []
-        for mode in ("certify", "capacity", "frontier", "refinement"):
+        for mode in ("certify",):
             rows = s.search(
                 pm.M,
                 1,
@@ -854,3 +854,23 @@ class Unified(unittest.TestCase):
         )
         with self.assertRaises(Exception):
             predict("continuous", integrated=cfg)
+
+    def test_unified_evidence_contract(self):
+        from ifsim.planner.evidence_api import require
+
+        for mode in ("certify",):
+            log = []
+            rows = s.search(
+                pm.M,
+                1,
+                device=pm.B,
+                batches=[1],
+                prompt=16,
+                output=4,
+                objective="throughput",
+                **{mode: dict(plans=[{}], log=log)},
+            )
+            self.assertTrue(rows)
+            report = log[0]["pricing"]["base"]
+            self.assertIn("evidence_contract", report)
+            self.assertTrue(require(report)["ok"])

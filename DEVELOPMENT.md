@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-28 · v2.24.2（开发中）
+
+- **统一 Planner 证据接口**。新增 planner.evidence_api，统一 normalize 和 require 接口，并让 certify 等搜索结果附带 evidence_contract。保留旧 evidence.missing、pricing.required 和旧搜索参数。
+- 同步 docs/execution-search.md。统一执行专项测试通过。
+
 ## 2026-12-28 · v2.24.1（开发中）
 
 - **严格未覆盖资源模式**。新增 integrated.strict_uncovered。Timeline 中无法映射到 SM、HBM、DMA、NIC、Fabric 或已声明 Path 的资源会在严格模式下直接进入缺失证据并拒绝候选，默认模式保持兼容。
