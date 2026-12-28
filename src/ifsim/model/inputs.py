@@ -121,9 +121,16 @@ def prepare(options, policy, audit):
                      old.get("load_gbs",32))
     catalog = {a.id:a for a in cfg.adapters}
     by_id, trace = {}, []
+    dag=any((r.get("parent_id") or r.get("parent_ids")) if isinstance(r,dict) else r.parents for r in requests)
+    assets=audit.setdefault("assets",{})
+    # Reserve a token range disjoint from all actual prompt and generated tokens.
+    marker=1+max((x for item in requests for k in ("token_ids","generated_ids")
+                  for x in ((item if isinstance(item,dict) else vars(item)).get(k) or ())),default=0)
+    ids={}
     for item in requests:
         row = dict(item) if isinstance(item,dict) else {}
-        raw = row.pop("vision",common)
+        parents=(row.get("parent_id") or row.get("parent_ids")) if isinstance(item,dict) else item.parents
+        raw = row.pop("vision",None if parents and not row.get("image_id") else common)
         image = Image(**raw) if raw is not None else None
         encoder = row.pop("encoder",None)
         encoder = Encoder(**encoder) if encoder is not None else None
@@ -134,14 +141,21 @@ def prepare(options, policy, audit):
             raise ValueError(f"unknown adapter {key}")
         if ident is not None and (not isinstance(ident,str) or not ident or not (image or encoder)):
             raise ValueError("image_id requires an image or encoder")
-        if key or image or encoder:
+        if dag and (common or any((i.get("vision") if isinstance(i,dict) else None) for i in requests)) or key or image or encoder:
             n = image.inserted if image else 0
             # No asset identity means no sharing across requests of the same shape.
             signature = [req.cache_namespace, asdict(catalog[key]) if key else None,
                          asdict(image) if image else None, asdict(encoder) if encoder else None,
                          (ident or req.id) if image or encoder else None]
+            code=0
+            if image:
+                asset=json.dumps(signature,sort_keys=True)
+                assets[req.id]=(asset,bool(dag))
+                code=ids.setdefault(asset,marker+len(ids))
+            if dag and not encoder:
+                signature=[req.cache_namespace,signature[1],"dag-images",marker]
             req = replace(req, prompt=req.prompt+n, cache_namespace=json.dumps(signature,sort_keys=True),
-                          token_ids=(0,)*n + req.token_ids if req.token_ids is not None else None)
+                          token_ids=(code,)*n + req.token_ids if req.token_ids is not None else None)
             by_id[req.id] = (image,key,encoder)
         trace.append(req)
     audit["inputs"] = (cfg, by_id, {r.id:r.prompt+r.output-1 for r in trace})
@@ -215,8 +229,15 @@ class Domain:
                     ops.append((0, -1, Kernel("encoder_wait", enc.ready_ms, 0,0,0,())))
                 cross.append((x,enc))
                 contexts[x.id] = enc
-            if image and x.id not in encoded and not x.decode and x.history < image.inserted:
-                images[image] += 1
+            if image and not x.decode:
+                from ifsim.planner.pricing import active as context
+                audit=context.get() or {}
+                template=audit.get("templates",{}).get(x.id,x.id)
+                asset,dag=audit.get("assets",{}).get(template,(x.id,False))
+                token=("asset",asset)
+                if token not in encoded and (dag or x.history<image.inserted):
+                    images[image]+=1
+                encoded.add(token)
             if image or enc:
                 encoded.add(x.id)
 

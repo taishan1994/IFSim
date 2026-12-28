@@ -141,3 +141,16 @@ class Unified(unittest.TestCase):
             x=predict(route,experiment=dict(multimodal=cfg))
             self.assertEqual(x.metrics["inputs"]["loaded_bytes"],4096 if route=="open" else 8192)
             self.assertEqual(sum(sum(e["adapter_rows"].values()) for e in x.metrics["inputs"]["events"]),95)
+
+    def test_dag_images(self):
+        from dataclasses import asdict
+        self.covers("vision",["prefix","agent"],"ttft_ms")
+        for route in ("prefix","agent"):
+            self.assertEqual(pm.run(route,"vision").metrics["inputs"]["image_count"],1)
+            rows=[asdict(x) for x in pm.agent_trace]
+            rows[1]["vision"]=pm.setups["vision"]["experiment"]["multimodal"]["vision"]
+            x=predict(route,requests=rows,**pm.setups["vision"])
+            self.assertEqual(x.metrics["inputs"]["image_count"],2)
+            rows[1]["cache_namespace"]="other"
+            with self.assertRaises(ValueError):
+                predict(route,requests=rows,**pm.setups["vision"])
