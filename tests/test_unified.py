@@ -247,3 +247,14 @@ class Unified(unittest.TestCase):
         self.assertEqual(a[0]["regret"],[0,0,0])
         self.assertEqual(a[0]["selected"],a[0]["sequence"][0][0])
         self.assertEqual(len(a[-1]["sequence"]),1)
+
+    def test_candidate(self):
+        winners=[]
+        for mode in ("certify","capacity","frontier","refinement"):
+            rows=s.search(pm.M,1,batches=[1,2],prompt=16,output=4,device=pm.B,
+                objective="good_token_throughput",**{mode:dict(plans=[{}],keep=1)})
+            record=rows[0].extensions["certificate"]["cases"]["base"][0]["candidate"]
+            self.assertIsNone(record["joules"])
+            self.assertAlmostEqual(record["physical_tps"],record["good_token_tps"])
+            winners.append(rows[0].plan.batch)
+        self.assertEqual(len(set(winners)),1)

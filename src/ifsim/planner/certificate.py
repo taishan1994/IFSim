@@ -14,6 +14,7 @@ from .integration import current, parse
 OBJECTIVES = {
     "throughput": "output_tps",
     "goodput": "good_qps",
+    "good_token_throughput": "good_token_tps",
     "latency": "latency_p99_ms",
     "concurrency": "concurrency",
     "sustainable_qps": "qps",
@@ -279,7 +280,7 @@ def certify(
     dimensions(cards=cards)
     cfg = dict(certify)
     log = cfg.pop("log", [])
-    billing = cfg.pop("billing",None)
+    billing = cfg.pop("billing",{} if objective=="good_token_throughput" else None)
     from .billing import METRICS, measure, qualify as charge, settings as billing_settings
     if billing is not None:
         billing = billing_settings(billing)
@@ -632,7 +633,7 @@ def certify(
             "cost_per_good",
         )
         if billing is not None:
-            keys = tuple(k for k in keys if k!="cost_per_good") + METRICS
+            keys = tuple(k for k in keys if k!="cost_per_good") + METRICS + ("good_token_tps",)
         worst = {
             k: ((max if k in MINIMIZE else min)(x[k] for x in samples)
                 if all(x[k] is not None for x in samples) else None) for k in keys

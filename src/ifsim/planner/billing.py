@@ -298,12 +298,34 @@ def measure(call, options, config, cards=None):
     return x
 
 
+def candidate(result,row,bill):
+    """Common record. Keep cohort billing separate from in-window emissions."""
+    cfg=getattr(result,"traffic",None)
+    if cfg:
+        span=cfg.duration_ms
+        good=[r for r in getattr(result,"tasks",result.requests)
+              if r["seed"]==bill["seed"] and r.get("met")]
+        emitted=sum(sum(cfg.warmup_ms<=t<cfg.horizon for t in r["token_ms"])
+                    if "token_ms" in r else
+                    (r.get("final_tokens",r.get("output",0)) if cfg.warmup_ms<=r["end_ms"]<cfg.horizon else 0)
+                    for r in good)
+    else:
+        span=bill["elapsed_ms"]
+        emitted=bill["good_tokens"]
+    basis=bill["basis"]
+    return dict(window_ms=span,physical_tps=row.get("output_tps"),good_tokens=emitted,
+                good_token_tps=1000*emitted/span if span else 0.,
+                card_ms=sum(bill["card_ms"][basis].values()),basis=basis,
+                joules=bill["joules"][basis],cost=bill["cost"][basis])
+
+
 def qualify(result, rows, objective, limits):
     bills = (result.metrics if hasattr(result, "metrics") else result.extensions)[
         "billing"
     ]
     for row, bill in zip(rows, bills, strict=True):
-        row.update(billing=bill, **{k: bill[k] for k in METRICS})
+        record=candidate(result,row,bill)
+        row.update(candidate=record,good_token_tps=record["good_token_tps"],billing=bill, **{k: bill[k] for k in METRICS})
         for k in METRICS:
             cap = limits.get("max_" + k)
             if (cap is not None or k == objective) and bill[k] is None:

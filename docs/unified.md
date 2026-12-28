@@ -101,3 +101,7 @@ arena.retire_us 在真实批次完成后继续保留本轮附加工作区地址�
 ## v2.21.0 · 滚动预测复核完整动作序列
 
 control.sequences=True 将角色或 P/D 数量与 Chunk 的组合在每个未来窗口做笛卡尔积，用相同因果预测和独立事件时钟回放完整序列，执行第一个动作后滚动重算。超出 max_sequences 明确拒绝，check_all 可核对短名单在当前动作域内的差距。
+
+## v2.21.1 · 统一候选和有效吞吐分母
+
+搜索目标 good_token_throughput 令 certify、capacity、frontier 和 refinement 共享逐种子候选记录及最差达标 Token/s 排序。流量按窗口内达标 Token 计，缺少逐 Token 时钟的任务按完成时刻计最终输出。成本与能耗保留到排空的卡时积分，缺失费率保持未知。
