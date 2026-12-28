@@ -58,6 +58,9 @@ def leases(cost, cfg, start, end, capacity):
             continue
         extra = sweep(active, cfg.page)
         total = row["peak_bytes"] + extra["extent"]
+        row["extra_extent_bytes"] += extra["extent"]
+        row["extra_live_bytes"] += extra["peak"]
+        row["holes_bytes"] += extra["extent"] - extra["peak"]
         row.update(lease_extent_bytes=extra["extent"], lease_peak_bytes=extra["peak"])
         if total > capacity:
             release = min(release, min(a["end"] + a["delay_ms"] for a in active))

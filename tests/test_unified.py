@@ -50,3 +50,10 @@ class Unified(unittest.TestCase):
             self.assertIn(flag,x.pricing["applied"])
             self.assertTrue(any(e["capability"]==flag for e in x.pricing["evidence"]))
             self.assertNotIn(flag,pm.run(route,"priced").pricing["applied"])
+
+    def test_lease(self):
+        for route in ("stream","continuous"):
+            cfg=dict(arena=dict(mode="simultaneous",leases=[dict(storage="x",bytes=4194304,start=0,end=10)]),contract=True)
+            x=predict(route,cfg)
+            self.assertTrue(x.metrics["contract"]["memory"]["checked"])
+            self.assertEqual(x.timeline[0]["integrated_memory"][0]["lease_extent_bytes"],4194304)
