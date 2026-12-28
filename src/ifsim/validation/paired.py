@@ -13,6 +13,12 @@ METRICS = (
     "tpot_ms",
     "latency_p99_ms",
     "cost_per_good",
+    "joules_per_good",
+    "joules_per_token",
+    "cost_per_token",
+    "queue_trend",
+    "drain_ms",
+    "loss_rate",
 )
 
 

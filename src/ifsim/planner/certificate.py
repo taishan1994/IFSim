@@ -289,6 +289,18 @@ def certify(
         dimensions(keep=keep)
     from ifsim.validation.workload import Workload, qualify
     variants = cfg.pop("variants", {"default": {}})
+    blind = cfg.pop("blind",None)
+    from ifsim.validation.blind import Blind, seeds
+    if "stress_seeds" in cfg:
+        if holdout_seeds:
+            raise ValueError("stress_seeds replaces holdout_seeds")
+        holdout_seeds = seeds(cfg.pop("stress_seeds"))
+    if blind is not None:
+        if not traffic or not isinstance(blind,dict) or "seeds" not in blind:
+            raise ValueError("blind requires open traffic and independent seeds")
+        blind = Blind(**blind)
+        if blind.reference is not None and blind.reference not in variants:
+            raise ValueError("unknown blind reference")
     workload = Workload(**cfg.pop("workload", {}))
     from .pricing import Missing, names, origin
     required = names(cfg.pop("required", ()))
@@ -354,7 +366,10 @@ def certify(
             raise ValueError("traffic owns arrivals and batches")
         if set(holdout_seeds) & set(traffic.seeds):
             raise ValueError("holdout overlaps training seeds")
+        selection_seeds = list(traffic.seeds)
         traffic = replace(traffic, seeds=tuple(traffic.seeds) + tuple(holdout_seeds))
+        if blind and set(blind.seeds)&set(traffic.seeds):
+            raise ValueError("blind seeds overlap selection or stress seeds")
     elif qps_values is not None or holdout_seeds or objective == "sustainable_qps":
         raise ValueError("qps and seeds require traffic")
     if multiple and options.get("requests") is not None:
@@ -470,6 +485,7 @@ def certify(
         )
 
     seen = set()
+    recipes = {}
     for plan, v, b, qps, chunk in product(
         layouts, variants, batches or [None], rates, chunks
     ):
@@ -481,6 +497,8 @@ def certify(
             plan=vars(p).copy(), variant=v, qps=qps, chunk=chunk, cases={}, reasons=[]
         )
         log.append(record)
+        if traffic:
+            record["seed_groups"] = dict(selection=selection_seeds,stress=list(holdout_seeds))
         base = None
         for name, changes in cases.items():
             opts = settings(options, variants[v], changes)
@@ -514,6 +532,8 @@ def certify(
                 need = configure(opts, p, multiple, limits) + (pool_cards(spec["draft_pool"]) if "draft_pool" in spec else 0)
                 if name == "base":
                     record.update(cards=need)
+            if blind:
+                recipes[p,v,qps,chunk,name] = opts,need
             try:
                 if need > cards:
                     raise Incompatible("inventory")
@@ -598,6 +618,12 @@ def certify(
     selected = [
         pair for pair in sorted(winners, key=ordering) if pair[0]["pareto"] or not only
     ][:keep]
+    if selected and blind:
+        from ifsim.validation.blind import evaluate as evaluate_blind
+        from .pricing import plain
+        selected[0][0]["blind"] = evaluate_blind(blind,selected[0],recipes,evaluate,assess,required,
+            dict(model=plain(model),cards=cards,limits=limits,billing=billing,objective=objective,
+                 workload=plain(workload),required=required))
     output = []
     for row, (p, inputs) in selected:
         saved = detailed.get(id(row))
