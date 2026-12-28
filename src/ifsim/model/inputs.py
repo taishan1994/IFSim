@@ -122,6 +122,7 @@ def prepare(options, policy, audit):
     catalog = {a.id:a for a in cfg.adapters}
     by_id, trace = {}, []
     dag=any((r.get("parent_id") or r.get("parent_ids")) if isinstance(r,dict) else r.parents for r in requests)
+    image_dag=dag and bool(common or any(isinstance(i,dict) and i.get("vision") for i in requests))
     assets=audit.setdefault("assets",{})
     # Reserve a token range disjoint from all actual prompt and generated tokens.
     marker=1+max((x for item in requests for k in ("token_ids","generated_ids")
@@ -141,7 +142,7 @@ def prepare(options, policy, audit):
             raise ValueError(f"unknown adapter {key}")
         if ident is not None and (not isinstance(ident,str) or not ident or not (image or encoder)):
             raise ValueError("image_id requires an image or encoder")
-        if dag and (common or any((i.get("vision") if isinstance(i,dict) else None) for i in requests)) or key or image or encoder:
+        if image_dag or key or image or encoder:
             n = image.inserted if image else 0
             # No asset identity means no sharing across requests of the same shape.
             signature = [req.cache_namespace, asdict(catalog[key]) if key else None,
@@ -151,6 +152,8 @@ def prepare(options, policy, audit):
             if image:
                 asset=json.dumps(signature,sort_keys=True)
                 assets[req.id]=(asset,bool(dag))
+                if ident is None:
+                    audit.setdefault("anonymous_images",set()).add(req.id)
                 code=ids.setdefault(asset,marker+len(ids))
             if dag and not encoder:
                 signature=[req.cache_namespace,signature[1],"dag-images",marker]
@@ -172,8 +175,8 @@ class Pending:
         self.owner.objects[self.key] = self.snapshot
         report = active.get()
         if self.bill.get("dynamic"):
-            report.setdefault("dynamic_events",[]).append(dict(worker=self.key,ids=self.bill["ids"],**self.bill["dynamic"]))
-        if not report or not report.get("inputs"):
+            report.setdefault("dynamic_events",[]).append(dict(worker=self.key,ids=self.bill["ids"],phase=self.bill["phase"],seed=report.get("arrival_seed"),**self.bill["dynamic"]))
+        if not report or not report.get("inputs") or not self.bill["owners"]["inputs"]:
             return
         applied("inputs")
         if report is not None:
@@ -220,10 +223,12 @@ class Domain:
                         if self.dynamic else ([],{}))
         load, evicted = 0, []
         phase = "decode" if all(x.decode for x in lanes) else "prefill"
+        owners=dict(lora=[],vision=[],inputs=[])
         for x in lanes:
             image, key, enc = self.requests.get(x.id,(None,None,None))
             if key:
                 active[key] += x.query
+                owners["lora"].append(x.id)
             if enc:
                 if x.id not in encoded and not x.decode and enc.ready_ms:
                     ops.append((0, -1, Kernel("encoder_wait", enc.ready_ms, 0,0,0,())))
@@ -234,9 +239,12 @@ class Domain:
                 audit=context.get() or {}
                 template=audit.get("templates",{}).get(x.id,x.id)
                 asset,dag=audit.get("assets",{}).get(template,(x.id,False))
-                token=("asset",asset)
+                if template in audit.get("anonymous_images",()):
+                    asset=(asset,x.id)
+                token=("asset",asset,audit.get("asset_domains",{}).get(x.id))
                 if token not in encoded and (dag or x.history<image.inserted):
                     images[image]+=1
+                    owners["vision"].append(x.id)
                 encoded.add(token)
             if image or enc:
                 encoded.add(x.id)
@@ -315,7 +323,8 @@ class Domain:
             program.settled = path
         duration = sum(k.ms for _,_,k in ops)
         volume = sum(k.hbm for _,_,k in ops)
-        bill = dict(ms=duration, ids=[x.id for x in lanes], image_count=sum(i.images*n for i,n in images.items()),
+        owners["inputs"]=list(dict.fromkeys(owners["vision"]+owners["lora"]+[x.id for x,_ in cross]))
+        bill = dict(owners=owners,phase="mixed" if len({x.decode for x in lanes})>1 else phase,ms=duration, ids=[x.id for x in lanes], image_count=sum(i.images*n for i,n in images.items()),
                     inserted_tokens=sum(i.inserted*n for i,n in images.items()),
                     loaded_bytes=load, resident=resident, evicted=evicted,
                     adapter_rows=dict(active), cross_rows=sum(x.query for x,_ in cross),
@@ -334,7 +343,7 @@ class Domain:
                 program.breakdown["auxiliary"] = bill
                 program.breakdown["kernels"].extend(
                     dict(stage=i, layer=j, name=k.name, ms=k.ms, hbm_bytes=k.hbm,
-                         local_bytes=0, remote_bytes=0, shape=k.shape, matrix=bool(k.shape),
+                         local_bytes=k.local, remote_bytes=k.remote, path_bytes=getattr(k,"path_bytes",{}),shape=k.shape, matrix=bool(k.shape),
                          origin=(k.name,)) for i,j,k in ops)
         memory = [replace(m, weights=m.weights+weights[i], activation=max(m.activation,scratch[i]),
                           cache=m.cache+cache[i]) for i,m in enumerate(local)]

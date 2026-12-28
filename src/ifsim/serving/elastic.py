@@ -41,6 +41,10 @@ def workload(cfg, seed, prompt, output, cache, requests, agent):
         for r in nodes:
             t, root = arrivals[int(r.id.split("/", 1)[0])]
             owners[r.id] = t.name
+            from ifsim.planner.pricing import active
+            audit=active.get()
+            if audit and audit.get("assets"):
+                audit.setdefault("asset_domains",{})[r.id]=namespace(t,r.cache_namespace)
             trace.append(
                 replace(
                     r,
@@ -576,6 +580,9 @@ def simulate_pd(
         cards = len(cfg.role_pool.initial) * plan.cards
     runs, events, reports, tasks = [], [], [], []
     for seed in cfg.seeds:
+        from ifsim.planner.pricing import active as audit
+        if audit.get():
+            audit.get()["arrival_seed"]=seed
         trace, owners, info = workload(cfg, seed, prompt, output, cache, requests, agent)
         ctrl = controller(cfg, seed, owners)
         ctrl.shape = prompt, output

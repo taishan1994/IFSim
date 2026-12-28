@@ -218,6 +218,10 @@ class AgentConfig:
                     label = f"{copy}/{i}/{k}"
                     from ifsim.planner.pricing import active
                     audit = active.get()
+                    namespace=r.cache_namespace
+                    if audit and audit.get("anonymous_images"):
+                        import json
+                        namespace=json.dumps([namespace,"copy",copy])
                     if audit and audit.get("inputs"):
                         _, catalog, ends = audit["inputs"]
                         if k in catalog:
@@ -233,6 +237,7 @@ class AgentConfig:
                         replace(
                             r,
                             id=label,
+                            cache_namespace=namespace,
                             parent_id=None,
                             parent_ids=parents,
                             tool_delays=delays,

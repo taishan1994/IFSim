@@ -646,6 +646,8 @@ def replay(
                     "service_ms": service,
                 },
             )
+            if pattern:
+                cost["microbatch_cap"]=size
             pending[d] = {}
             if joint:
                 dma.pipeline(cost, now, background)

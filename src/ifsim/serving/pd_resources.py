@@ -52,7 +52,7 @@ class RoundClock:
         for key, demand in demands(
             resources, self.unit, self.worker, stage, op, self.scale
         ):
-            self.keys.append((key, min(capacities[key], demand)))
+            self.keys.append((key, demand if not capacities[key] else min(capacities[key], demand)))
             if residual is not None:
                 residual[key] = capacities[key] - min(
                     demand, capacities[key] * (1 - share)
@@ -144,6 +144,45 @@ def arbitrate(
     return rates, samples
 
 
+def ceilings(capacities, flows, windows, now, split, p, d):
+    """Translate endpoint reservations to the same constraints as PD/Draft/cache DMA."""
+    load=defaultdict(float)
+    edge=float("inf")
+    for w in windows:
+        if w.start_ms<=now<w.end_ms:
+            load[w.resource]+=w.fraction
+        for boundary in (w.start_ms,w.end_ms):
+            if boundary>now:
+                edge=min(edge,boundary-now)
+    limits=dict(capacities)
+    for key,value in capacities.items():
+        if isinstance(key,str):
+            fraction=load.get(key,0.)
+        elif len(key)==3 and key[0] in ("read","write"):
+            side,worker,local=key
+            gpu=(split if side=="write" else 0)+worker*(p if side=="read" else d).plan.cards+local
+            fraction=load.get(f"hbm/{gpu}",0.)
+        else:
+            fraction=0.
+        limits[key]=value*max(0.,1-fraction)
+    # Limit only transfer users for DMA/NIC reservations, never unrelated arithmetic.
+    result=[]
+    for item in flows:
+        req=dict(item[2])
+        for key,volume in item[2].items():
+            if not isinstance(key,tuple) or len(key)!=3 or key[0] not in ("read","write"):
+                continue
+            side,worker,local=key
+            gpu=(split if side=="write" else 0)+worker*(p if side=="read" else d).plan.cards+local
+            for kind in ("dma","nic"):
+                name=f"{kind}/{gpu}"
+                if name in load:
+                    limits[name]=capacities["fabric"]*max(0.,1-load[name])
+                    req[name]=req.get(name,0.)+volume
+        result.append([item[0],item[1],req])
+    return result,limits,edge
+
+
 def external(clocks, windows, now):
     """Piecewise external service ceilings, with a lease fence before dispatch."""
     edge=float("inf")
@@ -156,7 +195,7 @@ def external(clocks, windows, now):
         load=defaultdict(float)
         for w in windows:
             kind,_,index=w.resource.partition("/")
-            if not index.isdecimal() or not origin<=int(index)<origin+c.unit.plan.cards:
+            if kind not in ("sm","hbm") or not index.isdecimal() or not origin<=int(index)<origin+c.unit.plan.cards:
                 continue
             for t in (w.start_ms,w.end_ms):
                 if t>now:

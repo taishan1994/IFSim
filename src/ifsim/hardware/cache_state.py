@@ -121,7 +121,7 @@ class Preview:
     def __init__(self, domain, replica, rank, lanes):
         self.domain = domain
         self.prefix = f"{replica}/{rank}/"
-        self.history = {l.id:l.history for l in lanes} or {"static":1}
+        self.history = {l.id:getattr(l,"history",1) for l in lanes} or {"static":1}
         self.lanes = tuple(l.id for l in lanes) or ("static",)
         self.devices = {}
         self.before = {}
@@ -175,9 +175,11 @@ class Preview:
         # KV is read-only here. New KV writes are already in the operator bill;
         # only the explicitly read history is retained under the request ID.
         if history or state:
-            ids = self.lanes
+            ids = x.demand.owners or self.lanes
             for tag, size in (("history", history), ("state", state)):
-                weights=self.history if tag=="history" and any(self.history.values()) else dict.fromkeys(ids,1)
+                weights={k:self.history[k] for k in ids}
+                if tag!="history" or not any(weights.values()):
+                    weights=dict.fromkeys(ids,1)
                 for lane,amount in partition(int(size),weights):
                     base=f"{ns}/{tag}/{x.layer}/{x.op.name}/{lane}"
                     if amount:

@@ -201,7 +201,7 @@ class CacheFabric:
                 }
             )
         for t, rate in zip(tasks, rates[len(self.pd) :]):
-            if t.flow[1] / rate > dt + 1e-10:
+            if not rate or t.flow[1] / rate > dt + 1e-10:
                 t.flow[1] -= dt * rate
                 continue
             t.end = now + dt

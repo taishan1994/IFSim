@@ -1208,10 +1208,10 @@ def predict(
             sources = tuple(sum(x.query for x in lanes) for lanes, _, _ in parts)
             stages = [] if moe else None
             costs = {}
+            owners=tuple(tuple((l.id,l.history+j,j) for l in group for j in range(l.query))
+                         for group,_,_ in parts) if routes and routes.request_routes else ()
             for rank in sorted(range(p.ep), key=lambda i: not sources[i]):
                 lanes, pages, paused = parts[rank]
-                owners=tuple(tuple((l.id,l.history+j,j) for l in group for j in range(l.query))
-                             for group,_,_ in parts) if routes and routes.request_routes else ()
                 cost = evaluate_rank(
                     rank, lanes, pages, paused, sources, step, stages, algorithm, owners
                 )

@@ -418,6 +418,9 @@ def simulate(model, plan, options, experiment, policy):
 
         extra = pool_cards(spec["draft_pool"]) if spec and "draft_pool" in spec else 0
         for seed in cfg.seeds:
+            from ifsim.planner.pricing import active as audit
+            if audit.get():
+                audit.get()["arrival_seed"]=seed
             arrivals = bind_arrivals(list(cfg.generate(seed, prompt, output)),seed)
             fleet = Fleet(cfg, plan, model, weights, shard, opts, seed, arrivals)
             fleet.extra_cards = extra

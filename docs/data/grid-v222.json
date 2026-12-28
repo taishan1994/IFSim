@@ -1,0 +1,182 @@
+{
+  "b200": {
+    "reference": "b200-v215.csv",
+    "version": "2.22.0",
+    "sha256_lf": "46f196a137ba3b2c082161a4041b914bd7b46fa67d159e233f13e5d5e71eaf82",
+    "identical_rows": 128,
+    "requests": 21120,
+    "intervals": 21605760,
+    "comparison": {
+      "bf16/ideal": {
+        "previous": {
+          "max_c": 9,
+          "best_c": 9,
+          "output_tps": 953.13959531
+        },
+        "current": {
+          "max_c": 9,
+          "best_c": 9,
+          "output_tps": 953.13959531
+        },
+        "changes": 0,
+        "max_delta": {
+          "ttft_ms": 0.0,
+          "tpot_ms": 0.0,
+          "input_tps": 0.0,
+          "output_tps": 0.0,
+          "peak_gib": 0.0
+        }
+      },
+      "bf16/hardware_aware": {
+        "previous": {
+          "max_c": 7,
+          "best_c": 7,
+          "output_tps": 747.64053529
+        },
+        "current": {
+          "max_c": 7,
+          "best_c": 7,
+          "output_tps": 747.64053529
+        },
+        "changes": 0,
+        "max_delta": {
+          "ttft_ms": 0.0,
+          "tpot_ms": 0.0,
+          "input_tps": 0.0,
+          "output_tps": 0.0,
+          "peak_gib": 0.0
+        }
+      },
+      "nvfp4/ideal": {
+        "previous": {
+          "max_c": 28,
+          "best_c": 28,
+          "output_tps": 3994.86909991
+        },
+        "current": {
+          "max_c": 28,
+          "best_c": 28,
+          "output_tps": 3994.86909991
+        },
+        "changes": 0,
+        "max_delta": {
+          "ttft_ms": 0.0,
+          "tpot_ms": 0.0,
+          "input_tps": 0.0,
+          "output_tps": 0.0,
+          "peak_gib": 0.0
+        }
+      },
+      "nvfp4/hardware_aware": {
+        "previous": {
+          "max_c": 15,
+          "best_c": 15,
+          "output_tps": 2689.7884681
+        },
+        "current": {
+          "max_c": 15,
+          "best_c": 15,
+          "output_tps": 2689.7884681
+        },
+        "changes": 0,
+        "max_delta": {
+          "ttft_ms": 0.0,
+          "tpot_ms": 0.0,
+          "input_tps": 0.0,
+          "output_tps": 0.0,
+          "peak_gib": 0.0
+        }
+      }
+    }
+  },
+  "b200-refined": {
+    "reference": "b200-refined-v215.csv",
+    "version": "2.22.0",
+    "sha256_lf": "5faef4d56f32e3c0162f21c386a29c43eb4c8b9de4ca9802d6acbc69afde7016",
+    "identical_rows": 128,
+    "requests": 21120,
+    "intervals": 21605760,
+    "comparison": {
+      "bf16/ideal": {
+        "previous": {
+          "max_c": 9,
+          "best_c": 9,
+          "output_tps": 949.62124289
+        },
+        "current": {
+          "max_c": 9,
+          "best_c": 9,
+          "output_tps": 949.62124289
+        },
+        "changes": 0,
+        "max_delta": {
+          "ttft_ms": 0.0,
+          "tpot_ms": 0.0,
+          "input_tps": 0.0,
+          "output_tps": 0.0,
+          "peak_gib": 0.0
+        }
+      },
+      "bf16/hardware_aware": {
+        "previous": {
+          "max_c": 5,
+          "best_c": 5,
+          "output_tps": 554.90781165
+        },
+        "current": {
+          "max_c": 5,
+          "best_c": 5,
+          "output_tps": 554.90781165
+        },
+        "changes": 0,
+        "max_delta": {
+          "ttft_ms": 0.0,
+          "tpot_ms": 0.0,
+          "input_tps": 0.0,
+          "output_tps": 0.0,
+          "peak_gib": 0.0
+        }
+      },
+      "nvfp4/ideal": {
+        "previous": {
+          "max_c": 27,
+          "best_c": 27,
+          "output_tps": 3895.79939546
+        },
+        "current": {
+          "max_c": 27,
+          "best_c": 27,
+          "output_tps": 3895.79939546
+        },
+        "changes": 0,
+        "max_delta": {
+          "ttft_ms": 0.0,
+          "tpot_ms": 0.0,
+          "input_tps": 0.0,
+          "output_tps": 0.0,
+          "peak_gib": 0.0
+        }
+      },
+      "nvfp4/hardware_aware": {
+        "previous": {
+          "max_c": 14,
+          "best_c": 14,
+          "output_tps": 2587.78692648
+        },
+        "current": {
+          "max_c": 14,
+          "best_c": 14,
+          "output_tps": 2587.78692648
+        },
+        "changes": 0,
+        "max_delta": {
+          "ttft_ms": 0.0,
+          "tpot_ms": 0.0,
+          "input_tps": 0.0,
+          "output_tps": 0.0,
+          "peak_gib": 0.0
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
 """Finite-buffer event recurrence for the GEMM K loop. All times are ms."""
 
 from math import ceil
+from functools import lru_cache
 
 
 def schedule(tiles, buffers, queue, latency=0., *, trace=False):
@@ -31,18 +32,31 @@ def schedule(tiles, buffers, queue, latency=0., *, trace=False):
 
 
 def service(cfg, k, tk, buffers, load, conversion, onchip, tensor, vector, store, *, padded, trace=False):
+    args=(cfg.loader_fraction,cfg.tail,cfg.queue_depth,cfg.latency_us,k,tk,buffers,
+          load,conversion,onchip,tensor,vector,store,padded)
+    if trace:
+        return _run(*args,trace=True)
+    return _elapsed(*args), []
+
+
+@lru_cache(maxsize=8192)
+def _elapsed(*args):
+    return _run(*args,trace=False)[0]
+
+
+def _run(loader,tail,queue,latency,k,tk,buffers,load,conversion,onchip,tensor,vector,store,padded,*,trace):
     n = ceil(k / tk)
-    if cfg.loader_fraction is not None:
-        load /= cfg.loader_fraction
-        tensor /= 1 - cfg.loader_fraction
+    if loader is not None:
+        load /= loader
+        tensor /= 1 - loader
 
     def jobs():
         for i in range(n):
-            frac = min(tk, k - i*tk) / k if cfg.tail == "actual" else 1/n
+            frac = min(tk, k - i*tk) / k if tail == "actual" else 1/n
             yield load*frac, conversion*frac, onchip*frac, tensor*(1/n if padded else frac), vector*frac
 
-    elapsed, ticks = schedule(jobs(), buffers, min(n, cfg.queue_depth or buffers),
-                              cfg.latency_us/1000, trace=trace)
+    elapsed, ticks = schedule(jobs(), buffers, min(n, queue or buffers),
+                              latency/1000, trace=trace)
     return elapsed + store, ticks
 
 

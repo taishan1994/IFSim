@@ -31,9 +31,10 @@ class Demand:
     geometry: tuple | None = None
     subwork: dict | None = None
     addresses: dict | None = None
+    owners: tuple = ()
 
 
-def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None, history_bytes=0, geometry=None, subwork=None, addresses=None):
+def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None, history_bytes=0, geometry=None, subwork=None, addresses=None,owners=()):
     kernel = program.blocks[program.key][-1]
     parts = estimate["resource_us"] if estimate else {}
     bus = parts.get("hbm", memory_us) / 1000
@@ -72,6 +73,7 @@ def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_by
         geometry,
         subwork,
         addresses,
+        owners,
     )
 
 

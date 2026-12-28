@@ -203,8 +203,37 @@ def overrides(flag):
     return {"integrated": flag != "defaults", **setups[flag]}
 
 
-def run(route, flag, observe=False):
+ILLEGAL = dict(
+    sampling=dict(output_path=dict(top_p=2)),
+    lifetime=dict(lifetime=dict(allocations=[dict(bytes=1, start=1, end=0)])),
+    formats=dict(
+        formats=dict(
+            tensors=[
+                dict(
+                    name="bad",
+                    shape=[0, 2],
+                    source="bf16",
+                    wire="int8",
+                    target="bf16",
+                )
+            ]
+        )
+    ),
+    locality=dict(locality=dict(kernels=[], l2_bytes=-1)),
+    pipeline=dict(pipeline=dict(batches=[0])),
+    graph=dict(graph=dict(prefill=[dict(id="x", ms=1, deps=["x"])])),
+    network=dict(network=dict(links={}, flows=[])),
+    vision=dict(
+        multimodal=dict(vision=dict(height=1, width=1, patch=0, hidden=8, layers=1))
+    ),
+    lora=dict(multimodal=dict(adapters=[dict(id="a", rank=0)])),
+)
+
+
+def run(route, flag, observe=False, *, invalid=False):
     params = overrides(flag)
+    if invalid:
+        params["experiment"] = ILLEGAL[flag]
     ctx = cases[route]
     plan = (
         s.Plan(batch=2, pp=2 if route == "stream" else 1)
@@ -319,9 +348,9 @@ def baseline(path):
 def compare(row, prior):
     route, flag = row["route"], row["setting"]
     # All original fixtures have valid dynamic semantics as of 2.18.3.
-    if row["status"]=="unsupported":
+    if row["status"] == "unsupported":
         # Archived matrices may still contain legitimate historical rejections.
-        assert prior[route,flag]["error"]
+        assert prior[route, flag]["error"]
         return "still_unsupported"
     prev = prior.get((route, flag))
     if prev is None:
@@ -341,6 +370,68 @@ def matrix():
             yield case(route, flag, ref)
 
 
+def audit_resolved(rows):
+    """Keep the original review IDs. Verify the old overrides and reject their counterexamples."""
+    order = (
+        "sampling formats lifetime locality pipeline network graph vision lora".split()
+    )
+    rows.sort(key=lambda r: (order.index(r["setting"]), list(cases).index(r["route"])))
+    original = json.loads(
+        Path("docs/data/paths-v215-settings.json").read_text(encoding="utf8")
+    )
+    evidence = {}
+    for i, row in enumerate(rows, 1):
+        uid = f"R{i:02d}"
+        route, flag = row["route"], row["setting"]
+        assert original[flag] == overrides(flag)
+        try:
+            run(route, flag, invalid=True)
+        except ValueError as exc:
+            row.update(review_id=uid, negative_reason=str(exc))
+        else:
+            raise AssertionError((uid, "invalid configuration accepted"))
+        x = run(route, flag, True)
+        m = x.metrics
+        assert (
+            not m["contract"]["external_commits"]
+            and m["contract"]["status"] == "checked"
+        )
+        if flag == "sampling":
+            proof = [
+                {k: r[k] for k in ("id", "token_ms", "device_token_ms")}
+                for r in x.requests
+            ]
+            assert any(r["token_ms"] != r["device_token_ms"] for r in proof)
+        elif flag == "lifetime":
+            proof = m["contract"]["memory"]
+            assert proof["checked"] and row["changed"] == "peak_gib"
+        elif flag == "pipeline":
+            proof = [
+                dict(
+                    ids=t.get("ids") or [a["id"] for a in t["lanes"]],
+                    cap=t["microbatch_cap"],
+                )
+                for t in x.timeline
+                if t.get("microbatch_cap")
+            ]
+            assert all(0 < len(t["ids"]) <= t["cap"] == 1 for t in proof)
+        elif flag in ("vision", "lora"):
+            proof = m["inputs"]["events"]
+            assert any(e["owners"][flag] for e in proof)
+        else:
+            proof = [e for e in m["dynamic_events"] if flag in e]
+        assert proof, uid
+        evidence[uid] = dict(
+            route=route,
+            setting=flag,
+            original=original[flag],
+            invalid=ILLEGAL[flag],
+            rejection=row["negative_reason"],
+            committed=proof,
+        )
+    return evidence
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, default=Path("build/paths.csv"))
@@ -350,18 +441,22 @@ def main():
     comparison = Counter()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with Path("docs/data/paths-v215.csv").open(encoding="utf8") as f:
-        restricted={(r["route"],r["setting"]):r for r in csv.DictReader(f) if r["status"]=="unsupported"}
-    assert len(restricted)==50
-    resolved=[]
+        restricted = {
+            (r["route"], r["setting"]): r
+            for r in csv.DictReader(f)
+            if r["status"] == "unsupported"
+        }
+    assert len(restricted) == 50
+    resolved = []
     records = Counter()
     with args.output.open("w", newline="", encoding="utf-8") as out:
         for row in matrix():
             row["vs_v2828"] = compare(row, prior)
-            assert row["status"]!="unsupported",row
-            old=restricted.get((row["route"],row["setting"]))
+            assert row["status"] != "unsupported", row
+            old = restricted.get((row["route"], row["setting"]))
             if old:
-                assert row["status"]=="checked",row
-                resolved.append(dict(row,previous_reason=old["reason"]))
+                assert row["status"] == "checked", row
+                resolved.append(dict(row, previous_reason=old["reason"]))
             comparison[row["vs_v2828"]] += 1
             if not records:
                 table = csv.DictWriter(out, fieldnames=list(row), lineterminator="\n")
@@ -376,9 +471,17 @@ def main():
                     row["reason"],
                     flush=True,
                 )
-    assert len(resolved)==50
-    with args.output.with_name(args.output.stem+"-resolved.csv").open("w",newline="",encoding="utf8") as f:
-        table=csv.DictWriter(f,fieldnames=list(resolved[0]),lineterminator="\n")
+    assert len(resolved) == 50
+    evidence = audit_resolved(resolved)
+    args.output.with_name(args.output.stem + "-evidence.json").write_text(
+        json.dumps(evidence, allow_nan=False, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf8",
+        newline="\n",
+    )
+    with args.output.with_name(args.output.stem + "-resolved.csv").open(
+        "w", newline="", encoding="utf8"
+    ) as f:
+        table = csv.DictWriter(f, fieldnames=list(resolved[0]), lineterminator="\n")
         table.writeheader()
         table.writerows(resolved)
     config_path = args.output.with_name(args.output.stem + "-settings.json")

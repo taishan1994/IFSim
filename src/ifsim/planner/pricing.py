@@ -99,10 +99,12 @@ def finish(result, policy, source, audit, options):
         if policy.trace and (execution.get("integrated_trace") or any(
                 r.get("integrated_trace") for r in getattr(result, "timeline", ()))):
             used.add("trace")
+    if audit.get("batches") and any(t.get("microbatch_cap") for t in getattr(result,"timeline",())):
+        used.add("pipeline")
     if audit.get("dynamic_events"):
         ext["dynamic_events"]=audit["dynamic_events"]
         for item in audit["dynamic_events"]:
-            used.update(item.keys()-{"worker","ids"})
+            used.update(item.keys()-{"worker","ids","phase","seed"})
     if audit.get("input_events") and hasattr(result,"metrics"):
         events = audit["input_events"]
         result.metrics["inputs"] = dict(events=events, **{
@@ -125,7 +127,7 @@ def finish(result, policy, source, audit, options):
                   replacement="compiled kernel prices" if policy else "legacy",
                   missing=sorted(set(policy.required if policy else ()) - used))
     from .evidence import collect
-    report["evidence"] = collect(result,ext,execution)
+    report["evidence"] = collect(result,ext,execution,policy)
     for name in ("speculation","paths"):
         if any(x["capability"]==name for x in report["evidence"]):
             used.add(name)
@@ -140,6 +142,12 @@ def finish(result, policy, source, audit, options):
                                options.get("traffic") is not None and policy.elastic)
         if policy.timeline and policy.timeline.reservations and not stream:
             uncovered.append("timeline.reservations")
+        if pool and policy.timeline:
+            for w in policy.timeline.reservations:
+                kind,_,index=w.resource.partition("/")
+                if not (w.resource=="fabric" or kind=="path" and policy.network and index in dict(policy.network.links)
+                        or kind in ("sm","hbm","dma","nic") and index.isdecimal()):
+                    uncovered.append("timeline.reservations/"+w.resource)
         if policy.arena and policy.arena.leases and not stream:
             uncovered.append("arena.leases")
     report["uncovered"] = uncovered

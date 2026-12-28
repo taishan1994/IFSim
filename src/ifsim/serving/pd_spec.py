@@ -113,7 +113,7 @@ class Pool:
         for i in reversed(range(len(self.transfers))):
             e = self.transfers[i]
             item, left, _, kind = e
-            if left/rates[i] > dt+1e-10:
+            if not rates[i] or left/rates[i] > dt+1e-10:
                 e[1] -= dt*rates[i]
                 continue
             self.transfers.pop(i)

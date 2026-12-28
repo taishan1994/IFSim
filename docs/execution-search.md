@@ -1,0 +1,300 @@
+# 统一执行与搜索
+
+[上一轮验收](acceptance.md)中被拒绝的 50 组配置，现在可以用**同一组公开调用参数**重新执行。网页标记“原受限”的行可在[逐项对照表](data/paths-v222-resolved.csv)中按 R01–R50 查到原始拒绝原因和反例结果。[逐组执行证据](data/paths-v222-evidence.json)同时给出原始覆盖参数、错误输入及已提交的时间或容量记录。测试的模型为 2 层、隐藏维度 128 的合成模型，不能将这些绝对值用于估计 27B 模型。
+
+## 逐项检查 384 组调用
+
+从测试设置选择机制，再选择执行路径。TTFT 和 TPOT 用 ms，输出用 Token/s，显存用 GiB。第二列把当前设置与该路径的自动计价对照，第三列保持与早期 v2.8.28 快照的比较，原受限标记依据 v2.15.0 快照。
+
+<section data-version="222" class="slo-lab ifsim-paths" aria-label="八条执行路径结果对照" data-rows='V222_PATHS' data-settings='V222_SETTINGS'>
+<div class="slo-controls audit-pair">
+<label>测试设置<select name="policy"></select></label>
+<label>查看明细<select name="path"></select></label>
+</div>
+<div class="path-scroll" tabindex="0" aria-label="可横向滚动的数据表">
+<table class="path-matrix">
+<thead><tr><th>路径</th><th>对同路径基准</th><th>对 v2.8.28</th><th>TTFT</th><th>TPOT</th><th>输出</th><th>显存</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<output aria-live="polite"></output>
+<details><summary>展开当前设置的 Planner 覆盖参数</summary><pre><code></code></pre></details>
+</section>
+<script defer src="../acceptance.js"></script>
+
+在 376 组契约通过的结果中，222 组改变 TTFT 或 TPOT，24 组仅改变显存，130 组终端指标相同，含 8 组自动计价基准自身。原来的 50 组分别占 38、7、5 组。
+
+可下载 [384 组结果](data/paths-v222.csv)、[原始配置](data/paths-v222-settings.json)和[正负对照](data/controls-v222.csv)。每个非旧版配置都会执行两次，第二次打开事件追踪和守恒核验。所有指标必须一致，失败或缺失项会阻止冻结。
+
+| 动态配置 | 原受限组数 | 验收信号 |
+|---|---:|---|
+| output_path | 7 | 同步采样与客户端首包、尾包时刻 |
+| lifetime | 7 | 物理地址峰值、延迟释放、重试等待 |
+| formats | 7 | 转换时间与常驻目标字节 |
+| locality | 7 | 访存链、命中、驱逐与写回 |
+| pipeline.batches | 7 | 提交人数不超过本轮上限 |
+| graph | 2 | 关键路径、阶段时钟和不可行依赖 |
+| network.flows | 7 | 总传输时间、方向与逐跳字节 |
+| multimodal.vision | 4 | 编码次数、插入行数与身份校验 |
+| multimodal.adapters | 2 | 冷装载、适配器行数与权重驻留 |
+
+**如何读数值相同的行**。微批上限为 1 时，如果 Worker 本身只有一个槽位，或者每次只有一条请求就绪，合批计划已经执行，完工时刻也可能一样。可查时间线的 `microbatch_cap` 和请求 ID。显存充足时，额外分配只改变容量余量。开放流量在低负载下受请求到达速度限制，TTFT 增加时窗口吞吐仍可能保持不变。
+
+## 从计算到候选排名
+
+对同一配置先建立批次与阶段图。每次发射的计算下界为各类操作数除以对应理论速率，访存下界为实际发出的字节除以带宽。可以独立推进的分支在汇合点取最晚完成时间。资源拥塞时按每个事件段分配服务率，只有进度积分达到所需工作量才能释放后继。
+
+```text
+finish(v) = earliest t with ∫[ready(v), t] speed(v,u) du ≥ service(v)
+ready(v)  = max(arrival(v), max(finish(parent)))
+TTFT      = first_client_token − arrival
+TPOT      = (last_client_token − first_client_token) / (output_length − 1)
+```
+
+单 Token 输出不构造 TPOT 样本。客户端时钟包含输出分包。每个打开的控制项可从 `pricing.effective` 检查，兼容性集合 `pricing.applied` 仍保留。需要严格准入时增加 `certify.evidence`。以下例子让 Planner 核验实际的发射收费，并从相同的两档并发中选择达标 Token 吞吐更高的一档。
+
+```python
+import ifsim as s
+
+model = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
+log = []
+plans = s.search(
+    model, 1, device=s.DEVICES["b200"], prompt=16, output=4,
+    batches=[1, 2], objective="good_token_throughput",
+    integrated=dict(contract=True, ledger=dict(mode="charge", launch_us=2)),
+    certify=dict(plans=[{}], multiple=2, keep=1, log=log,
+                 evidence=[dict(capability="launch", level="checked")]),
+)
+print(plans[0].metrics["certificate"]["worst"]["good_token_tps"])
+```
+
+例如有两个成功请求，各输出 4 个 Token，用时 2 ms，达标输出速率就是 8 / 0.002 = 4000 Token/s。若其中一条未达标，物理输出仍是 4000 Token/s，达标输出降至 2000 Token/s。每个候选还保留卡时、能耗和费用。未指定功率时不能用零能耗参与排序。
+
+### 为什么同一个搜索会从并发 4 改选并发 1
+
+沿用上面的两层合成模型。每档请求数为并发的 2 倍。只增加单线程输出处理，每秒反分词 10000 个 Token，每次需要 0.1 ms。并发 1、2、4 时轮流交付，最慢请求的客户端 TPOT 分别为 0.1、0.2、0.4 ms。后两档都超过本例故意收紧的 0.15 ms 上限。下例用 Planner 的实际筛选结果检查这条依赖。
+
+```python
+def select(output_path):
+    log = []
+    experiment = dict(output_path=output_path) if output_path else None
+    plans = s.search(
+        model, 1, device=s.DEVICES["b200"], prompt=16, output=4,
+        batches=[1, 2, 4], max_tpot_ms=0.15, objective="good_token_throughput",
+        experiment=experiment, integrated=dict(contract=True),
+        certify=dict(plans=[{}], multiple=2, keep=1, log=log),
+    )
+    return plans[0].plan.batch, log
+
+before, _ = select(None)
+after, decisions = select(dict(top_k=8, top_p=0.9, detokenize_tps=10000))
+assert (before, after) == (4, 1)
+assert [r["status"] for r in decisions] == ["accepted", "rejected", "rejected"]
+```
+
+检查 `decisions[1]["reasons"]` 可见 `base/max_tpot_ms`。核验客户端延迟可用 `certify.evidence` 指定 `capability="host"` 和 `phase="delivery"`，按请求检查设备与客户端对应 Token 之间的最大滞后。入口处理使用 `phase="ingress"`。显存检查可指定 `capability="arena"`、阶段编号 `stage` 和单位 `bytes`，返回每次提交时额外的地址跨度，不应把不同批次的峰值相加。
+
+## 如何复核有争议的结果
+
+### 冷装载与 LoRA 行数
+
+单请求的适配器在一层内增加两个低秩矩阵乘法。设输入和输出维度都是 128，秩为 4，权重为 BF16，两层各部署一份，单卡权重占 `2 × 4 × (128 + 128) × 2 = 4096 B`。独立 P、D 均冷启动，共读入 8192 B。两条 16 行请求中只绑定一条，第一轮 LoRA 的计算量是 `2 × 16 × 4 × (128 + 128) × 2 = 65536 FLOP`。未绑定的请求仍可共享基座前向。
+
+```python
+x = s.predict(
+    model, s.Plan(batch=2), device=s.DEVICES["b200"],
+    requests=[s.Request("A", 16, 4), s.Request("B", 16, 4)],
+    integrated=dict(contract=True),
+    experiment=dict(multimodal=dict(adapters=[dict(id="a", rank=4, requests=1, cold=True)])),
+)
+event = x.metrics["inputs"]["events"][0]
+assert event["adapter_rows"] == {"a": 16}
+assert event["owners"]["lora"] == ["A"]
+```
+
+### 逐秩 KV 读取和选型
+
+设 CP=2、每页 4 行、每行 80 B。选中位置 0 到 13，两秩分别读取 8 与 6 行，事务量为 640 B 与 480 B。若将 14 个位置全部放到偶数页，两个秩分别承担 1120 B 与 0 B。总字节相同，关键秩多读 480 B。合成 DSA 算例中，慢秩决定的 TPOT 从约 0.000052556 ms 增至 0.000052618 ms。复算用例是 `test_dsa_hotspot`。
+
+```python
+policy = dict(
+    transactions=dict(state="cold", l2_bytes=2**20, history_page_bytes=4096,
+                      sets=16, ways=4, write_back=True),
+    access=dict(rank_pages=True, selected_positions=[8*(n//4) + n%4 for n in range(14)]),
+    fusion=dict(replay_top=3), operators=dict(hybrid=True, dependency_ns=2),
+    contract=True,
+)
+```
+
+位置序列作用于显式稀疏读取。独立 Rank 页模型采用块循环分配，未显式提供选择结果时采用原有位置分布。缓存按对象或页分组，未逐地址模拟硬件真实替换策略。候选复选只对进入短名单的阶段做重放，不能把 `replay_exhaustive=0` 的结果解释成全局最优。
+
+### 多窗口 QPS 搜索
+
+```python
+log = []
+plans = s.search(
+    model, 1, device=s.DEVICES["b200"], prompt=16, output=4, batches=[2],
+    traffic=dict(qps=1000, duration_ms=5, arrivals="regular", warmup_ms=0,
+                 min_samples=1, seeds=[1], trace=True),
+    objective="sustainable_qps", qps_values=[1000, 2000],
+    certify=dict(plans=[{}], log=log,
+                 stability=dict(windows_ms=[10], min_tail=100, max_slope_qps=0)),
+)
+assert not plans
+assert log[0]["qps_grid"]["unresolved"] == [1000, 2000]
+```
+
+10 ms 内最多只有 20 个到达样本。门槛设为 100 时，无法据此断言 P99 达标。队列斜率用 (期末积压 − 期初积压) / 窗长秒数计算。保留单独的到达数、窗口内完成数、输出量与排空时间。设定多个观察窗会重新执行完整请求轨迹，计算量随窗口与种子数增加。
+
+## 复算与范围
+
+```shell
+python -m unittest discover -s tests
+python tests/validate_integrated_grid.py
+python tests/validate_mixed_paths.py
+python examples/path_matrix.py --output build/paths-v222.csv
+python examples/price_controls.py --output build/controls-v222.csv
+python examples/acceptance_grid.py --workers 4 --baseline docs/data/b200-v215.csv --output build/b200-v222.csv
+python examples/acceptance_grid.py --refined --workers 4 --baseline docs/data/b200-refined-v215.csv --output build/b200-refined-v222.csv
+```
+
+版本条目中的示例均为解析假设。独立 `theory` 报告保持原有语义，额外模拟时间通过有明确工作归属的 `integrated` 或 `experiment` 配置进入主预测。不能将独立实验总耗时直接加到已计费的算子上。
+
+## v2.15.1 · 区分启用、执行、收费和核验
+
+保留 `required`，在 `certify.evidence` 传入如 `[{"capability":"launch","level":"charged","request":"one"}]`。需开启 ledger 和追踪，建议使用 contract。按已提交批次、阶段、种子、Worker 和请求过滤正工作量，observed 包括影子事件，checked 另要求整条路径契约通过。缺少证据保守拒绝，批内共享耗时不逐请求累加。
+
+## v2.15.2 · 修复 Agent 的输入绑定
+
+Agent 按生成的副本、循环和模板 ID 绑定辅助输入，只有提交的批次写入 `metrics.inputs.events`。首图插入行数按合并后的二维块向上取整，LoRA 使用每轮实际 query 行。
+
+## v2.15.3 · 消除 LoRA 静默误配
+
+旧版 `adapters[].requests` 按输入顺序分配互不重叠的请求，余下请求使用基座。多个适配器缺少计数时需逐请求指定 adapter。每组增量 FLOPs 为 2 × 实际行数 × rank × (输入维度 + 输出维度) × 副本数。
+
+## v2.15.4 · 补齐投机和开放 PD 的能力证据
+
+从各运行种子的验证路径统计验证行、接受与丢弃数。开放 PD 在返回前保存各跳传输字节。实际发生非零工作后才补充 `speculation` 与 `paths` 能力，供认证搜索筛选。
+
+## v2.15.5 · 修复外部租约的峰值复算
+
+外部租约在 [start, end + delay) 内占用地址。峰值复算将租约 extent 拆为 live 与 holes 加入原有分项，保留独立诊断字段，避免总量重复相加。
+
+## v2.15.6 · 禁止未执行的资源约束被当作已满足
+
+直接调用可检查 `pricing.uncovered`。认证搜索自动排除缺少执行时钟的外部预留和租约候选。一般路径不要求无通信的请求产生网络字节，必须走指定链路时使用 paths 证据。
+
+## v2.16.0 · 统一动态输出路径
+
+动态 `experiment.output_path` 降为 Host 输入队列、同步采样、反分词与分包服务。每 Token 服务时间为 10⁶ / TPS 微秒，往返网络延迟均分，线速从 GB/s 换成 Mbps。与显式 host 重复声明时拒绝。
+
+## v2.16.1 · 动态分配与释放
+
+动态 lifetime 默认按轮复用工作区，按 stage 和 storage 合并重叠分配。指定 `axis="clock"` 时映射为物理时间租约并启用时间线。默认对齐 256 B，释放边界取取消与完成的较早者再加 delay_ms。不允许多个分配器重复声明。
+
+## v2.16.2 · 动态格式与精度转换
+
+静态与动态共用 transport 公式。逐张量分开 payload、scale、zero 和对齐，源与目的耗时各取访存、转换二者的最大值，中间加线上传输。相同格式转换为零，显式搬运仍产生字节。默认按无历史首块计费，per_token 按 Decode 行，常驻目标与临时线格式分别进入显存。
+
+## v2.16.3 · 访存轨迹进入动态缓存
+
+动态 locality 将每轮附加访存链作为独立依赖。按 Worker 和 EP Rank 复制 LRU 状态，选中后提交。默认写穿，writeback=True 时脏对象被驱逐才写回。IO 时间取 HBM 与 L2 两者最大值，双缓冲只隐藏非首尾重叠。
+
+## v2.17.0 · 统一微批和阶段计划
+
+动态 `pipeline.batches=[1,2]` 定义按提交次数循环的微批人数上限。流式按副本推进，PD 的 P 与 D 分别计数。允许到达不足的尾批，原槽位上限仍有效，禁止同一计划再给出独立 streaming 控制。
+
+## v2.17.1 · 让自定义图进入在途流水
+
+显式时长的阶段 DAG 在每轮按 prefill、decode 或 mixed 分派，指定同一合法 PP stage。依赖、流顺序与共享负载决定关键路径，作为前置 Kernel 进入流水。引用已有 operator 的替换图继续由原执行器处理。
+
+## v2.17.2 · 动态显式网络流
+
+动态 network.flows 按阶段注入额外传输。arrival_ms 相对批次起点，依赖完成与到达取晚。单流耗时为字节 / (10⁶ × 最窄链路 GB/s)，同向链路按负载竞争，各跳独立累计字节。流 ID 必须唯一，跨轮并发由执行引擎另行处理。
+
+## v2.17.3 · 跨池统一资源时间线
+
+为 PD、前缀池与 Agent 增加物理卡起始编号，P 在前，独立 D 在后，共池复用编号。按外部预留窗口边界分段，组内最窄可用份额限制执行速度，容量不足等待冲突租约释放。SM 与 HBM 的外部窗口按卡组取保守上界。dma/N 和 nic/N 按物理卡 N 的传输端点限制可用带宽，fabric 限制池间链路，path/链路名可竞争同一跳。Draft、缓存和迁移流只共享显式映射到同一资源的部分。
+
+## v2.18.0 · 开放流量视觉输入
+
+普通与分离开放流量先用种子生成配对到达，再按租户绑定图像。vision 可作为默认配置，tenants 下的同名字段覆盖默认值。编码依赖和插入行进入请求的实际首轮，未调度请求不产生编码事件。
+
+## v2.18.1 · 开放流量多 LoRA
+
+开放流量按租户与 adapter ID 共同划分权重身份。tenants 可指定适配器，cold=True 按缺页权重 / 有效带宽计算装载。活动权重受保护，adapter_capacity_bytes 限制每个 Worker 的驻留集合，超限时先驱逐最久未用项。
+
+## v2.18.2 · 多轮资产继承与隔离
+
+DAG 的默认图片只绑定根节点。历史图片随父上下文继承，新图显式传入 vision。按命名空间、资产 ID、适配器及图像参数分配不与文本冲突的占位符。同一 Worker 复用已编码资产，跨域父子仍拒绝。
+
+## v2.18.3 · 重审原 50 格及替代接口
+
+原样复跑 `examples/path_matrix.py`，从 paths-v215.csv 提取的 50 格全部 checked。全矩阵 376 格通过契约、8 格为历史 API 对照。输出 -resolved.csv 保留旧拒绝原因及新指标。逐格注入非法输入，并联合检查七类配置。
+
+## v2.19.0 · 请求级 KV 与状态缓存
+
+跨轮缓存按请求历史长度比例分配逻辑 KV 字节，稳定排序后用累计取整差守恒，固定大小的状态仍按请求分配。transactions.history_page_bytes 开启分页，sets 和 ways 控制对象组相联，CRC32 决定组号。未给出物理地址时这是一种冲突假设。
+
+## v2.19.1 · 逐秩稀疏与分页访问
+
+access.rank_pages 按页号模分片数分配 KV，逐秩计算 sector 对齐后的事务字节，慢秩与已计随机访存下界取最大。DSA 可传有序 selected_positions，历史中可用位置不足时保留原解析布局。同步兼容历史矩阵读取和列表式静态投机报告。
+
+## v2.19.2 · 用最终代价复选融合和 Tile
+
+fusion.replay_top=K 时按动态规划筛出 K 条不同发射方案，从相同缓存和张量状态重放访存、子步骤、流水、资源仲裁与账本，再提交最短方案。报告复选次序、节省量及是否穷举。目标为阶段内部服务时间，整机通信和后续队列仍由 Planner 计算，未遍历的方案没有误差上界。
+
+## v2.20.0 · 统一混合层内部依赖
+
+operators.hybrid 开启 MLA、树验证、门控、索引与归约分解。QK 与 PV 依维度拆分，树模型区分实际与填充对数。dependency_ns 逐条串行依赖计同步，SFU 与三角求解沿用独立吞吐。子步骤替换原计算项，保留发射次数和已有硬件下界。
+
+## v2.20.1 · 跨轮 MoE 与投机联合路由
+
+routing.request_routes 以请求 ID 绑定每个位置的专家偏好序列。编译缓存键包含来源、历史位置和验证节点，按层记录各分块的 request_nodes。所有已验证行参与分派、容量和跨 EP 字节计算，丢弃或回滚不退还计算，后续历史由实际提交长度决定。
+
+## v2.20.2 · 真实完成时刻驱动释放
+
+arena.retire_us 在真实批次完成后继续保留本轮附加工作区地址，按 Worker、阶段维护释放栅栏。尚未释放的跨度与外部租约共同参与碎片和容量准入，等待最近释放点后重试。排除已计入的外部租约和持久 Graph 池，迁移源页沿用 DMA 完成事件。
+
+## v2.21.0 · 滚动预测复核完整动作序列
+
+control.sequences=True 将角色或 P/D 数量与 Chunk 的组合在每个未来窗口做笛卡尔积，用相同因果预测和独立事件时钟回放完整序列，执行第一个动作后滚动重算。超出 max_sequences 明确拒绝，check_all 可核对短名单在当前动作域内的差距。
+
+## v2.21.1 · 统一候选和有效吞吐分母
+
+搜索目标 good_token_throughput 令 certify、capacity、frontier 和 refinement 共享逐种子候选记录及最差达标 Token/s 排序。流量按窗口内达标 Token 计，缺少逐 Token 时钟的任务按完成时刻计最终输出。成本与能耗保留到排空的卡时积分，缺失费率保持未知。
+
+## v2.21.2 · 可持续 QPS 与尾部边界
+
+certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗，同时检查积压斜率、P95/P99 和原有成功率。min_tail 默认 100，样本不足保留未决。qps_grid 给出有限搜索网格上的可行最高值和含未决点的上界，不外推长期稳定性。
+
+## v2.22.0 · 冻结第二轮端到端基线
+
+### 单卡 B200 的并发边界
+
+使用 Qwen3.8-27B 和 BF16 KV，每个请求输入 8192、输出 1024。并发从 1 到 32，每档运行 10 倍并发数的请求。Prefill 分块上限 8192，每轮总预算 16384。所有请求的 TTFT 不超过 2000 ms、每请求平均 TPOT 不超过 30 ms 才通过。单次最大 Token 间隔另列在 CSV 的 `max_itl_ms`，不参与这两个门槛。
+
+每套结果独立重算 128 个点、21120 个请求和 21605760 个相邻 Token 间隔。在每个模式与精度分组中，最大达标并发也取得最高达标输出吞吐。下表使用该档最慢请求的 TTFT 和 TPOT，两个最大值可以来自不同请求。
+
+|策略|硬件模型|精度|最大并发|TTFT ms|TPOT ms|输入 Token/s|输出 Token/s|
+|---|---|---|---:|---:|---:|---:|---:|
+|自动计价|硬件感知|BF16|7|1828.274|9.112|5981.124|747.641|
+|自动计价|硬件感知|NVFP4|15|1966.626|5.450|21518.308|2689.788|
+|自动计价|理想上界|BF16|9|1813.734|9.260|7625.117|953.140|
+|自动计价|理想上界|NVFP4|28|1950.975|6.943|31958.953|3994.869|
+|算子与 Tile|硬件感知|BF16|5|1694.326|8.683|4439.262|554.908|
+|算子与 Tile|硬件感知|NVFP4|14|1917.218|5.277|20702.295|2587.787|
+|算子与 Tile|理想上界|BF16|9|1849.591|9.291|7596.970|949.621|
+|算子与 Tile|理想上界|NVFP4|27|1985.736|6.860|31166.395|3895.799|
+
+在硬件感知模式下，加入算子子步骤与有限缓冲的 Tile 流水后，BF16 的最大达标并发从 7 降到 5，NVFP4 从 15 降到 14。两组策略都在相同的模型和流量上重放。各自与上一版同配置的 128 行完全相同，复用[自动计价 CSV](data/b200-v215.csv)和[精细计价 CSV](data/b200-refined-v215.csv)。[重算清单](data/grid-v222.json)保存新输出的 SHA-256、逐项最大差和准入变更数。
+
+为什么再加一个并发会失败？精细硬件感知下，BF16 并发 6 的 TTFT 升至 2035.487 ms，TPOT 仍为 9.129 ms。NVFP4 并发 15 的 TTFT 升至 2052.328 ms，TPOT 仍为 5.528 ms。两者在下一档都触发 `base/max_ttft_ms`，即使提高 TPOT 上限也不能让这两个候选通过。
+
+这项回归检验已有参数的兼容性。它只启用了该工作负载需要的机制，例如它没有图像、专家或外部传输，不能单独用来证明那些路径生效。对应的提交事件见本页顶部的 50 组逐项记录。全部数字来自理论仿真，未使用实机拟合。
+
+### 其他验收
+
+- 384 组保留原参数，376 组通过契约，8 组沿用旧 API。原 50 组均有对应拒绝反例。
+- 31 个正向扰动与 31 个负向对照均符合预期。
+- 320 组组合测试中，252 组可行，68 组按预期拒绝。120 组混合测试中，110 组可行，10 组按预期拒绝。拒绝项属于独立的非法或不可行配置，不在原 50 组内。

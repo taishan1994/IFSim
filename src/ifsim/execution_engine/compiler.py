@@ -406,10 +406,18 @@ def compile_phase(
                     if integration.access:
                         from ifsim.operators.access import descriptor
                         addresses = descriptor(op, m, p, span, info, block, attn, integration.access)
+                    owners=()
+                    if program.cache and op.span and lanes:
+                        b,seq_len,is_decode,base_pos=op.span
+                        refs=tuple(l.id for l in lanes if l.decode==is_decode and
+                            (l.history+1==seq_len if is_decode else l.history==base_pos and l.query==seq_len)
+                            and (not op.tree or l.tree==op.tree))
+                        if len(refs)==b:
+                            owners=refs
                     record(program,op,estimate,compute_us,memory_us,operand_bytes,input_bytes,precision,
                            (work["history_read_bytes"] - prior_history) / count,
                            (wop, hw, policy_sm, (estimate or {}).get("group_rows")) if op.matrix else None,
-                           subwork, addresses)
+                           subwork, addresses, owners)
                 times[op.name] += exposed * count * us / 1000
 
         def run_attention(op, count):

@@ -153,7 +153,11 @@ class Review:
         guest.forced = dict(self.actions)
         for offset,item in enumerate((action,*future)):
             guest.forced[index(ctrl)+offset]=item
-        marker = active.set(dict(workers={}, resources={}, service=set()))
+        from copy import deepcopy
+        parent=active.get() or {}
+        assumptions={k:deepcopy(parent[k]) for k in ("inputs","templates","assets","anonymous_images","asset_domains","round_work","batches")
+                     if k in parent}
+        marker = active.set(dict(workers={}, resources={}, service=set(),**assumptions))
         try:
             params = dict(self.options)
             if params.get("_speculation"):

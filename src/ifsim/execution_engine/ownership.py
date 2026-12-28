@@ -187,7 +187,7 @@ def late_kernels(program, work):
                 replaces=[key],
                 attributed_ms=k["ms"],
                 hbm_bytes=k["hbm_bytes"],
-                wire_bytes=0,
+                wire_bytes=k.get("local_bytes",0)+k.get("remote_bytes",0),
             )
         )
     if not cuts:

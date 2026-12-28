@@ -113,17 +113,8 @@ class MixedContract(unittest.TestCase):
         for engine, pool, feature in product(ROUTES, (1, 2), FEATURES):
             with self.subTest(engine=engine, pool=pool, feature=feature):
                 m, kw, cfg = workload(engine, pool, feature)
-                if (
-                    pool > 1
-                    and feature in ("mla", "dsa")
-                    or engine == "open"
-                    and feature == "vision"
-                ):
-                    expected = (
-                        "PP exceeds layers"
-                        if feature != "vision"
-                        else "streaming supports architecture"
-                    )
+                if pool > 1 and feature in ("mla","dsa"):
+                    expected="PP exceeds layers"
                     for policy in (cfg, dict(cfg, contract=True)):
                         with self.assertRaisesRegex(ValueError, expected):
                             s.predict(m, integrated=policy, **kw)
@@ -146,8 +137,11 @@ class MixedContract(unittest.TestCase):
                 for a, b in zip(base.requests, x.requests, strict=True):
                     self.assertEqual(a["id"], b["id"])
                     self.assertEqual(a.get("token_ms"), b.get("token_ms"))
+                if engine=="open" and feature=="vision":
+                    self.assertEqual(x.metrics["inputs"]["image_count"],len(x.requests))
+                    self.assertEqual(x.metrics["inputs"]["inserted_tokens"],4*len(x.requests))
                 good += 1
-        self.assertEqual((good, bad), (108, 12))
+        self.assertEqual((good, bad), (110, 10))
 
 
 if __name__ == "__main__":

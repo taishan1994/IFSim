@@ -21,6 +21,9 @@
     snapshots:'状态快照', control:'弹性决策', billing:'功率和成本', exact:'逐位置 Decode',
     combo:'联合配置', charged_timeline:'收费与资源时间线', host_stream:'分组交付'
   };
+  if (view.dataset.version === '222') {
+    Object.assign(captions, {sampling:'输出路径',lifetime:'工作区生命周期',pipeline:'微批计划',network:'显式网络流'});
+  }
   const policy = view.querySelector('[name="policy"]');
   const path = view.querySelector('[name="path"]');
   const list = view.querySelector('tbody');
@@ -53,8 +56,8 @@
     policy.add(new Option((captions[label] || '设置') + ' · ' + label, label));
   }
   for (const [key, label] of Object.entries(labels)) path.add(new Option(label, key));
-  policy.value = 'cta';
-  path.value = 'static';
+  policy.value = view.dataset.version === '222' ? 'sampling' : 'cta';
+  path.value = view.dataset.version === '222' ? 'open_pd' : 'static';
 
   function show() {
     const all = rows.filter(r => r.setting === policy.value);
@@ -65,8 +68,9 @@
       const state = r.status === 'legacy' ? '旧 API' :
         r.status === 'unsupported' ? '受限' : r.setting === 'priced' ? '基准' :
           changes(r.changed) || '数值相同';
+      const label = r.resolved ? r.resolved + ' 原受限 · ' + state : state;
       const diff = fixes[r.vs_v2828] || changes(r.vs_v2828);
-      for (const value of [labels[r.route], state, diff, fmt(r.ttft_ms),
+      for (const value of [labels[r.route], label, diff, fmt(r.ttft_ms),
         fmt(r.tpot_ms), fmt(r.output_tps), fmt(r.peak_gib)]) {
         const cell = document.createElement('td');
         cell.textContent = value;
@@ -100,6 +104,7 @@
         ' 个无来源提交。';
       notes.textContent = heading + info + '本次记录的能力包括 ' +
         row.applied.split('|').join('、') + '。';
+      if (row.resolved) notes.textContent += ' ' + row.resolved + ' 的反例已拒绝，原因为 ' + row.negative + '。';
     }
   }
   for (const select of [policy,path]) select.addEventListener('change',show);

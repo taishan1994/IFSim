@@ -161,6 +161,11 @@ def evaluate(cfg, selected, recipes, execute, assess, required, context):
                 missing = set(required) - set(
                     getattr(x, "pricing", {}).get("applied", ())
                 )
+                from ifsim.planner.evidence import missing as unmatched
+                proof=getattr(x,"pricing",{})
+                missing.update(proof.get("uncovered",()))
+                if context.get("evidence"):
+                    missing.update(unmatched(proof, context["evidence"],[seed]))
                 if missing:
                     row["failures"].extend("missing:" + k for k in sorted(missing))
                 (raw,) = x.metrics["runs"]

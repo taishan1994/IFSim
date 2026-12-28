@@ -591,7 +591,7 @@ def certify(
                     record.setdefault("pricing", {})[name] = r.pricing
                     r.pricing["missing"].extend(r.pricing["uncovered"])
                     from .evidence import missing
-                    r.pricing["missing"].extend(missing(r.pricing,evidence))
+                    r.pricing["missing"].extend(missing(r.pricing,evidence,traffic.seeds if traffic else ()))
                     if r.pricing["missing"]:
                         raise Missing(r.pricing)
                 elif required or evidence:
@@ -694,7 +694,7 @@ def certify(
         from ifsim.validation.blind import evaluate as evaluate_blind
         from .pricing import plain
         selected[0][0]["blind"] = evaluate_blind(blind,selected[0],recipes,evaluate,assess,required,
-            dict(model=plain(model),cards=cards,limits=limits,billing=billing,objective=objective,
+            dict(model=plain(model),cards=cards,limits=limits,billing=billing,objective=objective,evidence=evidence,
                  workload=plain(workload),required=required))
     if stability:
         stability.bounds(log[start:])

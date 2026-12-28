@@ -157,6 +157,71 @@ def acceptance_data(markdown):
     )
 
 
+def unified_data(markdown):
+    """Refuse to render stale results, incomplete controls or a mismatched review ID."""
+    from collections import Counter
+    from html import escape
+
+    root = Path(__file__).parent / "docs/data"
+
+    def rows(name):
+        with (root / name).open(encoding="utf8", newline="") as source:
+            return list(csv.DictReader(source))
+
+    def load(name):
+        return json.loads((root / name).read_text(encoding="utf8"))
+
+    def key(row):
+        return row["route"], row["setting"]
+
+    def encode(data):
+        text = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return escape(text, quote=True)
+
+    def totals(records):
+        return Counter(
+            "timing" if {"ttft_ms", "tpot_ms"} & set(r["changed"].split("|"))
+            else "memory" if r["changed"] == "peak_gib" else r["changed"]
+            for r in records if r["status"] == "checked"
+        )
+
+    matrix = rows("paths-v222.csv")
+    resolved = rows("paths-v222-resolved.csv")
+    old = {key(r): r for r in rows("paths-v215.csv")}
+    settings = load("paths-v222-settings.json")
+    evidence = load("paths-v222-evidence.json")
+    ids = {key(r): r for r in resolved}
+    if (
+        len(matrix) != len(old) or set(map(key, matrix)) != old.keys()
+        or Counter(r["status"] for r in matrix) != {"legacy": 8, "checked": 376}
+        or any(r["external"] != "0" for r in matrix if r["status"] == "checked")
+        or settings != load("paths-v215-settings.json")
+        or set(ids) != {k for k, r in old.items() if r["status"] == "unsupported"}
+        or len(resolved) != 50 or set(evidence) != {f"R{i:02d}" for i in range(1,51)}
+        or totals(matrix) != {"timing": 222, "memory": 24, "": 130}
+        or totals(resolved) != {"timing": 38, "memory": 7, "": 5}
+    ):
+        raise ValueError("v2.22.0 cross-path regression")
+    for row in matrix:
+        match = ids.get(key(row))
+        if match is None:
+            continue
+        uid = match["review_id"]
+        proof = evidence[uid]
+        if (
+            key(proof) != key(row) or not proof["committed"]
+            or proof["original"] != settings[row["setting"]]
+            or match["previous_reason"] != old[key(row)]["reason"]
+            or not proof["rejection"] or proof["rejection"] != match["negative_reason"]
+            or any(match[k] != v for k, v in row.items())
+        ):
+            raise ValueError("mismatched execution evidence for " + uid)
+        row.update(resolved=uid, negative=proof["rejection"])
+    return markdown.replace("V222_PATHS", encode(matrix)).replace(
+        "V222_SETTINGS", encode(settings)
+    )
+
+
 def on_template_context(context, template_name, config, **kwargs):
     # Static error templates normally use a server-root URL. The portable
     # build keeps 404.html next to index.html, just like an ordinary chapter.
@@ -174,6 +239,8 @@ def on_page_markdown(markdown, page, **kwargs):
         # Local file builds emit sibling .html pages in the same folder as JS.
         for asset in ("b200-slo.js", "acceptance.js"):
             markdown = markdown.replace(f'src="../{asset}"', f'src="./{asset}"')
+    if page.file.src_uri == "execution-search.md":
+        return unified_data(markdown)
     if page.file.src_uri == "acceptance.md":
         return acceptance_data(markdown)
     if page.file.src_uri == "b200-slo.md":

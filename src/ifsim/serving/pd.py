@@ -202,7 +202,7 @@ class Compute:
         self.cached = None
         from ifsim.planner.pricing import active as pricing_audit
         bound_cache = ((pricing_audit.get() or {}).get("round_work") or (pricing_audit.get() or {}).get("inputs")
-                       or policy and policy.transactions and policy.transactions.state != "phase")
+                       or policy and (policy.routing or policy.transactions and policy.transactions.state != "phase"))
         if not bound_cache and not detailed and plan.ep == 1 and not self.cuda and not options.get("moe") and not options.get("kernel_details"):
             @lru_cache(maxsize=4096)
             def cached(shapes, pages, paused):
@@ -291,6 +291,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     if agent_slots and not joint_cache:
         raise ValueError("agent requires topology")
     graph = AgentGraph(trace)
+    from ifsim.planner.pricing import active as prediction
+    if (prediction.get() or {}).get("inputs"):
+        ends=prediction.get()["inputs"][2]
+        ends.update({r.id:r.prompt+r.output-1 for r in graph.trace})
     graph.tool_info = tool_info or {}
     pending_nodes = {nodes[0].id:len(nodes) for nodes in graph.members.values()}
     owners = {r.id:nodes[0].id for nodes in graph.members.values() for r in nodes}
@@ -491,7 +495,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                      queries=[x.query for x in selected], ep_tokens=[sum(x.query for x in a) for a, _, _ in parts],
                      tokens=bill["tokens"], reserved_pages=sum(x[1] for x in parts),
                      ops_ms=bill["ops_ms"], kernels=bill.get("kernels"), cuda=bill.get("cuda"))
-        for field in ("graph","integrated","integrated_memory","integrated_trace","inputs","speculation","rollback_ms"):
+        if pattern:
+            event["microbatch_cap"]=pattern[(launched[worker,prefill]-1)%len(pattern)]
+        for field in ("routes","graph","integrated","integrated_memory","integrated_trace","inputs","speculation","rollback_ms"):
             if field in bill:
                 event[field]=bill[field]
         if cfg.trace:
@@ -521,7 +527,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                                  state_bytes=info["state_bytes"], kv_bytes=info["kv_bytes"]))
 
     @lru_cache(maxsize=512)
-    def solo(prompt_length):
+    def solo(prompt_length,request_id="forecast"):
         # Isolated service estimates only. Do not advance live graph or routing state.
         def estimate(unit, lane):
             count = ceil(min(window, lane.history+lane.query)/(block*unit.plan.kv_ranks))
@@ -530,9 +536,9 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             if not cost:
                 raise Incompatible("PD isolated forecast out of memory")
             return cost["ms"]
-        first = sum(estimate(p, Lane("p", a, min(cap, prompt_length-a), False, a+cap >= prompt_length, 0))
+        first = sum(estimate(p, Lane(request_id, a, min(cap, prompt_length-a), False, a+cap >= prompt_length, 0))
                     for a in range(0, prompt_length, cap))
-        step = estimate(d, Lane("d", prompt_length, 1, True, True, 0))
+        step = estimate(d, Lane(request_id, prompt_length, 1, True, True, 0))
         return first, step
 
     def route(j):
@@ -581,10 +587,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                         (k*d.plan.ep+dr-admissions) % (nd*d.plan.ep), *base)
             if cfg.route_policy == "least_loaded" or k < 0:
                 return base
-            first, step = solo(j.req.prompt)
-            queued_p = sum(solo(x.req.prompt)[0]*(1-x.history/x.req.prompt) for x in p_live[i]
+            first, step = solo(j.req.prompt,j.req.id)
+            queued_p = sum(solo(x.req.prompt,x.req.id)[0]*(1-x.history/x.req.prompt) for x in p_live[i]
                            if x.first is None)
-            queued_d = sum(solo(x.req.prompt)[1]*max(0, (x.req.predicted_output or x.req.output)-
+            queued_d = sum(solo(x.req.prompt,x.req.id)[1]*max(0, (x.req.predicted_output or x.req.output)-
                            max(1, x.generated)) for x in d_live[k])
             info = transfer(0, j.req.prompt, True, pr, dr, None)
             ahead = sum(f[1] for f in active if f[0].p == i or f[0].d == k)
@@ -899,12 +905,15 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             break
         copies, startup = fabric.dispatch(now) if fabric else ([], inf)
         flows = active+[t.flow for t in copies]+(spec.transfers if spec else [])
-        rates, samples = arbitrate(clocks, flows, capacities, share, fair_rates, cfg.trace or bool(fabric), unified or pooled)
-        spans = [x[1]/rate for x, rate in zip(flows, rates)]
-        edge=inf
+        limited,limits,edge=flows,capacities,inf
+        if windows:
+            from .pd_resources import ceilings
+            limited,limits,edge=ceilings(capacities,flows,windows,now,0 if unified or pooled else p_cards,p,d)
+        rates, samples = arbitrate(clocks, limited, limits, share, fair_rates, cfg.trace or bool(fabric), unified or pooled)
+        spans = [x[1]/rate if rate else inf for x, rate in zip(flows, rates)]
         if windows or leases_cfg:
             from .pd_resources import external
-            edge=external(clocks,windows,now)
+            edge=min(edge,external(clocks,windows,now))
         boundary = min(((c.limit-c.progress)/c.speed for c in clocks.values() if c.speed), default=edge)
         boundary=min(boundary,edge)
         dt = min(startup, boundary, min(spans, default=inf), events[0][0]-now if events else inf)
