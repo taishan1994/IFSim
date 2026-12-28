@@ -246,6 +246,9 @@ def finish(result, policy, source, audit, options):
     from .conservation import check as conservation_check
 
     report["conservation"] = conservation_check(result)
+    from .regression_matrix import summarize as summarize_regression
+
+    report["regression"] = summarize_regression(result)
     from .evidence import collect
 
     report["evidence"] = collect(result, ext, execution, policy)

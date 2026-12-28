@@ -634,6 +634,10 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.47 · 统一理论回归矩阵
+
+Planner 结果新增 `pricing.regression` 和 `evidence_contract.regression`，用于跨静态、Replay、容量、Frontier 和 Billing 路径对齐 fits、TTFT、TPOT 与峰值显存。
+
 ## v2.24.46 · 端到端守恒合同
 
 `pricing.conservation` 和统一证据契约记录请求数、时间线事件数及守恒状态，供回归矩阵和跨路径审计使用。

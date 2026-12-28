@@ -81,6 +81,7 @@ def normalize(report):
         allocator=report.get("allocator", {}),
         calibration_uncertainty=report.get("calibration_uncertainty", {}),
         conservation=report.get("conservation", {}),
+        regression=report.get("regression", {}),
     )
 
 
