@@ -51,6 +51,8 @@ def capacity(
     variants = cfg.pop("variants", [{}])
     energy_budget = cfg.pop("joules_per_good", None)
     cost_budget = cfg.pop("cost_per_good", None)
+    pareto = cfg.pop("pareto", False)
+    pareto_metrics = tuple(cfg.pop("pareto_metrics", ("good_qps", "cost_per_good")))
     dimensions(cards=cards, multiple=multiple)
     if isinstance(traffic, dict):
         traffic = TrafficConfig(**traffic)
@@ -70,6 +72,8 @@ def capacity(
     ):
         raise ValueError("capacity requires fixed concurrency or standalone traffic")
     rows = []
+    from .fine_gate import failures as fine_failures
+
     for plan, b, qps, v in product(plans, batches, rates, variants):
         p = replace(Plan(**plan) if isinstance(plan, dict) else plan, batch=b)
         opts = {**options, **v}
@@ -97,6 +101,8 @@ def capacity(
                         target_tpot_ms=max_tpot_ms,
                         **opts,
                     )
+                    if fine_failures(r):
+                        raise Incompatible("/".join(fine_failures(r)))
                     if seeds == traffic.seeds:
                         x = r
                     for a in r.metrics["runs"]:
@@ -207,4 +213,41 @@ def capacity(
             goodput=-info["good_qps"],
         )[objective]
         rows.append(((score, cost, -info["good_qps"]), x))
-    return [x for _, x in sorted(rows, key=lambda a: a[0])]
+    ordered = [x for _, x in sorted(rows, key=lambda a: a[0])]
+    if not pareto:
+        return ordered
+    allowed = {"good_qps", "cost_per_good", "joules_per_good", "capacity"}
+    if not pareto_metrics or any(x not in allowed for x in pareto_metrics):
+        raise ValueError("invalid capacity pareto_metrics")
+
+    def value(row, metric):
+        info = row.metrics["capacity"]
+        return info[metric]
+
+    maximize = {"good_qps", "capacity"}
+
+    def dominates(left, right):
+        return (
+            all(
+                value(left, metric) >= value(right, metric)
+                if metric in maximize
+                else value(left, metric) <= value(right, metric)
+                for metric in pareto_metrics
+            )
+            and any(
+                value(left, metric) > value(right, metric)
+                if metric in maximize
+                else value(left, metric) < value(right, metric)
+                for metric in pareto_metrics
+            )
+        )
+
+    frontier = [
+        row
+        for row in ordered
+        if not any(dominates(other, row) for other in ordered if other is not row)
+    ]
+    for row in frontier:
+        row.metrics["capacity"]["pareto"] = True
+        row.metrics["capacity"]["pareto_metrics"] = pareto_metrics
+    return frontier

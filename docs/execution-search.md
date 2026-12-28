@@ -634,6 +634,10 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.36 · 容量与成本 Pareto 联合搜索
+
+容量搜索的 `capacity` 配置现在支持 `pareto=True` 和 `pareto_metrics`。默认同时最大化 `good_qps`、最小化 `cost_per_good`，并沿用精细鲁棒 SLO 门控。开放流量的训练种子和 holdout 种子都会先经过同一门控，失败候选不会进入 Pareto 集合。
+
 ## v2.24.35 · 跨场景证据聚合与鲁棒成本 Pareto
 
 统一 `evidence_api.aggregate` 汇总各场景的事件重放状态、鲁棒 SLO 违规和精细单位成本。Certification 的 `certificate.evidence_contract.aggregate`、Frontier 报告和 Billing 候选都保留这一聚合结果，鲁棒门控失败会继续沿用 `fine_robust:<limit>` 语义。
