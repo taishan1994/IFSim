@@ -27,15 +27,15 @@ def price_pipeline(steps, resources, cfg, stats):
         parts = ceil(k / tk)
         live = min(stages, parts)
         if tile:
-            bytes_per = ceil(estimate["shared_per_cta"] / tile["stages"])
+            allocation = estimate["shared_per_cta"]
             if (
-                live * bytes_per * estimate["resident"] > resources.profile.smem_per_sm
-                or live * bytes_per > resources.profile.smem_per_cta
+                allocation * estimate["resident"] > resources.profile.smem_per_sm
+                or allocation > resources.profile.smem_per_cta
             ):
                 raise Incompatible("pipeline buffers exceed tile residency")
         else:
-            bytes_per = ceil(tk * (min(rows, 64) + min(n, 64)) * d.operand_bytes)
-        if cfg.smem_bytes is not None and live * bytes_per > cfg.smem_bytes:
+            allocation = live * ceil(tk * (min(rows, 64) + min(n, 64)) * d.operand_bytes)
+        if cfg.smem_bytes is not None and allocation > cfg.smem_bytes:
             raise Incompatible("pipeline shared memory budget")
         # Staged reads and output stores consume the same HBM ports.
         output = rows * n * (1 if x.detail.get("fusion") == "gate" else 2)
@@ -59,6 +59,6 @@ def price_pipeline(steps, resources, cfg, stats):
             load_ms=load,
             compute_tile_ms=compute,
             store_ms=store,
-            buffer_bytes=live * bytes_per,
+            buffer_bytes=allocation,
         )
         x.op = x.op._replace(ms=timed)

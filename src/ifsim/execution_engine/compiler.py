@@ -158,6 +158,7 @@ def compile_phase(
             step,
             policy_sm,
             network=integration.network if integration else None,
+            buffering=integration.buffering if integration else None,
         )
 
     cost_latent = lru_cache(maxsize=512)(latent_cost)
@@ -253,6 +254,7 @@ def compile_phase(
                     operand_bytes,
                     policy_sm,
                     op.name,
+                    integration.buffering if integration else None,
                 )
                 if sm and info and info.get("ctas"):
                     estimate = attention_grid(

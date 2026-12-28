@@ -44,7 +44,7 @@ def shared(a, b):
     return None
 
 
-def merge(a, b, edge, resources, cfg):
+def merge(a, b, edge, resources, cfg, buffering=None):
     kind, n = edge
     if kind == "conversion" and not cfg.convert:
         return
@@ -58,6 +58,8 @@ def merge(a, b, edge, resources, cfg):
     tile = est.get("tile", {})
     regs = tile.get("registers", 32) + cfg.extra_registers
     smem = est.get("shared_per_cta", 0) + cfg.extra_smem
+    if buffering and buffering.smem_bytes and smem > buffering.smem_bytes:
+        return
     if regs > cfg.registers or smem > cfg.smem:
         return
     profile = resources.profile
@@ -122,7 +124,7 @@ def optimize(steps, resources, policy, stats):
         edge = shared(steps[i - 1], b) if i else None
         if edge:
             stats["fusion_candidates"] += 1
-            group = merge(steps[i - 1], b, edge, resources, cfg)
+            group = merge(steps[i - 1], b, edge, resources, cfg, policy.buffering)
             if group and best[i - 1] + group.op.ms + launch < cost:
                 cost = best[i - 1] + group.op.ms + launch
                 choice = (i - 1, group)

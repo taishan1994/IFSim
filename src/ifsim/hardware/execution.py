@@ -1,5 +1,5 @@
 """Pure analytical kernel selection. Bandwidth units are decimal GB/s."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from math import ceil, isfinite
 
@@ -146,6 +146,14 @@ def _cost(work, hw, profile, scenario, flops, hbm, l2, smem, *, scalar_ops=0, pa
 
 def gemm_candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
                     active=1, input_bytes=None, operand_bytes=2, group_rows=None, cuda=None, name="gemm"):
+    """Legacy enumeration without an integrated buffer policy."""
+    return _candidates(m, k, n, hw, profile, scenario=scenario, work=work, active=active,
+                       input_bytes=input_bytes, operand_bytes=operand_bytes, group_rows=group_rows,
+                       cuda=cuda, name=name)
+
+
+def _candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
+                    active=1, input_bytes=None, operand_bytes=2, group_rows=None, cuda=None, name="gemm", buffering=None):
     """Enumerate feasible designs. M counts total rows across active weight groups."""
     dimensions(m=m, k=k, n=n)
     if (not isfinite(active) or active <= 0 or not isfinite(operand_bytes)
@@ -165,6 +173,12 @@ def gemm_candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
     groups = ceil(active)
     results = []
     for tile in profile.tiles:
+        if buffering:
+            if buffering.tile_k and buffering.tile_k != tile.k:
+                continue
+            # Recompute occupancy for the buffers that can actually be live.
+            live = min(buffering.buffers or tile.stages, ceil(k / tile.k))
+            tile = replace(tile, stages=live)
         feasible = residency(tile, profile, operand_bytes)
         if not feasible:
             continue
@@ -174,6 +188,8 @@ def gemm_candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
             if not geometry:
                 continue
             resident, shared = geometry["resident"], geometry["shared_per_cta"]
+        if buffering and buffering.smem_bytes is not None and shared > buffering.smem_bytes:
+            continue
         # Balanced equal groups, last group padded. One CTA per output tile.
         x, y, z = tile.m, tile.n, tile.k
         tm, tn, tk = ceil(m/(groups*x)), ceil(n/y), ceil(k/z)
@@ -205,14 +221,15 @@ def gemm_candidates(m, k, n, hw, profile, *, scenario=Scenario(), work=None,
 
 
 @lru_cache(maxsize=2048)
-def kernel_cost(work, hw, profile, scenario, shape=(), input_bytes=None, operand_bytes=2, cuda=None, name="gemm"):
+def kernel_cost(work, hw, profile, scenario, shape=(), input_bytes=None, operand_bytes=2, cuda=None, name="gemm", buffering=None):
     if not shape:
         return _cost(work, hw, profile, scenario, work.flops, work.hbm_bytes,
                      work.hbm_bytes, 0)
     m, k, n, _, active, *groups = shape
-    candidates = gemm_candidates(m, k, n, hw, profile, scenario=scenario, work=work,
+    candidates = _candidates(m, k, n, hw, profile, scenario=scenario, work=work,
                                  active=active, input_bytes=input_bytes, operand_bytes=operand_bytes,
-                                 group_rows=groups[0] if groups else None, cuda=cuda, name=name)
+                                 group_rows=groups[0] if groups else None, cuda=cuda, name=name, buffering=buffering)
     if not candidates:
-        raise Incompatible("no feasible GEMM tile for the execution profile")
+        raise Incompatible("no feasible GEMM tile for the execution profile" +
+                           (" and pipeline buffer limits" if buffering else ""))
     return min(candidates, key=lambda r: (r["us"], r["padded_flops"], r["l2_bytes"]))

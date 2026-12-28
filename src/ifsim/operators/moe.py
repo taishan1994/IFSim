@@ -117,7 +117,7 @@ def pipeline(dispatch, compute, combine, fraction):
 
 
 def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, topology,
-                 detailed=False, fused=True, step=0, cuda=None, *, network=None):
+                 detailed=False, fused=True, step=0, cuda=None, *, network=None, buffering=None):
     """One layer. Model critical compute rank and critical fabric endpoints independently."""
     h, inner, local = m.hidden, m.expert_dim//p.tp, m.experts//p.ep
     base = device.hardware()
@@ -139,7 +139,7 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
 
         def emit(op, hw=base, packed=None, size=2):
             shape = (*op.shape, rows) if op.matrix and profile else ()
-            price = kernel_cost(op.work, hw, profile, factors, shape, packed, size, cuda, op.name)
+            price = kernel_cost(op.work, hw, profile, factors, shape, packed, size, cuda, op.name, buffering)
             if op.matrix:
                 # Isolate the B operand from A/C and the compressed source
                 # fetch; separate dequantization reads packed bytes once.

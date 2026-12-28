@@ -76,3 +76,43 @@ class FinalResidency(unittest.TestCase):
         self.assertEqual(x.peak, y.peak)
         self.assertFalse(y.fits)
         self.assertEqual(x.execution["integrated_memory"], y.execution["integrated_memory"])
+
+
+class TileAdmission(unittest.TestCase):
+    def test_six_to_one_and_empty(self):
+        from dataclasses import replace
+        p = s.PROFILES["b200_sxm"]
+        def search(tiles, limit):
+            return s.search(M, 1, batches=[1], device=B, prompt=1024, output=2,
+                            performance_model="hardware_aware",
+                            integrated=dict(trace=True, buffering=dict(smem_bytes=limit)),
+                            execution_profile=replace(p, tiles=tiles), certify=dict(plans=[{}]))
+        a = search(p.tiles, 12288)
+        self.assertEqual(len(a), 1)
+        self.assertEqual(a[0].ttft_ms, search(p.tiles[:1], 10240)[0].ttft_ms)
+        self.assertFalse(search(p.tiles[1:], 12288))
+        self.assertFalse(search(p.tiles, 10239))
+        self.assertEqual(a[0].tpot_ms, search(p.tiles[::-1], 12288)[0].tpot_ms)
+
+    def test_minimum_over_legal_tiles(self):
+        from dataclasses import replace
+        from ifsim.hardware.execution import kernel_cost
+        from ifsim.planner.integration import Buffering
+        from ifsim.serving.schedule import Incompatible
+
+        p = s.PROFILES["b200_sxm"]
+        def cost(tiles, policy):
+            return kernel_cost(s.Work(2*1024**3, 6*1024**2), B.hardware(),
+                               replace(p, tiles=tiles), s.Scenario(),
+                               (1024, 1024, 1024, 1, 1), buffering=policy)
+        for policy in (Buffering(buffers=3), Buffering(smem_bytes=12288),
+                       Buffering(tile_k=64, buffers=1), Buffering(tile_k=32)):
+            legal = []
+            for t in p.tiles:
+                try:
+                    legal.append(cost([t], policy)["us"])
+                except Incompatible:
+                    pass
+            chosen = cost(p.tiles, policy)
+            self.assertEqual(chosen["us"], min(legal))
+            self.assertLessEqual(chosen["shared_per_cta"] * chosen["resident"], p.smem_per_sm)

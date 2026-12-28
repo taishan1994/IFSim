@@ -15,3 +15,9 @@
 `experiment.lifetime` 和 `integrated.arena` 现在共用同一套逐阶段计费。扩展先移除上一轮的对齐填充与临时区物理跨度，再按新逻辑量重建。每次分配的 `resident_bytes` 与最终准入使用同一设备上限。`fits` 要求所有阶段都通过，空扩展不会使原超限方案重新入围。
 
 给基准峰值 2,148,341,760 B 增加 4096 B，若只预留 1024 B，两条入口都超限 3072 B。把上限提高到 2,148,345,856 B 恰好可行。`theory.verification` 可独立核对阶段账单与最终峰值。
+
+## v2.8.31 先检查 Tile 可行性，再定价
+
+使用 `performance_model="hardware_aware"` 并指定 `integrated={"buffering": {"smem_bytes": 12288}}` 时，GEMM 和 Grouped GEMM 先逐项检查 K 维、线程、寄存器、驻留及 SMEM，再从合法集合选择耗时最低的 Tile。配置进入缓存键。额外的融合开销越界时仍保留单核路径。
+
+对 Tile `(m,n,k)` 和每元素 `b` 字节，同时在用的级数为 `L=min(buffers,ceil(K/k))`。每个 CTA 需要 `ceil(L·k·(m+n)·b)` 字节，再应用 CUDA 分配粒度。每 SM 驻留数取线程、寄存器、SMEM 和块数上限的最小整数。以 BF16、双缓冲、K≥64 为例，16×64×32 需要 10,240 B，32×128×32 需要 20,480 B。B200 六种默认设计在 12 KiB 上限下第一种仍可运行，低于 10,240 B 时这个例子无解。独立枚举函数 `gemm_candidates` 仍采用原签名和原始 Tile 配置。此处比较基础核价，流水线与融合联合选型见后续章节。
