@@ -98,6 +98,7 @@ def merge(a, b, edge, resources, cfg, buffering=None, joint=False):
         vector_ms=left.vector_ms * repeats + right.vector_ms,
         auxiliary=left.auxiliary * repeats + right.auxiliary,
         special=left.special * repeats + right.special,
+        subwork=left.subwork or right.subwork,
     )
     op = matrix.op._replace(ms=max(compute, bus, other) + delay, hbm=traffic)
     return replace(
@@ -113,6 +114,7 @@ def merge(a, b, edge, resources, cfg, buffering=None, joint=False):
             registers=regs,
             shared=smem,
             recompute_flops=(repeats - 1) * left.flops,
+            vector_repeats=repeats,
         ),
     )
 

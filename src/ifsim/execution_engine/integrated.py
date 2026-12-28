@@ -29,9 +29,10 @@ class Demand:
     vector: float = 0
     vector_ms: float = 0
     geometry: tuple | None = None
+    subwork: dict | None = None
 
 
-def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None, history_bytes=0, geometry=None):
+def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_bytes, precision=None, history_bytes=0, geometry=None, subwork=None):
     kernel = program.blocks[program.key][-1]
     parts = estimate["resource_us"] if estimate else {}
     bus = parts.get("hbm", memory_us) / 1000
@@ -68,6 +69,7 @@ def record(program, op, estimate, compute_us, memory_us, operand_bytes, input_by
         op.work.flops if not op.matrix else 0,
         compute if not op.matrix else 0,
         geometry,
+        subwork,
     )
 
 
@@ -138,6 +140,9 @@ def price_local(steps, resources, policy, stats, phase, inventory=None, cache=No
         from ifsim.hardware.traffic import price_traffic
 
         price_traffic(steps, resources, policy.transactions, stats, phase, cache)
+    if policy.operators:
+        from ifsim.operators.substeps import refine
+        refine(steps, resources, policy.operators, stats)
     if policy.buffering:
         from ifsim.hardware.inner_loop import price_pipeline
 

@@ -294,6 +294,21 @@ class Prefix:
 
 
 @dataclass(frozen=True)
+class Operators:
+    solve_gops: float | None = None
+    sfu_gops: float | None = None
+    reduction_ns: float = 0.
+    barrier_ns: float = 0.
+
+    def __post_init__(self):
+        from ifsim.hardware.core import positive
+        for rate in (self.solve_gops, self.sfu_gops):
+            if rate is not None:
+                positive(gops=rate)
+        nonnegative(reduction_ns=self.reduction_ns, barrier_ns=self.barrier_ns)
+
+
+@dataclass(frozen=True)
 class Ledger:
     mode: str = "shadow"
     launch_us: float = 0.
@@ -333,6 +348,7 @@ class Integration:
     fusion: object = None
     tensors: object = None
     ledger: object = None
+    operators: object = None
 
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
@@ -355,6 +371,7 @@ class Integration:
         section(self, "fusion", Fusion, self.auto)
         section(self, "tensors", TensorGraph, False)
         section(self, "ledger", Ledger, False)
+        section(self, "operators", Operators, False)
         if self.ledger and (self.ledger.launch_us and self.kernel_us):
             raise ValueError("choose kernel_us or ledger.launch_us")
         if self.ledger and self.ledger.allocate_us and not self.tensors:

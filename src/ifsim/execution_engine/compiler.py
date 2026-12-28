@@ -393,9 +393,16 @@ def compile_phase(
                     )
                 if integration and program and count and exposed*us>0 and not wop.link_bytes:
                     from .integrated import record
+                    subwork = None
+                    if integration.operators:
+                        from ifsim.operators.substeps import describe
+                        span = op.span or ((background, past+1, True, 0) if op.background
+                                          else (p.batch, seq, decode, history))
+                        subwork = describe(op, m, p, chunk, span, info)
                     record(program,op,estimate,compute_us,memory_us,operand_bytes,input_bytes,precision,
                            (work["history_read_bytes"] - prior_history) / count,
-                           (wop, hw, policy_sm, (estimate or {}).get("group_rows")) if op.matrix else None)
+                           (wop, hw, policy_sm, (estimate or {}).get("group_rows")) if op.matrix else None,
+                           subwork)
                 times[op.name] += exposed * count * us / 1000
 
         def run_attention(op, count):
@@ -846,6 +853,7 @@ def compile_phase(
                         work=replace(
                             part, state_bytes=part.state_bytes if i == 0 else 0
                         ),
+                        span=(b, length, False, int(initial)),
                     ),
                     count,
                 )

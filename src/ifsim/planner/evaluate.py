@@ -238,6 +238,8 @@ def predict(
         raise ValueError("copy streams and DMA queues require requests")
     from .integration import current
     integration=current()
+    if integration and integration.operators:
+        detailed = True
     cache_domain = None
     if integration and integration.transactions and integration.transactions.state != "phase":
         from ifsim.hardware.cache_state import Domain

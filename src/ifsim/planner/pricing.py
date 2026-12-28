@@ -65,7 +65,7 @@ def priced(resources, phase, stats):
     if not w:
         return
     w["phases"].add(phase)
-    fields = dict(joint="joint_launches", staged="staged_kernels", ledger="event_count", tensors="tensor_count", fusion="fusions", buffering="pipeline_kernels", transactions="transaction_bytes",
+    fields = dict(operators="operator_kernels", joint="joint_launches", staged="staged_kernels", ledger="event_count", tensors="tensor_count", fusion="fusions", buffering="pipeline_kernels", transactions="transaction_bytes",
                   network="wire_bytes", kernel_us="setup_ms", events="forks")
     w["applied"].update(section for section, field in fields.items() if stats.get(field))
     if "deferred_bytes" in stats:
