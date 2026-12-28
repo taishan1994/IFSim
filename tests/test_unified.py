@@ -100,3 +100,12 @@ class Unified(unittest.TestCase):
         self.assertEqual([len(t["lanes"]) for t in x.timeline[:2]],[1,2])
         with self.assertRaisesRegex(ValueError,"batches"):
             predict("continuous",experiment=dict(pipeline=dict(batches=[1],streaming=True)))
+
+    def test_graph(self):
+        self.covers("graph",["open","stream"],"ttft_ms")
+        def graph(ms):
+            return predict("stream",experiment=dict(pipeline=dict(microbatch_size=1,streaming=True),
+                graph=dict(prefill=[dict(id="a",ms=ms),dict(id="b",ms=.5)]))).requests[0]["ttft_ms"]
+        self.assertAlmostEqual(graph(5)-graph(1),4)
+        with self.assertRaisesRegex(ValueError,"cycle"):
+            predict("continuous",experiment=dict(graph=dict(prefill=[dict(id="c",ms=1,deps=["c"])])))

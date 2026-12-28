@@ -49,6 +49,10 @@ def lower(options, policy, audit):
     for key in ("formats","locality"):
         if key in exp:
             audit.setdefault("round_work",{})[key]=exp.pop(key)
+    if "graph" in exp and not any("operator" in n for nodes in exp["graph"].values() for n in nodes):
+        if set(exp["graph"])-{"prefill","decode","mixed"}:
+            raise ValueError("expected dynamic phase graphs")
+        audit.setdefault("round_work",{})["graph"]=exp.pop("graph")
     if "batches" in exp.get("pipeline",{}):
         pipe=dict(exp.pop("pipeline"))
         groups=tuple(pipe.pop("batches"))
@@ -95,4 +99,14 @@ class RoundWork:
             for i,row in enumerate(rows):
                 extra.append(Kernel(f"locality/{i}",row["ms"],row["hbm_bytes"],0,0,()))
             report["locality"]=rows
-        return [(0,-1,k) for k in extra],report
+        phase="mixed" if len({x.decode for x in lanes})>1 else "decode" if tokens else "prefill"
+        nodes=self.config.get("graph",{}).get(phase)
+        ops=[(0,-1,k) for k in extra]
+        if nodes and lanes:
+            from ifsim.execution_engine.graph import schedule
+            stages={node.get("stage",0) for node in nodes}
+            if len(stages)!=1 or not stages<=set(range(len(weights))):
+                raise ValueError("one valid PP stage per dynamic graph")
+            graph=report["graph"]=schedule(nodes)
+            ops.append((stages.pop(),-1,Kernel("graph/"+phase,graph["ms"],0,0,0,())))
+        return ops,report
