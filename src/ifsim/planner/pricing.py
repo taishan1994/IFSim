@@ -285,6 +285,41 @@ def finish(result, policy, source, audit, options):
     report["coverage"] = summarize_coverage(report["participation"])
     from .finalize import freeze
 
+    fine = {}
+    if options.get("_layers") is not None:
+        from ..model.lowering import lower
+
+        layers = options["_layers"]
+        layers = layers.get("layers") if isinstance(layers, dict) else layers
+        fine["lowering"] = lower(options.get("_model"), layers)
+    cuda = options.get("cuda")
+    if cuda:
+        from ..execution_engine.graph_runtime import evaluate as graph_runtime
+
+        cfg_cuda = vars(cuda) if hasattr(cuda, "__dataclass_fields__") else dict(cuda)
+        shapes = [
+            tuple(t.get("shape", ()))
+            for t in getattr(result, "timeline", ())
+            if isinstance(t, dict)
+        ]
+        fine["graph"] = graph_runtime(
+            shapes,
+            cfg_cuda.get("captured_shapes", ()),
+            cfg_cuda.get("capture_us", 0),
+            cfg_cuda.get("replay_us", 0),
+            cfg_cuda.get("launch_us", 0),
+        )
+    if getattr(result, "plan", None) is not None:
+        from ..distributed.parallel_search import select
+
+        fine["parallel"] = select(result.plan.cards)
+    if options.get("prefix_cache") is not None:
+        fine["cache"] = dict(active=True, source="committed_cache_events")
+    if options.get("agent") is not None:
+        from ..serving.agent_runtime import summarize
+
+        fine["agent"] = summarize([], parallel=True)
+    report["fine_models"] = fine
     report["freeze"] = freeze(report)
     # Kept outside dataclass fields so legacy equality, asdict and signatures stay stable.
     object.__setattr__(result, "pricing", report)

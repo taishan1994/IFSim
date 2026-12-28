@@ -823,3 +823,11 @@ class Unified(unittest.TestCase):
             self.assertEqual(
                 p["coverage"]["enabled"], p["participation"]["summary"]["enabled"]
             )
+
+    def test_fine_model_registry(self):
+        for route in pm.cases:
+            x = pm.run(route, "operators", True)
+            self.assertIn("fine_models", x.pricing)
+            self.assertIn("parallel", x.pricing["fine_models"])
+        x = pm.run("prefix", "priced", True)
+        self.assertEqual(x.pricing["fine_models"]["cache"]["active"], True)
