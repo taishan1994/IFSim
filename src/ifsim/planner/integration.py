@@ -384,6 +384,7 @@ class Integration:
     access: object = None
     routing: object = None
     timeline: object = None
+    inputs: object = None
 
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
@@ -391,6 +392,8 @@ class Integration:
         from .pricing import names
         object.__setattr__(self, "required", names(self.required))
         nonnegative(kernel_us=self.kernel_us)
+        from ifsim.model.inputs import Inputs
+        section(self, "inputs", Inputs, False)
         section(self, "prefix", Prefix, False)
         section(self, "host", Host, False)
         section(

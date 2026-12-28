@@ -199,7 +199,9 @@ class Compute:
                                 requests=KERNEL_ENGINE if detailed else ROUND_ENGINE, **options)
         # Identical lane shapes share numerical costs, never live CUDA or routing state.
         self.cached = None
-        bound_cache = policy and policy.transactions and policy.transactions.state != "phase"
+        from ifsim.planner.pricing import active as pricing_audit
+        bound_cache = ((pricing_audit.get() or {}).get("inputs")
+                       or policy and policy.transactions and policy.transactions.state != "phase")
         if not bound_cache and not detailed and plan.ep == 1 and not self.cuda and not options.get("moe") and not options.get("kernel_details"):
             @lru_cache(maxsize=4096)
             def cached(shapes, pages, paused):
@@ -431,7 +433,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                      queries=[x.query for x in lanes], ep_tokens=[sum(x.query for x in a) for a, _, _ in parts],
                      tokens=bill["tokens"], reserved_pages=sum(x[1] for x in parts),
                      ops_ms=bill["ops_ms"], kernels=bill.get("kernels"), cuda=bill.get("cuda"))
-        for field in ("graph","integrated","integrated_memory","integrated_trace"):
+        for field in ("graph","integrated","integrated_memory","integrated_trace","inputs"):
             if field in bill:
                 event[field]=bill[field]
         if cfg.trace:

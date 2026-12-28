@@ -99,6 +99,10 @@ def finish(result, policy, source, audit, options):
         if policy.trace and (execution.get("integrated_trace") or any(
                 r.get("integrated_trace") for r in getattr(result, "timeline", ()))):
             used.add("trace")
+    if audit.get("input_events") and hasattr(result,"metrics"):
+        events = audit["input_events"]
+        result.metrics["inputs"] = dict(events=events, **{
+            k:sum(v[k] for v in events) for k in ("ms","image_count","inserted_tokens","loaded_bytes","cross_rows")})
     if policy and policy.routing:
         rows = list(execution.get("routes", []))
         rows.extend(route for t in getattr(result, "timeline", ()) for route in t.get("routes", ()))
@@ -146,6 +150,9 @@ def observe(fn, args, kw, policy, source):
     audit = dict(workers={}, resources={}, service=set())
     token = active.set(audit)
     try:
+        if kw.get("requests") is not None:
+            from ifsim.model.inputs import prepare
+            kw = prepare(kw, policy, audit)
         result = fn(*args, **kw)
         if policy and policy.ledger and hasattr(result, "plan"):
             from ifsim.execution_engine.ownership import attach

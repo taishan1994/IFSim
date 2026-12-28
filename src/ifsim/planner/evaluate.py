@@ -978,11 +978,18 @@ def predict(
                 geometry.append(block*stride+state+(attn.page_bytes if attn.paged and stride else 0))
             prefix_pool.geometry=geometry
 
+        from .pricing import active as pricing_audit
+        payloads = (pricing_audit.get() or {}).get("inputs")
+        auxiliary = None
+        if payloads and integration:
+            from ifsim.model.inputs import Domain as InputDomain
+            auxiliary = InputDomain(payloads, m, p, [row[1] for row in layout], resources, integration)
+
         def evaluate_rank(rank, lanes, pages, paused, sources, step, stages, algorithm):
             t = sources[rank]
             segment = Round(0, t, 0, 0, sum(x.emit for x in lanes))
             program = (
-                Program() if routes or cache_domain or cuda or _microbatch or requests is KERNEL_ENGINE or integration and (integration.trace or integration.ledger) else None
+                Program() if auxiliary or routes or cache_domain or cuda or _microbatch or requests is KERNEL_ENGINE or integration and (integration.trace or integration.ledger) else None
             )
             if lanes:
                 if cache_domain:
@@ -1107,6 +1114,14 @@ def predict(
             if integration and (integration.tensors or integration.access):
                 from ifsim.model.inventory import ensure_live
                 local = ensure_live(local, work)
+            pending = [program.cache] if program and program.cache else []
+            if auxiliary:
+                replica = getattr(evaluate, "replica", getattr(fixed_round, "replica", 0))
+                extra = auxiliary.preview(replica, rank, lanes, local, program, times, work)
+                if not extra:
+                    return None
+                local, action = extra
+                pending.append(action)
             if prefix_pool:
                 from .pricing import applied
                 applied("prefix")
@@ -1131,7 +1146,8 @@ def predict(
                 **({"_program": program.expand(keys, p.pp, graph.depths)} if program and (cuda or _microbatch or requests is KERNEL_ENGINE) else {}),
                 **({"integrated_trace": program.breakdown} if program and program.breakdown else {}),
                 **({"routes": program.routes} if program and program.routes else {}),
-                **({"_cache_pending": [program.cache]} if program and program.cache else {}),
+                **({"_cache_pending": pending} if pending else {}),
+                **({"inputs": action.bill} if auxiliary else {}),
                 **({"_stage_memory": local} if pooled else {}),
                 **({"kernels": selected} if selected else {}),
                 work={k: v for k, v in work.items() if "." not in k},
@@ -1139,7 +1155,7 @@ def predict(
 
         # The cost of a plain continuous round depends on lane shapes and owned
         # pages. IDs, queue times and previous choices never cross this cache.
-        memoizable = (integration and not cache_domain and not (integration.trace or integration.ledger or cuda or _microbatch
+        memoizable = (integration and not auxiliary and not cache_domain and not (integration.trace or integration.ledger or cuda or _microbatch
                       or kernel_details or custom or _round_graph or _speculation or moe
                       or requests is KERNEL_ENGINE or requests is ROUND_ENGINE or auto
                       or p.ep != 1 or prefix_pool))
@@ -1193,7 +1209,7 @@ def predict(
             if lifecycle and not pooled:
                 result["integrated_memory"] = [dict(a, rank=i) for i in range(p.ep)
                                                for a in costs[i]["integrated_memory"]]
-            if cache_domain:
+            if cache_domain or auxiliary:
                 result["_cache_pending"] = [v for c in costs.values() for v in c.get("_cache_pending", ())]
             if pooled:
                 result["_stage_memory"] = [

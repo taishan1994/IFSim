@@ -17,7 +17,7 @@ def resolve(device, options):
     )
 
 
-def quote(ops, resources, policy, phase):
+def quote(ops, resources, policy, phase, *, sink=None):
     program = Program()
     steps = []
     for layer, op in ops:
@@ -32,6 +32,8 @@ def quote(ops, resources, policy, phase):
         steps.append(Step(0, layer, k, program.demands[id(k)], (k.name,), {}))
     stats = Counter()
     steps = price_local(steps, resources, policy, stats, phase)
+    if sink is not None:
+        sink.extend(steps)
     return dict(
         ms=sum(x.op.ms for x in steps),
         hbm_bytes=sum(x.op.hbm for x in steps),
