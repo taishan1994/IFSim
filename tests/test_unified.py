@@ -923,3 +923,14 @@ class Unified(unittest.TestCase):
         self.assertEqual(x["candidates"][0]["score"], 0.5)
         y = pm.run("continuous", "operators", True)
         self.assertIn("fusion_global", y.pricing["fine_models"])
+
+    def test_fine_effect_ledger(self):
+        from ifsim.planner.fine_effects import build
+
+        x = build(
+            {"graph": {"events": [{"ms": 1}], "total_ms": 1}},
+            {"clock_trace": {"spans": []}},
+        )
+        self.assertEqual(x["version"], 1)
+        self.assertIn("graph", x["models"])
+        self.assertEqual(x["selected"]["graph"]["ms"], 1)

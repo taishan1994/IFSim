@@ -491,3 +491,8 @@ decision = require(x.pricing, [
 ## v2.24.6 · 全局 Fusion 与 Tile 搜索
 
 增加 Fusion 与 Tile 的联合有界候选搜索、穷举标志和全局候选摘要，并接入 pricing.fine_models。
+
+
+## v2.24.7 · 精细模型效果账本
+
+新增 `pricing.fine_effects`，把 `lowering`、并行布局、Graph、Cache、Agent、抢占以及 Fusion/Tile 的精细理论结果统一成选中候选、理论时间、已收费证据和端到端状态。候选搜索本身不会被误记为运行时收费，只有已有提交时钟或资源证据时才标记为 `charged`。

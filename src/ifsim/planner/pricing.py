@@ -364,6 +364,9 @@ def finish(result, policy, source, audit, options):
             max(1, policy.fusion.replay_top),
         )
     report["fine_models"] = fine
+    from .fine_effects import build as build_fine_effects
+
+    report["fine_effects"] = build_fine_effects(fine, report)
     from .evidence_api import normalize
 
     report["evidence_contract"] = normalize(report)
