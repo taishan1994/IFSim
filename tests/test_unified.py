@@ -746,3 +746,14 @@ class Unified(unittest.TestCase):
             b.pricing["clock_trace"]["critical_ms"],
             a.pricing["clock_trace"]["critical_ms"],
         )
+
+    def test_attribution(self):
+        for route in pm.cases:
+            x = pm.run(route, "operators", True)
+            a = x.pricing["attribution"]
+            self.assertIn("metrics", a)
+            self.assertIn("evidence_work", a)
+            self.assertIn("critical_spans", a)
+            self.assertIn("causal_contract", a)
+        x = pm.run("continuous", "host", True)
+        self.assertGreater(x.pricing["attribution"]["evidence_work"].get("host", 0), 0)

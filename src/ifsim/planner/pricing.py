@@ -261,6 +261,9 @@ def finish(result, policy, source, audit, options):
     from ..execution_engine.critical import attach as attach_clock
 
     attach_clock(result, report)
+    from .attribution import build as build_attribution
+
+    report["attribution"] = build_attribution(result, report)
     report["participation"] = build_participation(
         policy, report, result, options, audit
     )
