@@ -1,4 +1,5 @@
 """Optional CUDA submission, stream dependencies and DMA issue queues."""
+
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from math import isfinite
@@ -35,6 +36,7 @@ class CudaConfig:
     graph_pool: str = "off"
     pool_alignment: int = 256
     graph_extra_bytes: int = 0
+    graph_shapes: tuple = ()
 
     @property
     def schedule_sms(self):
@@ -57,19 +59,36 @@ class CudaConfig:
             raise ValueError("invalid graph pool")
         if type(self.graph_extra_bytes) is not int or self.graph_extra_bytes < 0:
             raise ValueError("graph_extra_bytes must be a nonnegative integer")
+        if not isinstance(self.graph_shapes, (tuple, list)):
+            raise ValueError("graph_shapes must be a sequence")
+            raise ValueError("graph_extra_bytes must be a nonnegative integer")
         if self.sm_preemption not in ("off", "drain", "suspend"):
             raise ValueError("invalid SM preemption model")
         if self.preempt_phase not in ("all", "prefill", "decode"):
             raise ValueError("preempt_phase must be all, prefill or decode")
-        if self.preempt_layer is not None and (type(self.preempt_layer) is not int or self.preempt_layer < 0):
+        if self.preempt_layer is not None and (
+            type(self.preempt_layer) is not int or self.preempt_layer < 0
+        ):
             raise ValueError("preempt_layer must be a nonnegative integer")
         if not isinstance(self.preempt_op, str) or not self.preempt_op.strip():
             raise ValueError("expected a nonempty preempt_op")
-        for name in ("register_unit", "shared_unit", "attention_threads", "attention_registers",
-                     "preempt_sms", "pool_alignment"):
+        for name in (
+            "register_unit",
+            "shared_unit",
+            "attention_threads",
+            "attention_registers",
+            "preempt_sms",
+            "pool_alignment",
+        ):
             dimensions(**{name: getattr(self, name)})
-        for value in (self.launch_us, self.capture_us, self.replay_us, self.preempt_at_us,
-                      self.preempt_duration_us, self.switch_us):
+        for value in (
+            self.launch_us,
+            self.capture_us,
+            self.replay_us,
+            self.preempt_at_us,
+            self.preempt_duration_us,
+            self.switch_us,
+        ):
             if type(value) not in (int, float) or not isfinite(value) or value < 0:
                 raise ValueError("CUDA overheads must be finite and nonnegative")
         if self.sm_preemption != "off" and not self.preempt_duration_us:
@@ -90,6 +109,7 @@ class Kernel(NamedTuple):
 
 class Program:
     """Store one priced template per layer type, expand in actual model order."""
+
     def __init__(self):
         self.blocks = defaultdict(list)
         self.key = "input"
@@ -101,8 +121,14 @@ class Program:
         self.capture_hidden = False
         self.settled = self.breakdown = None
 
-    def add(self, name, ms, hbm=0, local=0, remote=0, shape=(), cta=None, exchange=None):
-        if ms > 0 or self.capture_hidden and (exchange or name == 'cp_ring_kv' and (local or remote)):
+    def add(
+        self, name, ms, hbm=0, local=0, remote=0, shape=(), cta=None, exchange=None
+    ):
+        if (
+            ms > 0
+            or self.capture_hidden
+            and (exchange or name == "cp_ring_kv" and (local or remote))
+        ):
             kernel = Kernel(name, ms, hbm, local, remote, shape, cta)
             self.blocks[self.key].append(kernel)
             if exchange:
@@ -114,47 +140,81 @@ class Program:
         sequence = [(0, -1, op) for op in self.blocks["input"]]
         index = 0
         for stage in range(pp):
-            depth = depths[stage] if depths is not None else len(keys)//pp+int(stage < len(keys)%pp)
+            depth = (
+                depths[stage]
+                if depths is not None
+                else len(keys) // pp + int(stage < len(keys) % pp)
+            )
             for _ in range(depth):
                 sequence.extend((stage, index, op) for op in self.blocks[keys[index]])
                 index += 1
-            if stage+1 < pp:
-                sequence.extend((stage, index-1, op) for op in self.blocks["pipeline"])
-        sequence.extend((pp-1, index, op) for op in self.blocks["head"])
+            if stage + 1 < pp:
+                sequence.extend(
+                    (stage, index - 1, op) for op in self.blocks["pipeline"]
+                )
+        sequence.extend((pp - 1, index, op) for op in self.blocks["head"])
         return sequence
 
 
 def ordered(ops):
     """packed_layer appends lane-local ops for accounting. Restore dependencies."""
-    order = ("index_score", "index_topk", "cache_store", "latent_read", "kv_up",
-             "absorb_q", "mla_prefill", "mla_decode", "expand_v", "attention",
-             "conv1d", "gdn_gate", "qk_l2", "delta_chunk", "delta_step")
+    order = (
+        "index_score",
+        "index_topk",
+        "cache_store",
+        "latent_read",
+        "kv_up",
+        "absorb_q",
+        "mla_prefill",
+        "mla_decode",
+        "expand_v",
+        "attention",
+        "conv1d",
+        "gdn_gate",
+        "qk_l2",
+        "delta_chunk",
+        "delta_step",
+    )
     local = [op for op in ops if op.name in order]
     rest = [op for op in ops if op.name not in order]
-    pos = next(i for i, op in enumerate(rest) if op.name in ("gated_norm", "sigmoid_mul", "out"))
-    return rest[:pos]+sorted(local, key=lambda op: order.index(op.name))+rest[pos:]
+    pos = next(
+        i
+        for i, op in enumerate(rest)
+        if op.name in ("gated_norm", "sigmoid_mul", "out")
+    )
+    return rest[:pos] + sorted(local, key=lambda op: order.index(op.name)) + rest[pos:]
 
 
 def signature(program, batch):
     # Metadata pointers and history values can change. A different launch
     # topology or projection shape requires a new graph.
-    return batch, tuple((op.name, op.shape, op.cta["tile_signature"])
-                        if op.cta and "tile_signature" in op.cta else (op.name, op.shape)
-                        for _, _, op in program)
+    return batch, tuple(
+        (op.name, op.shape, op.cta["tile_signature"])
+        if op.cta and "tile_signature" in op.cta
+        else (op.name, op.shape)
+        for _, _, op in program
+    )
 
 
 def submission(cfg, count, cold, decode, weight=1):
     graph = cfg.cuda_graph and (cfg.graph_scope == "all" or decode)
-    capture = cfg.capture_us/weight if graph and cold else 0
-    submit = cfg.replay_us if graph else count*cfg.launch_us
-    return dict(kernels=count, captured=bool(graph and cold),
-                mode="graph" if graph else "eager",
-                capture_ms=capture/1000, submit_ms=submit/1000, overhead_ms=(capture+submit)/1000)
+    capture = cfg.capture_us / weight if graph and cold else 0
+    submit = cfg.replay_us if graph else count * cfg.launch_us
+    return dict(
+        kernels=count,
+        captured=bool(graph and cold),
+        mode="graph" if graph else "eager",
+        capture_ms=capture / 1000,
+        submit_ms=submit / 1000,
+        overhead_ms=(capture + submit) / 1000,
+    )
 
 
 def price_round(cfg, cost, parts, seen):
     program = cost["_program"]
-    batch = tuple(tuple((x.query, x.decode, x.emit) for x in lanes) for lanes, _, _ in parts)
+    batch = tuple(
+        tuple((x.query, x.decode, x.emit) for x in lanes) for lanes, _, _ in parts
+    )
     if "cp_layout" in cost:
         batch = (cost["cp_layout"], batch)
     key = signature(program, batch) if cfg.cuda_graph else None
@@ -172,28 +232,54 @@ def commands(cost, cfg):
     if cost.get("reshard"):
         yield -1, -1, "copy", Kernel("kv_reshard", cost["reshard"]["ms"], 0, 0, 0, ())
     if cost["ops_ms"].get("kv_migration"):
-        yield -1, -1, "copy", Kernel("ep_copy", cost["ops_ms"]["kv_migration"], 0, 0, 0, ())
+        yield (
+            -1,
+            -1,
+            "copy",
+            Kernel("ep_copy", cost["ops_ms"]["kv_migration"], 0, 0, 0, ()),
+        )
     graph = cost["cuda"]["mode"] == "graph"
     if graph and cost["cuda"]["overhead_ms"]:
-        yield -1, -1, "host", Kernel("graph_submit", cost["cuda"]["overhead_ms"], 0, 0, 0, ())
+        yield (
+            -1,
+            -1,
+            "host",
+            Kernel("graph_submit", cost["cuda"]["overhead_ms"], 0, 0, 0, ()),
+        )
     for stage, layer, op in cost["_program"]:
         if not graph and cfg.launch_us:
-            yield stage, layer, "host", Kernel("launch", cfg.launch_us/1000, 0, 0, 0, ())
+            yield (
+                stage,
+                layer,
+                "host",
+                Kernel("launch", cfg.launch_us / 1000, 0, 0, 0, ()),
+            )
         yield stage, layer, "comm" if op.local or op.remote else "compute", op
 
 
 def record(cost, cfg, stage, layer, stream, op, start, end, stall):
     if cfg.kernel_trace:
-        cost.setdefault("stream_trace", []).append(dict(stage=stage, layer=layer, stream=stream,
-            op=op.name, start_ms=start, end_ms=end, isolated_ms=op.ms, stall_ms=stall,
-            **({"cta": op.cta} if op.cta else {})))
+        cost.setdefault("stream_trace", []).append(
+            dict(
+                stage=stage,
+                layer=layer,
+                stream=stream,
+                op=op.name,
+                start_ms=start,
+                end_ms=end,
+                isolated_ms=op.ms,
+                stall_ms=stall,
+                **({"cta": op.cta} if op.cta else {}),
+            )
+        )
     if stall:
         waits = cost["cuda"].setdefault("stall_by_op_ms", {})
-        waits[op.name] = waits.get(op.name, 0)+stall
+        waits[op.name] = waits.get(op.name, 0) + stall
 
 
 class CopyQueues:
     """FIFO per source stream, atomic endpoint reservations, oldest ready first."""
+
     def __init__(self, cfg):
         self.streams = cfg.copy_streams if cfg else None
         self.engines = cfg.dma_engines if cfg else None
@@ -203,9 +289,11 @@ class CopyQueues:
     def forecast(self, e, flights):
         """Estimate earliest issue with current FIFO predecessors at isolated rates."""
         if not flights or not (self.engines or self.streams):
-            return 0., flights
+            return 0.0, flights
         streams = Counter()
-        slots = defaultdict(lambda: [0.] * min(self.engines or len(flights)+1, len(flights)+1))
+        slots = defaultdict(
+            lambda: [0.0] * min(self.engines or len(flights) + 1, len(flights) + 1)
+        )
         ends = []
         for flight in flights:
             prior = flight.event
@@ -214,7 +302,7 @@ class CopyQueues:
             key = src, prior["copy_stream"]
             a, b = slots[src], slots[dst]
             start = max(streams[key], min(a), min(b))
-            end = start+flight.remaining+sum(x[1] for x in flight.phases[1:])
+            end = start + flight.remaining + sum(x[1] for x in flight.phases[1:])
             a[a.index(min(a))] = b[b.index(min(b))] = streams[key] = end
             ends.append(end)
         src = e["source_dp"], e["source"]
@@ -228,8 +316,12 @@ class CopyQueues:
         src = (e["source_dp"], e["source"])
         index = self.count[src]
         self.count[src] += 1
-        e.update(copy_stream=index % self.streams if self.streams else index,
-                 stream_wait_ms=0., engine_wait_ms=0., dma_start_ms=None)
+        e.update(
+            copy_stream=index % self.streams if self.streams else index,
+            stream_wait_ms=0.0,
+            engine_wait_ms=0.0,
+            dma_start_ms=None,
+        )
 
     def issue(self, flights, now):
         occupied = defaultdict(set)
@@ -239,7 +331,7 @@ class CopyQueues:
             e = f.event
             if e["dma_start_ms"] is not None:
                 for side in ("source", "destination"):
-                    occupied[e[side+"_dp"], e[side]].add(e[side+"_engine"])
+                    occupied[e[side + "_dp"], e[side]].add(e[side + "_engine"])
         for f in flights:
             e = f.event
             src = e["source_dp"], e["source"]
@@ -257,7 +349,7 @@ class CopyQueues:
                 for side, endpoint in (("source", src), ("destination", dst)):
                     slot = next(i for i in range(limit) if i not in occupied[endpoint])
                     occupied[endpoint].add(slot)
-                    e[side+"_engine"] = slot
+                    e[side + "_engine"] = slot
                 e["dma_start_ms"] = now
             f.wait = None
             ready.append(f)

@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-28 · v2.24.3（开发中）
+
+- **CUDA Graph 动态形状和统一提交时钟**。增加 Graph Shape Hit、Eager Fallback、全局 Stream/DMA 调度、SM 抢占账本和 Tile 候选摘要，并将这些结果接入 pricing.resource_arbitration 与 pricing.fine_models。
+- 同步 docs/execution-search.md。统一执行专项测试通过。
+
 ## 2026-12-28 · v2.24.2（开发中）
 
 - **统一 Planner 证据接口**。新增 planner.evidence_api，统一 normalize 和 require 接口，并让 certify 等搜索结果附带 evidence_contract。保留旧 evidence.missing、pricing.required 和旧搜索参数。

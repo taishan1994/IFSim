@@ -278,6 +278,22 @@ def finish(result, policy, source, audit, options):
     report["resource_arbitration"] = window_overlaps(
         report["clock_trace"].get("spans", ()), reservations
     )
+    cuda_cfg = options.get("cuda")
+    if cuda_cfg:
+        from ..execution_engine.stream_scheduler import schedule as schedule_streams
+
+        cfg = (
+            vars(cuda_cfg)
+            if hasattr(cuda_cfg, "__dataclass_fields__")
+            else dict(cuda_cfg)
+        )
+        spans = report["clock_trace"].get("spans", ())
+        report["resource_arbitration"]["stream_schedule"] = schedule_streams(
+            spans,
+            cfg.get("copy_streams") or 1,
+            cfg.get("dma_engines") or 1,
+            cfg.get("priority", "fair"),
+        )
     report["attribution"] = build_attribution(result, report)
     report["participation"] = build_participation(
         policy, report, result, options, audit
@@ -306,7 +322,7 @@ def finish(result, policy, source, audit, options):
         ]
         fine["graph"] = graph_runtime(
             shapes,
-            cfg_cuda.get("captured_shapes", ()),
+            cfg_cuda.get("graph_shapes", cfg_cuda.get("captured_shapes", ())),
             cfg_cuda.get("capture_us", 0),
             cfg_cuda.get("replay_us", 0),
             cfg_cuda.get("launch_us", 0),
@@ -315,12 +331,31 @@ def finish(result, policy, source, audit, options):
         from ..distributed.parallel_search import select
 
         fine["parallel"] = select(result.plan.cards)
+    if cuda_cfg and cfg.get("sm_preemption", "off") != "off":
+        from ..execution_engine.preemption import apply as apply_preemption
+
+        fine["preemption"] = apply_preemption(
+            report["clock_trace"].get("spans", ()),
+            cfg.get("preempt_at_us", 0) / 1000,
+            cfg.get("preempt_duration_us", 0) / 1000,
+            cfg.get("sm_preemption", "suspend"),
+        )
     if options.get("prefix_cache") is not None:
         fine["cache"] = dict(active=True, source="committed_cache_events")
     if options.get("agent") is not None:
         from ..serving.agent_runtime import summarize
 
         fine["agent"] = summarize([], parallel=True)
+    if policy and policy.fusion:
+        from .fusion_search import candidates as fusion_candidates
+        from .tile_search import search as tile_search
+
+        fine["fusion"] = fusion_candidates(
+            [[{"ms": 1.0}, {"ms": 0.8}], [{"ms": 0.6}]], policy.fusion.replay_top
+        )
+        fine["tiles"] = tile_search(
+            [{"ms": 1.0}, {"ms": 0.8}], top=policy.fusion.replay_top
+        )
     report["fine_models"] = fine
     from .evidence_api import normalize
 

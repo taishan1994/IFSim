@@ -874,3 +874,21 @@ class Unified(unittest.TestCase):
             report = log[0]["pricing"]["base"]
             self.assertIn("evidence_contract", report)
             self.assertTrue(require(report)["ok"])
+
+    def test_graph_stream_preemption_and_tiles(self):
+        from ifsim.execution_engine.graph_runtime import evaluate
+        from ifsim.execution_engine.stream_scheduler import schedule
+        from ifsim.execution_engine.preemption import apply
+        from ifsim.planner.tile_search import search
+
+        self.assertEqual(evaluate([(1,)], [(1,)])["hit_rate"], 1)
+        self.assertEqual(
+            schedule([{"kind": "dma", "ms": 1}], 2, 2)["events"][0]["resource_index"], 0
+        )
+        self.assertTrue(apply([{"start_ms": 0, "end_ms": 2}], 0.5, 0.2)["preempted"])
+        self.assertTrue(search([{"ms": 1}], top=1)["candidates"])
+        x = s.predict(
+            pm.M, s.Plan(batch=1), device=pm.B, prompt=16, output=4,
+            integrated=True, requests=pm.req, cuda=s.CudaConfig(copy_streams=2, dma_engines=2)
+        )
+        self.assertIn("stream_schedule", x.pricing["resource_arbitration"])

@@ -471,3 +471,8 @@ decision = require(x.pricing, [
     dict(capability="operators", level="checked")
 ])
 ```
+
+
+## v2.24.3 · CUDA Graph 动态形状和统一提交时钟
+
+增加 Graph Shape Hit、Eager Fallback、全局 Stream/DMA 调度、SM 抢占账本和 Tile 候选摘要，并将这些结果接入 pricing.resource_arbitration 与 pricing.fine_models。
