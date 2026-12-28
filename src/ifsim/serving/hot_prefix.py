@@ -30,7 +30,7 @@ class PrefixPool:
             namespace = self.layout.key(identity(t, r.cache_namespace, cfg.sharing))
             variant = serial[namespace] % cfg.variants
             serial[namespace] += 1
-            length = min(cfg.tokens, window or cfg.tokens, r.prompt - 1) // span
+            length = min(cfg.tokens, window or cfg.tokens, r.prompt - 1, int(r.prompt*cfg.reuse_fraction)) // span
             self.eligible[r.id] = length * span
             self.keys[r.id] = tuple(
                 (namespace, None if i < cfg.common_tokens // span else variant, i)

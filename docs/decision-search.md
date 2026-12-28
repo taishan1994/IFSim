@@ -50,3 +50,26 @@ report = rows[0].metrics["certificate"]["blind"]
 - 每种子独立跑完整的到达、排队、接受路径及排空。自助抽样的单元是整条轨迹。配对差 $\Delta_i=y_{winner,i}-y_{reference,i}$ 按种子共同抽样，取均值分布的双侧分位点。报告的是各轨迹指标均值的区间，包括轨迹内 P99 的均值，不等于合并所有请求的 P99。种子少于两个或任何轨迹的已完成样本低于 `min_tail`，分别提示证据不足。默认 100 是报告门槛，不能保证精度。
 - `cases[name].windows` 记录原时长和额外窗口。相同种子保持同一到达过程，记录两半窗口队列均值、积压、漂移、排空、丢弃和完成数。若末两个窗口均超过 `max_drift` 且各观测窗末积压严格增加，标记 `persistent_growth`。若早期超限而最后恢复，标记 `transient_growth`。丢弃造成的截流、单窗和样本不足单列。这些结论只适用于观察到的有限窗口。
 - 复现最小例见 `tests/test_blind.py`。单批量 1、泊松 2000 QPS、10 ms 观测时，种子 1 的 8800 Token/s 在加入压力种子 2、3 后降到 6000。将 2、3 改为盲测，选型分数仍为 8800，独立轨迹均值为 6800。
+
+## v2.14.2 带误差边界的分层筛选与灵敏度
+
+`certify.screening={}` 开启分层筛选。库存数量、固定显存预留和静态主机传输下界可直接证明部分方案不可行。只有下界严格超过上限，才产生 `pruned` 和对应的 `proof`。中点预测只影响复核顺序，估算失败或估算显存过大均不证明不可行。旧 `refinement` 同样移除了中点显存淘汰。
+
+```python
+import ifsim as s
+m = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
+log = []
+grid = dict(plans=[{}, dict(tp=2)], log=log,
+    variants={"bf16": {}, "half": dict(quant="fp8", integrated=dict(kernel_us=.01))},
+    screening=dict(priority="fast", critical=[1]),
+    sensitivity=dict(bandwidth=[100, 2000, 8000], sfu_gops=[1, 1000000],
+                     hit_rate=[0, .5, .9]))
+xs = s.search(m, 1, device=s.DEVICES["b200"], prompt=16, output=4,
+              batches=[1, 2], certify=grid)
+c = xs[0].extensions["certificate"]
+```
+
+- `screening.priority` 可选 `fast`、`grid` 或 `capacity`。静态候选复核全部 Decode 位置，动态候选用完整事件调度。`critical` 中的批量始终复核。`top` 限制精算数量，`keep` 只限制返回数量。任何未决项都令 `exhaustive=False`，Pareto 排名只覆盖已复核集合。
+- 对有限网格的最大可行并发或 QPS，区间下端是已通过的最大值，上端再并入未决候选的最大可能值。静态主机路径若有不可省略的延迟 $d>0$，单批 $B$ 个请求每个输出 $O$，有 $TPS\le1000BO/d$。未决点没有可证明上界时上端为 `None`。`error_tps` 是精算后与中点的差值，不用于推断其他形状。
+- `sensitivity` 每次只改一个轴，所有点都沿用候选的模型、种子和约束。`sfu_gops` 修改细分算子特殊函数速率，`bandwidth` 是目标卡 HBM GB/s，`acceptance` 作用于标量投机接受率，普通解码是对照。`hit_rate` 给出可复用前缀上限，保留必要输出位置，受冷启、页面和快照约束，`realized_hit_range` 记录实现比例。`arrival_scale` 乘以开放流量的候选 QPS。
+- 各采样点均参与最差情形约束和稳健 Pareto 比较。对同时可行的两个方案，若相邻非平局点的目标差异号，`flips` 记录区间。中间存在不可行点就中断比较。上例批量 1 在 100 至 2000 GB/s 间观察到 BF16 与 FP8 的排名翻转。只对已采样的有限网格作结论，不能据此断言连续空间只有一个交点。参数范围放在 `sensitivity`，整轨迹置信区间单列 `uncertainty`。

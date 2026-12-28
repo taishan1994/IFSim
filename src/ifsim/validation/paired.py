@@ -73,9 +73,11 @@ def describe(records, config, variants):
 
     refs = {key(r): r for r in records if r["variant"] == reference}
     for item in records:
+        if item["status"] in ("pending","pruned"):
+            continue
         paired = item["uncertainty"] = dict(reference=reference, cases={})
         for name, rows in item["cases"].items():
-            base = {r.get("seed"): r for r in refs[key(item)]["cases"][name]}
+            base = {r.get("seed"): r for r in refs[key(item)]["cases"].get(name,())}
             results = paired["cases"][name] = {}
             for held in (False, True):
                 selected = [

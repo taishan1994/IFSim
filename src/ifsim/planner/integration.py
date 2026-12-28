@@ -328,8 +328,11 @@ class Prefix:
     variants: int = 1
     sharing: bool = False
     routing: bool = True
+    reuse_fraction: float = 1.
 
     def __post_init__(self):
+        if type(self.reuse_fraction) not in (float,int) or not 0<=self.reuse_fraction<=1:
+            raise ValueError("prefix reuse fraction outside [0,1]")
         dimensions(tokens=self.tokens, pages=self.pages, variants=self.variants)
         if (
             type(self.common_tokens) is not int

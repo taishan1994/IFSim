@@ -1,8 +1,7 @@
 """Two-pass finite-layout search. Screening never certifies the winner."""
 
 from itertools import product
-from math import ceil
-from ifsim.hardware.device import DEVICES, WIDTH, UnsupportedPrecision
+from ifsim.hardware.device import DEVICES, UnsupportedPrecision
 from ifsim.hardware.core import dimensions
 from ifsim.distributed.plan import Plan, validate
 from ifsim.serving.schedule import Incompatible
@@ -91,18 +90,19 @@ def refine(
             if p.ep > 1 and not model.experts:
                 raise Incompatible("dense EP")
             device = o.get("device", DEVICES["h100"])
-            bound = (
-                ceil(model.vocab / p.tp) * model.hidden * WIDTH[o.get("dtype", "bf16")]
-                + o.get("reserve", 2) * 2**30
-            )
+            bound = o.get("reserve", 2) * 2**30
             row["minimum_bytes"] = bound
             if bound > device.gib * 2**30:
-                raise Incompatible("embedding and reserve")
-            x = predict(model, p, **dict(o, exact_decode=False))
-            if not x.fits:
-                raise Incompatible("resident memory")
-            row.update(status="pending", fast_tps=x.output_tps)
-            queue.append((score(x, o), p, o, row))
+                raise Incompatible("reserve exceeds capacity")
+            row.update(status="pending")
+            try:
+                x = predict(model, p, **dict(o, exact_decode=False))
+                row.update(fast_tps=x.output_tps, midpoint_fits=x.fits)
+                priority = score(x,o)
+            except (Incompatible, UnsupportedPrecision) as exc:
+                row.update(estimate_failed=str(exc))
+                priority = float("inf")
+            queue.append((priority,p,o,row))
         except (Incompatible, UnsupportedPrecision) as e:
             row.update(status="pruned", reason=str(e))
     winners = []
@@ -127,6 +127,8 @@ def refine(
             status="rejected" if reason else "verified",
             reason=reason,
             exact_tps=x.output_tps,
+            positions=len(x.decode_intervals),
+            error_tps=x.output_tps-row["fast_tps"] if "fast_tps" in row else None,
         )
         if not reason:
             if theory is not None:

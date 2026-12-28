@@ -349,6 +349,8 @@ def unified_search(args, kwargs):
             kwargs["objective"] = (
                 "sustainable_qps" if kwargs.get("traffic") else "concurrency"
             )
+    if key=="refinement" and "top" in cfg:
+        cfg["screening"]=dict(cfg.get("screening",{}),top=cfg.pop("top"))
     if key == "frontier":
         cfg["pareto"] = cfg.pop("only", True)
     if isinstance(cfg.get("variants"), (list, tuple)):

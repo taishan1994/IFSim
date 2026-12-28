@@ -12,6 +12,9 @@ def device_name(device):
     if isinstance(device, str):
         device = DEVICES[device]
     names = [k for k, v in DEVICES.items() if v == device]
+    if not names:
+        from dataclasses import replace
+        names = [k for k,v in DEVICES.items() if replace(v,bandwidth=device.bandwidth)==device]
     return min(names, key=len) if names else "custom"
 
 

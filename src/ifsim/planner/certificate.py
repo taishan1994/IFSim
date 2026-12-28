@@ -289,6 +289,12 @@ def certify(
         dimensions(keep=keep)
     from ifsim.validation.workload import Workload, qualify
     variants = cfg.pop("variants", {"default": {}})
+    from .screening import Screening
+    screen = cfg.pop("screening",None)
+    if screen is not None:
+        if not isinstance(screen,dict):
+            raise ValueError("expected screening settings")
+        screen = Screening(**screen)
     blind = cfg.pop("blind",None)
     from ifsim.validation.blind import Blind, seeds
     if "stress_seeds" in cfg:
@@ -307,6 +313,8 @@ def certify(
     if set(workload.downgraded_variants) - set(variants):
         raise ValueError("unknown downgraded variant")
     cases = cfg.pop("cases", {})
+    from .envelope import scenarios, vary, report as envelope
+    points = scenarios(cfg.pop("sensitivity",None))
     only = cfg.pop("pareto", False)
     uncertainty = cfg.pop("uncertainty", None)
     if uncertainty is not None and (not traffic or not isinstance(uncertainty, dict)):
@@ -431,7 +439,9 @@ def certify(
             raise ValueError(
                 "unsupported certification options: " + str(sorted(unknown))
             )
-    cases = {"base": {}, **cases}
+    if set(points)&set(cases):
+        raise ValueError("ambiguous sensitivity case")
+    cases = {"base": {}, **cases, **{k:{} for k in points}}
     rates = qps_values if qps_values is not None else [traffic.qps if traffic else None]
     chunks = (
         chunk_sizes if chunk_sizes is not None else [options.get("prefill_chunk_size")]
@@ -486,9 +496,12 @@ def certify(
 
     seen = set()
     recipes = {}
-    for plan, v, b, qps, chunk in product(
-        layouts, variants, batches or [None], rates, chunks
-    ):
+    axes = product(layouts, variants, batches or [None], rates, chunks)
+    static = not (traffic or pooled or multiple or options.get("requests"))
+    grid = (screen.order(axes,model,options,variants,cards,limits,static,chunk_sizes is not None)
+            if screen else ((item,None) for item in axes))
+    evaluated = 0
+    for (plan, v, b, qps, chunk), screening in grid:
         p = replace(plan, batch=b) if b is not None else plan
         if (p, v, qps, chunk) in seen:
             continue
@@ -497,6 +510,15 @@ def certify(
             plan=vars(p).copy(), variant=v, qps=qps, chunk=chunk, cases={}, reasons=[]
         )
         log.append(record)
+        if screen:
+            record["screening"] = screening
+            screening.update(qps=qps,concurrency=p.requests)
+            if agent and not traffic:
+                screening["concurrency"] = None
+            if "proof" in screening:
+                record.update(status="pruned",reasons=[screening["proof"]["source"]])
+            elif screening.get("pending"):
+                record["status"]="pending"
         if traffic:
             record["seed_groups"] = dict(selection=selection_seeds,stress=list(holdout_seeds))
         base = None
@@ -520,6 +542,8 @@ def certify(
                 )
             elif not pooled and opts.get("requests") is None:
                 opts["exact_decode"] = True
+            if name in points:
+                opts = vary(opts,*points[name])
             spec = (opts.get("experiment") or {}).get("speculation") or {}
             if "seeds" in spec:
                 raise ValueError("use traffic.seeds for paired scenarios")
@@ -534,6 +558,11 @@ def certify(
                     record.update(cards=need)
             if blind:
                 recipes[p,v,qps,chunk,name] = opts,need
+            if screen and record.get("status"):
+                if split and not traffic and name=="base" and not agent:
+                    screening["concurrency"] = opts["pd"].concurrency or p.requests
+                continue
+            evaluated += 1
             try:
                 if need > cards:
                     raise Incompatible("inventory")
@@ -555,6 +584,23 @@ def certify(
                 if name == "base":
                     base, base_inputs = r, opts
                 results = assess(r, opts, v)
+                if name in points and points[name][0]=="hit_rate":
+                    for score in results:
+                        req = [a for a in getattr(r,"requests",()) if not traffic or
+                              a.get("seed")==score.get("seed") and traffic.warmup_ms<=a["arrival_ms"]<traffic.horizon
+                              and a.get("status","completed")=="completed"]
+                        if opts.get("traffic") or opts.get("prefix_cache"):
+                            denom=sum(a.get("prompt",a.get("prompt_tokens",0)) for a in req)
+                            hits=sum(a.get("cache_hit_tokens",a.get("cached_tokens",0)) for a in req)
+                            score["effective_hit_rate"]=hits/denom if denom else None
+                        else:
+                            score["effective_hit_rate"]=opts["cached_tokens"]/opts.get("prompt",512)
+                if screen and name=="base":
+                    screening["method"] = "all_positions" if static else "event_replay"
+                    if "midpoint_tps" in screening:
+                        screening["error_tps"] = r.output_tps - screening["midpoint_tps"]
+                    if static:
+                        screening["decode_positions"] = len(r.decode_intervals)
             except (Incompatible, UnsupportedPrecision) as error:
                 if isinstance(error, Missing):
                     record.setdefault("pricing", {})[name] = error.report
@@ -564,6 +610,8 @@ def certify(
                     row["holdout"] = row.get("seed") in holdout_seeds
                 record["reasons"].extend(f"{name}/{why}" for why in row["failures"])
             record["cases"][name] = results
+        if record.get("status") in ("pending","pruned"):
+            continue
         if record["reasons"]:
             record.update(status="rejected")
             continue
@@ -618,6 +666,13 @@ def certify(
     selected = [
         pair for pair in sorted(winners, key=ordering) if pair[0]["pareto"] or not only
     ][:keep]
+    envelope(log[start:],points,metric,metric in MINIMIZE)
+    review = {}
+    if screen:
+        from .screening import summarize
+        review = summarize(log[start:])
+        for item in log[start:]:
+            item["coverage"] = review
     if selected and blind:
         from ifsim.validation.blind import evaluate as evaluate_blind
         from .pricing import plain
@@ -644,10 +699,10 @@ def certify(
         target["certificate"] = dict(
             **row,
             objective=objective,
-            exhaustive=True,
+            exhaustive=not review.get("pending"),
             candidates=len(log) - start,
             accepted=len(winners),
-            evaluations=(len(log) - start) * len(cases),
+            evaluations=evaluated,
             pareto_axes=sorted(keys),
             inventory=cards,
             **(
