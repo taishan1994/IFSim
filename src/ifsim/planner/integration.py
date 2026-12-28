@@ -42,13 +42,15 @@ class Fusion:
     convert: bool = False
     joint: bool = False
     multi_consumer: bool = False
+    replay_top: int = 1
 
     def __post_init__(self):
         dimensions(registers=self.registers, smem=self.smem)
         nonnegative(extra_registers=self.extra_registers, extra_smem=self.extra_smem)
         if any(type(v) is not bool for v in (self.recompute, self.convert, self.joint, self.multi_consumer)):
             raise ValueError("fusion options require booleans")
-        if self.multi_consumer:
+        dimensions(replay_top=self.replay_top)
+        if self.multi_consumer or self.replay_top>1:
             object.__setattr__(self, "joint", True)
 
 

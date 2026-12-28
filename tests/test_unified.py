@@ -202,3 +202,11 @@ class Unified(unittest.TestCase):
         x=s.predict(pm.M,s.Plan(cp=2),prompt=64,output=3,device=pm.B,block=8,
                     attention_backend="paged",integrated=dict(access=dict(rank_pages=True),trace=True))
         self.assertIn("critical_kv_rank",str(x.execution["integrated_trace"]))
+
+    def test_joint_replay(self):
+        x=predict("continuous",dict(fusion=dict(replay_top=3),transactions=dict(state="cold",l2_bytes=65536),
+                    operators=True,access=True,contract=True),performance_model="hardware_aware")
+        t=x.timeline[0]["integrated"]
+        self.assertEqual(t["replay_candidates"],3)
+        self.assertGreaterEqual(t["replay_gain_ms"],0)
+        self.assertEqual(t["replay_exhaustive"],0)

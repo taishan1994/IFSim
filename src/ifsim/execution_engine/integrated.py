@@ -123,18 +123,31 @@ def rank_price(ops, resources, policy, phase, cuda=None):
     return sum(x.op.ms for x in priced) * 1000
 
 
-def price_local(steps, resources, policy, stats, phase, inventory=None, cache=None):
+def price_local(steps, resources, policy, stats, phase, inventory=None, cache=None, *, settled=False):
     stats.update(
         fusions=0, fusion_candidates=0, fusion_saved_bytes=0, recompute_flops=0
     )
-    if policy.fusion:
+    if policy.fusion and not settled:
         if policy.fusion.joint or any(x.op.cta and x.demand and x.demand.matrix for x in steps):
             from ifsim.operators.joint import optimize
         else:
             from ifsim.operators.automatic import optimize
 
         before = sum(x.op.ms for x in steps)
-        steps = optimize(steps, resources, policy, stats, phase)
+        if policy.fusion.replay_top>1:
+            from copy import deepcopy
+            def score(path):
+                trial=deepcopy(list(path))
+                counters=Counter()
+                inv=deepcopy(inventory)
+                price_local(trial,resources,policy,counters,phase,inv,deepcopy(cache),settled=True)
+                if policy.ledger:
+                    from .ownership import lower_events
+                    lower_events(trial,inv,policy.ledger,counters)
+                return sum(x.op.ms for x in trial)
+            steps=optimize(steps,resources,policy,stats,phase,scorer=score)
+        else:
+            steps = optimize(steps, resources, policy, stats, phase)
         stats["fusion_delta_ms"] += sum(x.op.ms for x in steps) - before
     if inventory is not None:
         inventory.build(steps, stats)
@@ -219,6 +232,7 @@ def lower(
     """Replace, never append to, the corresponding unadjusted kernel prices."""
     if (
         not retain
+        and not (policy.fusion and policy.fusion.replay_top>1)
         and not policy.trace
         and not (policy.host and policy.host.feedback == "sync")
         and not policy.tensors

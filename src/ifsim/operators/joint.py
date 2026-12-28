@@ -81,7 +81,7 @@ def isolated(x, resources, policy, phase):
     return rows[0].op.ms
 
 
-def optimize(steps, resources, policy, stats, phase="prefill"):
+def optimize(steps, resources, policy, stats, phase="prefill", scorer=None):
     cfg = policy.fusion
     launch = (policy.kernel_us + (policy.ledger.launch_us
               if policy.ledger and policy.ledger.mode == "charge" else 0))/1000
@@ -90,7 +90,10 @@ def optimize(steps, resources, policy, stats, phase="prefill"):
     if cuda and not (cuda.cuda_graph and (phase == "decode" or cuda.graph_scope == "all")):
         launch += cuda.launch_us/1000
     best, picks = [0.], []
+    frontier=[[(0.,())]]
+    counts=[1]
     for i, x in enumerate(steps):
+        offers=[]
         cost = inf
         selected = None
         failures = []
@@ -99,6 +102,8 @@ def optimize(steps, resources, policy, stats, phase="prefill"):
             ms = isolated(step, resources, policy, phase)
             price = best[start] + ms + (launch if step.demand else 0)
             stats["joint_candidates"] += 1
+            if scorer:
+                offers.append((start,step,ms+(launch if step.demand else 0)))
             if price < cost:
                 cost = price
                 selected = start, step
@@ -137,10 +142,24 @@ def optimize(steps, resources, policy, stats, phase="prefill"):
             raise Incompatible("no feasible joint launch")
         if failures:
             selected[1].detail["fusion_rejected"] = failures
+        if scorer:
+            from heapq import nsmallest
+            counts.append(sum(counts[start] for start,_,_ in offers))
+            frontier.append(nsmallest(cfg.replay_top,
+                ((total+fee,path+(option,)) for start,option,fee in offers
+                 for total,path in frontier[start]),key=lambda row:row[0]))
         best.append(cost)
         picks.append(selected)
+    if scorer:
+        scores=[scorer(path) for _,path in frontier[-1]]
+        chosen=min(range(len(scores)),key=scores.__getitem__)
+        best[-1],path=frontier[-1][chosen]
+        stats.update(replay_candidates=len(scores),replay_selected=chosen,
+                     replay_ms=scores[chosen],replay_gain_ms=scores[0]-scores[chosen],
+                     replay_exhaustive=int(len(scores)==counts[-1]))
+        picks=[(i,x) for i,x in enumerate(path)]
     out = []
-    i = len(steps)
+    i = len(picks)
     while i:
         i, x = picks[i-1]
         if x.detail.get("fusion"):
