@@ -757,3 +757,12 @@ class Unified(unittest.TestCase):
             self.assertIn("causal_contract", a)
         x = pm.run("continuous", "host", True)
         self.assertGreater(x.pricing["attribution"]["evidence_work"].get("host", 0), 0)
+
+    def test_runtime_factors(self):
+        from ifsim.hardware.runtime import RuntimeFactor
+
+        f = RuntimeFactor(occupancy=0.5, clock=0.9, hbm=0.8)
+        self.assertAlmostEqual(f.rates()["tensor"], 0.45)
+        x = pm.run("continuous", "operators", True)
+        self.assertEqual(x.pricing["hardware_runtime"]["source"], "theoretical")
+        self.assertIn("rates", x.pricing["hardware_runtime"])

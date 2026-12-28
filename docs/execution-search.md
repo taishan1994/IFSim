@@ -313,3 +313,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.22.3 · 端到端因果归因
 
 新增 attribution 账本，将可见 TTFT、TPOT、吞吐、队列和容量结果映射到已提交证据、关键跨度和资源工作量。
+
+
+## v2.22.4 · 动态硬件运行因子
+
+增加占用率、频率、HBM 和标量路径的纯理论运行因子摘要，并写入 pricing.hardware_runtime。未传运行因子时保持原有峰值模型。

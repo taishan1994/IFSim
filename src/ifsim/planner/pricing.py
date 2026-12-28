@@ -263,6 +263,13 @@ def finish(result, policy, source, audit, options):
     attach_clock(result, report)
     from .attribution import build as build_attribution
 
+    from ..hardware.runtime import summarize as hardware_summary
+
+    report["hardware_runtime"] = (
+        hardware_summary(options.get("device"), options.get("runtime_factor"))
+        if options.get("device") is not None
+        else {"source": "theoretical"}
+    )
     report["attribution"] = build_attribution(result, report)
     report["participation"] = build_participation(
         policy, report, result, options, audit
