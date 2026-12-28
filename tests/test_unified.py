@@ -183,3 +183,14 @@ class Unified(unittest.TestCase):
             with self.subTest(case=(r["route"],flag)),patch.dict(pm.setups,{flag:dict(experiment=illegal[flag])}):
                 with self.assertRaises(ValueError):
                     pm.run(r["route"],flag)
+
+    def test_request_cache(self):
+        from ifsim.hardware.cache_state import partition,Sets
+        from ifsim.planner.integration import Transactions
+        self.assertEqual(dict(partition(2064,{"b":2048,"a":16})),{"a":16,"b":2048})
+        cfg=dict(state="cold",l2_bytes=4096,ways=1,history_page_bytes=64)
+        cache=Sets(Transactions(**cfg))
+        cache.access("a",32,True,True)
+        self.assertEqual(cache.access("b",32,False,True)[2],32)
+        x=predict("continuous",dict(transactions=cfg,contract=True))
+        self.assertTrue(x.metrics["contract"]["status"]=="checked")

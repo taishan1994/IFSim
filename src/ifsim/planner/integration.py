@@ -64,10 +64,19 @@ class Transactions:
     namespace: str = "model"
     initial: tuple = ()
     write_back: bool = False
+    history_page_bytes: int = 0
+    sets: int = 1
+    ways: int | None = None
 
     def __post_init__(self):
         from ifsim.hardware.cache_state import Line
-        dimensions(sector=self.sector)
+        dimensions(sector=self.sector, sets=self.sets)
+        if self.ways is not None:
+            dimensions(ways=self.ways)
+        if (self.sets>1 or self.ways) and (self.state=="phase" or self.l2_bytes%self.sets):
+            raise ValueError("cache sets need state and divisible capacity")
+        if type(self.history_page_bytes) is not int or self.history_page_bytes<0:
+            raise ValueError("history_page_bytes must be nonnegative")
         if self.state not in ("phase", "cold", "steady", "snapshot"):
             raise ValueError("unknown cache initial state")
         if not isinstance(self.namespace, str) or not self.namespace or type(self.write_back) is not bool:
