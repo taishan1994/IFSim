@@ -34,19 +34,9 @@
 - **鲁棒 SLO 边界**。增加有限样本的上下界、均值和置信度记录，不把有限窗口当作无限稳定性证明。
 - 同步 docs/execution-search.md。统一执行专项测试通过。
 
-## 2026-12-28 · v2.23.0（开发中）
-
-- **物理 Collective 计价**。增加 Ring 和 Tree 集体通信的消息量、跳数和带宽理论计价.
-- 同步 docs/execution-search.md。统一执行专项测试通过。
-
 ## 2026-12-28 · v2.23.2（开发中）
 
 - **Agent 工具闭环摘要**。增加并行工具层级、失败率、重试和有效 Token 的理论端到端摘要。
-- 同步 docs/execution-search.md。统一执行专项测试通过。
-
-## 2026-12-28 · v2.22.9（开发中）
-
-- **统一并行布局搜索**。增加 TP、PP、DP、EP、CP 的统一理论布局候选和库存裁剪.
 - 同步 docs/execution-search.md。统一执行专项测试通过。
 
 ## 2026-12-28 · v2.23.1（开发中）
@@ -54,24 +44,19 @@
 - **Cache 读取与预取流水**。增加 Prefix Cache 回读、预取和重计算的端到端决策摘要。
 - 同步 docs/execution-search.md。统一执行专项测试通过。
 
-## 2026-12-28 · v2.22.8（开发中）
-
-- **模型到 Kernel Lowering**。根据 layer_types 生成可追踪的算子和 Kernel 注册表，标记未解析层.
-- 同步 docs/execution-search.md。统一执行专项测试通过。
-
 ## 2026-12-28 · v2.23.0（开发中）
 
-- **物理 Collective 计价**。增加 Ring 和 Tree 集体通信的消息量、跳数和带宽理论计价。
+- **物理 Collective 计价**。增加 Ring 和 Tree 集体通信的消息量、跳数和带宽理论计价.
 - 同步 docs/execution-search.md。统一执行专项测试通过。
 
 ## 2026-12-28 · v2.22.9（开发中）
 
-- **统一并行布局搜索**。增加 TP、PP、DP、EP、CP 的统一理论布局候选和库存裁剪。
+- **统一并行布局搜索**。增加 TP、PP、DP、EP、CP 的统一理论布局候选和库存裁剪.
 - 同步 docs/execution-search.md。统一执行专项测试通过。
 
 ## 2026-12-28 · v2.22.8（开发中）
 
-- **模型到 Kernel Lowering**。根据 layer_types 生成可追踪的算子和 Kernel 注册表，标记未解析层。
+- **模型到 Kernel Lowering**。根据 layer_types 生成可追踪的算子和 Kernel 注册表，标记未解析层.
 - 同步 docs/execution-search.md。统一执行专项测试通过。
 
 ## 2026-12-28 · v2.22.7（开发中）
@@ -82,16 +67,6 @@
 ## 2026-12-28 · v2.22.6（开发中）
 
 - **CUDA Graph 生命周期**。增加 Capture、Replay、Shape Hit、Eager Fallback 和命中率的统一理论账本。
-- 同步 docs/execution-search.md。统一执行专项测试通过。
-
-## 2026-12-28 · v2.22.5（开发中）
-
-- **全局资源仲裁账本**。增加统一资源窗口与已提交事件的重叠计算，报告 SM、HBM、DMA、NIC 和链路保留工作量。未映射资源仍保留 uncovered 诊断。
-- 同步 docs/execution-search.md。统一执行专项测试通过。
-
-## 2026-12-28 · v2.22.5（开发中）
-
-- **全局资源仲裁账本**。增加统一资源窗口与已提交事件的重叠计算，报告 SM、HBM、DMA、NIC 和链路保留工作量。未映射资源仍保留 uncovered 诊断。
 - 同步 docs/execution-search.md。统一执行专项测试通过。
 
 ## 2026-12-28 · v2.22.5（开发中）
@@ -1300,14 +1275,3 @@
 
 - 建立 12 个基础算子、单卡 Roofline 模型和中文算子手册。
 - 接入解码器计算图、显存预算与带约束的并行部署搜索。
-
-## 本地验证
-
-在仓库根目录安装项目和文档依赖后运行以下命令。
-
-```bash
-python -m pip install -e . -r requirements-docs.txt
-python -m unittest discover -s tests -v
-python -m mkdocs build --strict
-python -m ifsim analyze examples/qwen3.8-27b --prompt 8192 --output 128
-```
