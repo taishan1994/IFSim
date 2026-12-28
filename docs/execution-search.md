@@ -501,3 +501,8 @@ decision = require(x.pricing, [
 ## v2.24.8 · 逐 Kernel 归属
 
 当请求提供 `_layers` 或逐层架构时，新增 `fine_models.kernel_attribution`，把已经提交的统一时钟跨度按理论注册表中的 Kernel 数量守恒分摊到层和算子。它会返回 `total_ms` 与 `conservation_error`，用于审计 lowering 是否覆盖整条时钟。
+
+
+## v2.24.9 · 精细模型资源与容量影响
+
+新增 `fine_models.resource_effects`，将精细模型的理论时间映射到已经提交的 SM、HBM、DMA、NIC 和路径资源账本，同时保留预留工作量和容量证据。它只分摊已有资源总量，不凭空增加硬件测量结果。

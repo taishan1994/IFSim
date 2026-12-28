@@ -945,3 +945,14 @@ class Unified(unittest.TestCase):
         self.assertEqual(x["kernels"], 2)
         self.assertAlmostEqual(x["total_ms"], 2)
         self.assertAlmostEqual(x["conservation_error"], 0)
+
+    def test_fine_resource_effects(self):
+        from ifsim.planner.resource_effects import build
+
+        x = build(
+            {"models": {"graph": {"timing_ms": 2}}},
+            {"resources": {"sm/0": 4}, "reserved_work_ms": {"sm/0": 1}},
+        )
+        self.assertEqual(x["resources"]["sm/0"], 4)
+        self.assertEqual(x["models"]["graph"]["resource_ms"], 1)
+        self.assertTrue(x["models"]["graph"]["capacity_evidence"])

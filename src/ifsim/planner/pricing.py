@@ -372,6 +372,11 @@ def finish(result, policy, source, audit, options):
     from .fine_effects import build as build_fine_effects
 
     report["fine_effects"] = build_fine_effects(fine, report)
+    from .resource_effects import build as build_resource_effects
+
+    fine["resource_effects"] = build_resource_effects(
+        report["fine_effects"], report["resource_arbitration"]
+    )
     from .evidence_api import normalize
 
     report["evidence_contract"] = normalize(report)
