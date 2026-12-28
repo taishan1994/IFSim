@@ -243,6 +243,9 @@ def finish(result, policy, source, audit, options):
             peak,
             report.get("calibration", {}).get("fragmentation_factor", 1.0),
         )
+    from .conservation import check as conservation_check
+
+    report["conservation"] = conservation_check(result)
     from .evidence import collect
 
     report["evidence"] = collect(result, ext, execution, policy)
