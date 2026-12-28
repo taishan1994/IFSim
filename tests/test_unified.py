@@ -1127,7 +1127,9 @@ class Unified(unittest.TestCase):
     def test_billing_candidate_adds_fine_cost(self):
         from ifsim.planner.billing import candidate
 
-        result = type("R", (), {"pricing": {"fine_search": {"output_tps": 10}}})()
+        result = type(
+            "R", (), {"pricing": {"fine_search": {"enabled": True, "output_tps": 10}}}
+        )()
         bill = {
             "basis": "inventory", "good_tokens": 4, "elapsed_ms": 2,
             "card_ms": {"inventory": {}, "rented": {}},
@@ -1137,6 +1139,8 @@ class Unified(unittest.TestCase):
         }
         x = candidate(result, {}, bill)
         self.assertEqual(x["fine_search"]["cost"], 3)
+        plain = type("R", (), {"pricing": {"fine_search": {"enabled": False}}})()
+        self.assertNotIn("cost", candidate(plain, {}, bill)["fine_search"])
 
     def test_fine_search_summary(self):
         from ifsim.planner.fine_search import summarize

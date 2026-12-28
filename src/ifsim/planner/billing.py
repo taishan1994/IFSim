@@ -320,7 +320,10 @@ def candidate(result,row,bill):
     from .fine_audit import attach as attach_fine_audit
 
     out = attach_fine_audit(out, result)
-    if out.get("fine_search") and bill.get("cost_per_good") is not None:
+    if (
+        out.get("fine_search", {}).get("enabled")
+        and bill.get("cost_per_good") is not None
+    ):
         out["fine_search"] = dict(
             out["fine_search"],
             cost=bill["cost_per_good"],

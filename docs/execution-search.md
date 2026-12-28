@@ -622,3 +622,8 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 ## v2.24.28 · 精细成本证据
 
 成本候选的 `fine_search` 摘要现在带有 `cost` 和 `cost_per_good`。单位成本来自统一 billing 账本，独立 Pareto 或审计工具读取精细成本时不会因摘要缺字段而回退为零或旧的未计价值。
+
+
+## v2.24.29 · 精细证据启用守卫
+
+成本只有在 `fine_search.enabled=True` 时才写入精细摘要。关闭 `fine_charge` 的旧候选仍保留普通成本字段，不会被误标为精细成本证据。
