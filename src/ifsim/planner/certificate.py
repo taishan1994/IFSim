@@ -577,6 +577,7 @@ def certify(
                     r.pricing.update(source=provenance,
                                      missing=sorted(set(required) - set(r.pricing["applied"])))
                     record.setdefault("pricing", {})[name] = r.pricing
+                    r.pricing["missing"].extend(r.pricing["uncovered"])
                     from .evidence import missing
                     r.pricing["missing"].extend(missing(r.pricing,evidence))
                     if r.pricing["missing"]:

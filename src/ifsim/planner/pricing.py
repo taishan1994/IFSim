@@ -129,6 +129,16 @@ def finish(result, policy, source, audit, options):
             if name=="paths":
                 used.add("network")
     report.update(applied=sorted(used),missing=sorted(set(policy.required if policy else ())-used))
+    uncovered = []
+    if policy:
+        pool = any(options.get(k) is not None for k in ("pd","agent","prefix_cache"))
+        stream = not pool and (options.get("requests") is not None or
+                               options.get("traffic") is not None and policy.elastic)
+        if policy.timeline and policy.timeline.reservations and not stream:
+            uncovered.append("timeline.reservations")
+        if policy.arena and policy.arena.leases and not stream:
+            uncovered.append("arena.leases")
+    report["uncovered"] = uncovered
     # Kept outside dataclass fields so legacy equality, asdict and signatures stay stable.
     object.__setattr__(result, "pricing", report)
     if report["missing"]:

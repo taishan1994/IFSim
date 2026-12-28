@@ -57,3 +57,9 @@ class Unified(unittest.TestCase):
             x=predict(route,cfg)
             self.assertTrue(x.metrics["contract"]["memory"]["checked"])
             self.assertEqual(x.timeline[0]["integrated_memory"][0]["lease_extent_bytes"],4194304)
+
+    def test_guard(self):
+        cfg=dict(timeline=dict(reservations=[dict(resource="sm/0",start_ms=0,end_ms=1,fraction=1)]))
+        for r in pm.cases:
+            x=predict(r,cfg)
+            self.assertEqual(bool(x.pricing["uncovered"]),r not in ("continuous","stream","open"))
