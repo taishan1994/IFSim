@@ -18,11 +18,6 @@ def configure(opts, plan, multiple, limits):
         size = pd.concurrency or plan.requests
         pd = replace(pd, concurrency=size, request_count=multiple * size)
     opts["pd"] = pd
-    for name in ("ttft_ms", "tpot_ms"):
-        cap = limits.get("max_" + name)
-        if cap is not None:
-            key = "target_" + name
-            opts[key] = min(opts.get(key) or cap, cap)
     if not pd:
         return plan.cards
     traffic = opts.get("traffic")
@@ -71,7 +66,7 @@ def scores(x, cards, price, limits):
             req = [r for r in x.requests if r["seed"] == seed and r["id"] in members]
             failures = list(run["violations"])
             if not req:
-                yield dict(seed=seed, failures=failures or ["no completions"])
+                yield dict(seed=seed, arrivals=run["arrivals"], failures=failures or ["no completions"])
                 continue
             if run["hit_rate"] < limits.get("min_hit_rate", 0):
                 failures.append("min_hit_rate")
@@ -93,6 +88,7 @@ def scores(x, cards, price, limits):
             )
             row.update(
                 seed=seed,
+                arrivals=run["arrivals"],
                 success=run["success_rate"],
                 hit_rate=run["hit_rate"],
                 max_gap_ms=max((r["max_gap_ms"] or 0 for r in req), default=0),

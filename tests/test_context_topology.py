@@ -1,6 +1,6 @@
 import unittest
 
-from ifsim import Plan, Model, Topology, predict, search
+from ifsim import Plan, Model, Topology, search
 from ifsim.moe import exchange
 
 M = Model(128, 2, 8, 2, 16, 256, 256, 4096)

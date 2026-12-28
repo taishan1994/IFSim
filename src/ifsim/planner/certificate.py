@@ -64,6 +64,25 @@ def settings(base, variant, case):
     return result
 
 
+def constrain_targets(opts, limits):
+    """Enforce the user's caps *after* merging the candidate and scenario.
+
+    The service counts violations in the original arrival cohort. A stricter
+    local target is legal. None only removes the local preference.
+    """
+    resolved = {}
+    for key in ("ttft_ms", "tpot_ms"):
+        name = "target_" + key
+        preference = opts.get(name)
+        cap = limits.get("max_" + key)
+        if preference is not None:
+            positive(**{name: preference})
+        if cap is not None:
+            opts[name] = cap if preference is None else min(preference, cap)
+        resolved[key] = opts.get(name)
+    return resolved
+
+
 def summaries(x, o, cards, price, limits):
     """Return one score per seed. The feasible set uses every observed seed."""
     if not x.fits:
@@ -86,7 +105,7 @@ def summaries(x, o, cards, price, limits):
             ]
             failures = run["violations"].copy()
             if not req:
-                yield dict(seed=seed, failures=failures or ["no completions"])
+                yield dict(seed=seed, arrivals=run["arrivals"], failures=failures or ["no completions"])
                 continue
             peak = run.get("peak_bytes", x.metrics["peak_bytes"])
             rows = sample(
@@ -104,7 +123,8 @@ def summaries(x, o, cards, price, limits):
                 check_max=False,
             )
             rows.update(
-                seed=seed, success=run["success_rate"], hit_rate=run.get("hit_rate", 0)
+                seed=seed, arrivals=run["arrivals"], success=run["success_rate"],
+                hit_rate=run.get("hit_rate", 0)
             )
             if rows["hit_rate"] < limits.get("min_hit_rate", 0):
                 failures.append("min_hit_rate")
@@ -305,12 +325,6 @@ def certify(
         if set(holdout_seeds) & set(traffic.seeds):
             raise ValueError("holdout overlaps training seeds")
         traffic = replace(traffic, seeds=tuple(traffic.seeds) + tuple(holdout_seeds))
-        for name, limit in (
-            ("target_ttft_ms", max_ttft_ms),
-            ("target_tpot_ms", max_tpot_ms),
-        ):
-            if limit is not None:
-                options[name] = min(options.get(name) or limit, limit)
     elif qps_values is not None or holdout_seeds or objective == "sustainable_qps":
         raise ValueError("qps and seeds require traffic")
     if multiple and options.get("requests") is not None:
@@ -427,6 +441,8 @@ def certify(
         base = None
         for name, changes in cases.items():
             opts = settings(options, variants[v], changes)
+            if traffic or pooled:
+                record.setdefault("targets", {})[name] = constrain_targets(opts, limits)
             if chunk_sizes is not None:
                 opts["prefill_chunk_size"] = chunk
             if traffic:
