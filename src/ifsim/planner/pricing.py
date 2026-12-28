@@ -235,6 +235,14 @@ def finish(result, policy, source, audit, options):
     from .cost_basis import describe as describe_cost_basis
 
     report["cost_basis"] = describe_cost_basis(result)
+    from .allocator import summarize as summarize_allocator
+
+    peak = getattr(getattr(result, "peak", None), "total", None)
+    if isinstance(peak, (int, float)):
+        report["allocator"] = summarize_allocator(
+            peak,
+            report.get("calibration", {}).get("fragmentation_factor", 1.0),
+        )
     from .evidence import collect
 
     report["evidence"] = collect(result, ext, execution, policy)

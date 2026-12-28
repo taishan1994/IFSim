@@ -13,8 +13,9 @@ def resolve(config=None):
         "network_factor": config.get("network_factor", 1.0),
         "source": config.get("source", "theoretical_calibration"),
         "confidence": config.get("confidence", 1.0),
+        "fragmentation_factor": config.get("fragmentation_factor", 1.0),
     }
-    for key in ("runtime_factor", "memory_factor", "network_factor", "confidence"):
+    for key in ("runtime_factor", "memory_factor", "network_factor", "confidence", "fragmentation_factor"):
         value = out[key]
         if type(value) not in (int, float) or not isfinite(value) or value <= 0:
             raise ValueError(key + " must be finite and positive")
@@ -55,7 +56,7 @@ def apply_result(result, config=None, options=None):
 
     cfg = resolve(config)
     options = options or {}
-    memory_factor = cfg["memory_factor"]
+    memory_factor = cfg["memory_factor"] * cfg["fragmentation_factor"]
     network_factor = cfg["network_factor"]
     peak = getattr(result, "peak", None)
     peak_bytes = getattr(peak, "total", None)
