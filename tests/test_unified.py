@@ -74,3 +74,8 @@ class Unified(unittest.TestCase):
 
     def test_output(self):
         self.covers("sampling",metric="ttft_ms")
+
+    def test_lifetime(self):
+        self.covers("lifetime",metric="peak_gib")
+        x=predict("continuous",experiment=dict(lifetime=dict(axis="clock",allocations=[dict(bytes=4096,start=0,end=1)])))
+        self.assertEqual(x.timeline[0]["integrated_memory"][0]["lease_extent_bytes"],4096)

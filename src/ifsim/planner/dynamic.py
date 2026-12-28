@@ -29,6 +29,23 @@ def lower(options, policy, audit):
         if policy.host:
             raise ValueError("duplicate output service ownership")
         updates["host"]=output(**exp.pop("output_path"))
+    if "lifetime" in exp:
+        from .integration import Arena
+        life=dict(exp.pop("lifetime"))
+        blocks=life.pop("allocations")
+        align=life.pop("alignment",256)
+        axis=life.pop("axis","round")
+        if life.pop("replace_workspace",False) or life or axis not in ("round","clock"):
+            raise ValueError("dynamic lifetime requires round or clock axis and additive allocations")
+        arena=policy.arena or Arena()
+        if arena.allocations or arena.leases:
+            raise ValueError("duplicate allocation authority")
+        blocks=[dict(a,stage=a.get("stage",0),page=a.get("page",align)) for a in blocks]
+        if axis=="clock":
+            updates["arena"]=replace(arena,mode="simultaneous",leases=blocks)
+            updates["timeline"]=policy.timeline or True
+        else:
+            updates["arena"]=replace(arena,allocations=blocks)
     if updates:
         updates.update({k:False for k in policy._explicit_off if k not in updates})
         policy=replace(policy,**updates)
