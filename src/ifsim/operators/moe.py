@@ -237,6 +237,8 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
                 q=expert_quote(p,topology,base.link/1e9,network,flow,size,label=="combine")
                 detail[label+"_us"]=q.ms*1000+(cfg.startup_us if q.flows else 0)
                 detail[label+"_wire_bytes"]=q.wire
+                if q.paths:
+                    detail[label+"_paths"]=q.paths
                 detail[label+"_flows"]=q.flows
         stages.append((detail, ops))
     visible_d, visible_r = pipeline([d["dispatch_us"] for d, _ in stages],

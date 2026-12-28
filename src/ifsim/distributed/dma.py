@@ -124,7 +124,7 @@ class Engines:
                 )
         yield e["startup_ms"], {}
         yield e["read_ms"], {k: n / e["max_send_bytes"] for k, n in read.items()}
-        yield e["link_ms"], link
+        yield e["link_ms"], {**{k: v*e.get("port_share", 1.) for k, v in link.items()}, **e.get("path_load", {})}
         yield e["write_ms"], {k: n / e["max_receive_bytes"] for k, n in write.items()}
 
     def stage(self, d, stage, start, duration, traffic):

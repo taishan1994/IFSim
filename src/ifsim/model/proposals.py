@@ -183,7 +183,7 @@ class Proposals:
         depths = {key: self.depth[key] for g in ranks for key in g}
         if self.independent and self.independent.cards:
             events = self.independent.dispatch(
-                {l.id: j for j, l in chosen}, depths, record["end_ms"], self.trees
+                {l.id: j for j, l in chosen}, depths, record["end_ms"], self.trees, dma, d
             )
             for e in events:
                 self.ready.update(dict.fromkeys(e["ids"], e["end_ms"]))

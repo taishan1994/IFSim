@@ -85,11 +85,16 @@ class CacheFabric:
                 self.link(demand, "pcie", n, fraction)
                 self.link(demand, "rdma", n, fraction)
 
-    def host(self, site, weights, level):
+    def host(self, site, weights, level, direction="prefetch"):
         demand = {}
         for gpu, fraction in weights.items():
             endpoint = ("read", site[0], gpu)
             n = self.node(endpoint)
+            from .paths import demand as extend
+            a, b = site[0]*self.p.plan.cards + gpu, n
+            if direction == "prefetch":
+                a,b = b,a
+            extend(getattr(self.p, "network", None), direction, a,b,fraction,demand,self.cap)
             self.link(demand, "dram", n, fraction)
             self.link(demand, "pcie", n, fraction)
             if level == 1:
@@ -105,6 +110,9 @@ class CacheFabric:
             self.memory(demand, a, fraction)
             self.memory(demand, b, fraction)
             self.connect(demand, a, b, fraction)
+            from .paths import demand as extend
+            extend(getattr(self.p, "network", None), "peer", source[0]*self.p.plan.cards+gpu,
+                   dest[0]*self.p.plan.cards+other, fraction,demand,self.cap)
         return demand
 
     def submit(self, job, action, node, size, stages, deps, now, deadline=inf):
@@ -172,7 +180,7 @@ class CacheFabric:
         usage = Counter()
         for flow, rate in zip(flows, rates):
             for key, w in flow[2].items():
-                if isinstance(key, str) and "@" in key:
+                if isinstance(key, str) and ("@" in key or key.startswith("path/")):
                     usage[key] += w * rate
         for k, v in usage.items():
             self.bytes[k] += v * dt

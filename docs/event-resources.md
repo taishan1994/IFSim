@@ -44,3 +44,24 @@ print(x.execution["residency"])
 每个实体张量从生产内核开始持有到最后读取结束，共享视图只增加引用。`release_us` 给局部工作区增加释放延迟，First Fit 分配时先释放同一时间到期的块，再找对齐后的连续空间。`tensor_live_i` 是存活量，`tensor_extent_i` 是所需连续地址范围。6 B 的池中同时分配三块 2 B，释放首尾后空闲 4 B，最大空洞只有 2 B。释放相邻两块才能容纳一块 4 B。别名和内碎片见 `arena` 的 `trace`。工作区使用地址范围和算子专用工作区的较大者，Graph Pool 捕获后由池持有相应工作区。
 
 流式请求可用 `arena.leases=[dict(bytes=1048576, start=0, end=10, cancel_ms=1, delay_ms=2)]` 模拟已有外部任务。候选从发射到预计完成期间与这些占用相交时保守占用对应地址范围。若放不下，等待到最近的释放事件再试，不提交图池、路由或 KV。此例最早在 3 ms 释放。`metrics.residency.wait_ms` 统计等待，`source_pins` 记录跨 DP/EP 复制源页从入队到写回结束的持有区间。外部租用使用流式时钟，局部张量的释放延迟只参与本次工作区定容，跨轮外部占用应使用 `leases`。
+
+## v2.12.2 让所有传输共享一套物理资源
+
+`integrated.network.links` 用 GB/s 描述有向物理链路，`paths` 为业务指定路径。名称相同表示同一容量约束，独立收发需使用不同名称。已有的 GPU 端口、节点 NIC、HBM 和 PD 总带宽继续生效。在旧参数之外增加交换资源，未匹配的路径沿用原拓扑。支持 `tp`、`pp`、`cp`、`ep`、`pd`、`return`、`draft_tx`、`draft_rx`、`import`、`migrate`、`offload`、`prefetch`、`peer` 和通配符 `*`。
+
+```python
+pd = s.PDConfig(trace=True, request_count=2, prefill_instances=2, decode_instances=2)
+net = dict(links={"a":0.01, "b":0.01}, paths=[
+    dict(kind="pd", src=0, links=["a"]), dict(kind="pd", src=1, links=["b"])])
+x = s.predict(m, device=s.DEVICES["b200"], pd=pd, prompt=16, output=4,
+              integrated=dict(network=net, required=["paths"]))
+print(x.metrics["payload_bytes"], x.metrics["path_bytes"])
+```
+
+`src` 和 `dst` 是非负端点编号或 `*`。匹配先看业务，再按具体端点个数排序，同分取先声明者。集合编号为单副本物理秩，Grouped EP 按专家组内秩，PD 按各池内 `worker × 每实例卡数 + 本地 GPU`，迁移按 DP/PP/EP 物理序，导入两端各自从 0 编号。Draft 使用目标副本和提议池 worker。卸载和预取按 GPU 与主机节点编号。
+
+若路径 e 上所有业务的速率为 `vᵢ`，分流比例 `wᵢₑ`，约束为 `Σ vᵢ wᵢₑ ≤ Bₑ × 10⁶ B/ms`。同时占用多跳的直通传输取最紧约束，集合还可使用 `store_forward` 逐跳串行。上例每路载荷 4096 B，分开时并行 0.4096 ms。将路径换成 `[dict(kind="pd", links=["a","b"])]` 后两路共享两个瓶颈，总时钟 0.8192 ms，每一跳 8192 B，端到端载荷仍为 8192 B。
+
+- 静态集合的 `integrated_wire_bytes` 统计一次发送，`integrated_path_bytes` 逐显式链路统计。逐内核 `path_bytes` 提供明细。
+- 动态请求默认开启流式时钟，`resource_clock.path_bytes` 积分实际占用。迁移、导入和计算内核按可用带宽仲裁。Draft 在 dispatch 时先预订传输窗口，其余业务使用残余带宽。
+- PD、缓存和计算用于同一个事件队列，`metrics.path_bytes` 汇总有向链路占用，`prefix_cache.link_bytes` 可单独核查缓存与传输。集合已被计算隐藏的部分保留原始字节账，跨业务动态竞争按暴露的核区间计，所以隐藏流量的完整时间分布仍是近似。

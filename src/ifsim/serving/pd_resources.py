@@ -83,17 +83,19 @@ def arbitrate(
                     touched[key[:2]].add(key)
                 elif isinstance(key, tuple) and key[0] == "pd_port":
                     ports.add(key)
+    shared = {k for k in capacities if isinstance(k, str) and k.startswith("path/")}
     for pair, clock in clocks.items():
         side, worker = pair
         effective = "read" if unified else side
         keys = touched.get((effective, worker), set()) | port_keys(
             clock.unit, effective, worker, ports
         )
-        clock.prepare(keys, capacities, None, share)
+        clock.side = effective
+        clock.prepare(keys | shared, capacities, None, share)
     total, residual = budgets(clocks, capacities, share)
     rates = fair_rates([x[2] for x in active], residual)
     usage = defaultdict(float)
-    if touched:
+    if touched or shared:
         for flow, rate in zip(active, rates):
             for key, weight in flow[2].items():
                 usage[key] += rate * weight
@@ -102,11 +104,16 @@ def arbitrate(
                 ratio = max(0, capacities[key] - usage[key]) / total[key]
                 if ratio < clock.speed:
                     clock.speed = ratio
-                    clock.limiting = key[0]
+                    clock.limiting = "pd_port" if key in shared else key[0]
     samples = []
     if trace and touched:
         for clock in clocks.values():
             for key, demand in clock.keys:
+                if key in shared:
+                    samples.append(dict(side=clock.side, worker=clock.worker, resource="switch",
+                                        port=key, op=clock.op, port_gbs=capacities[key]/1e6,
+                                        dma_gbs=usage[key]/1e6, compute_gbs=demand*clock.speed/1e6, speed=clock.speed))
+                    continue
                 if key[0] == "pd_port":
                     samples.append(
                         dict(

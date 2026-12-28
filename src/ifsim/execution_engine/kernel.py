@@ -32,7 +32,8 @@ def intervals(programs, stage, overhead=0, occupancy=False):
                 names.append(f"{rank}/{layer}/{k.name}")
                 load[rank] = tuple(v / k.ms for v in (k.hbm, k.local, k.remote))
                 if occupancy:
-                    load[rank] += (share,)
+                    wires = {k0: n/k.ms for k0, n in getattr(k, "path_bytes", {}).items()}
+                    load[rank] += (share, wires)
         yield end - start, load, names
 
 
@@ -49,7 +50,13 @@ def price(programs, stage, dma, d, overhead=0, cuda=None):
                 demand[f"host/{d}"] = 1.
                 if cuda:
                     names = ["graph_capture" if cuda["captured"] else cuda["mode"] + "_submit"]
-            for rank, (_, _, _, share) in load.items():
+            for rank, (_, _, _, share, wires) in load.items():
+                if wires:
+                    from ifsim.planner.integration import current
+                    rates = dict(current().network.links)
+                    for key, rate in wires.items():
+                        # A grouped collective appears on each rank's critical path.
+                        demand[key] = max(demand.get(key, 0), min(1., rate/(rates[key[5:]] * 1e6)))
                 if share:
                     demand[f"sm/{dma.fabric.group(d, rank, stage)}"] = share
         result.append((duration, demand, names))

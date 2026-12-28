@@ -49,6 +49,7 @@ class Draft:
         self.cards = 0
         self.events = []
         self.sent = {}
+        self.path_calendar = []
         self.allocated = {}
         self.dynamic = False
         self.block = block
@@ -144,10 +145,32 @@ class Draft:
         self.prefix.pop(key, None)
         self.sent.pop(key, None)
 
-    def transfer(self, start, size):
+    def transfer(self, start, size, kind="draft_tx", src=0, dst=0, dma=None):
         t = start + self.delay / 1000
         rate = min(self.speed, self.shared or self.speed)
         duration = size / (rate * 1e6)
+        from ifsim.planner.integration import current
+        from ifsim.distributed.paths import path
+        route = path(current().network if current() else None, kind, src, dst)
+        if route and size:
+            from ifsim.planner.pricing import applied
+            from ifsim.distributed.dma import Engines
+            from types import SimpleNamespace
+            applied("paths")
+            rate = min(rate, *(gbs for _, gbs in route))
+            duration = size / (rate * 1e6)
+            use = {k: rate/gbs for k,gbs in route}
+            if self.shared:
+                use["draft/shared"] = 1.
+            book = Engines(None, SimpleNamespace(contention="full", max_inflight=1), None)
+            book.reserved = list(dma.windows) if getattr(dma, "timeline", None) else self.path_calendar
+            end, segments = book.price(t, duration, use)
+            if getattr(dma, "timeline", None):
+                dma.windows = (*dma.windows, *segments)
+            else:
+                self.path_calendar.extend(segments)
+            return end, dict(start_ms=t, end_ms=end, bytes=size, wait_ms=max(0., end-t-duration),
+                             path_bytes={k: size for k,_ in route}, segments=segments)
         if self.shared:
             for a, b in sorted(self.links):
                 if t + duration <= a:
@@ -217,7 +240,7 @@ class Draft:
                 passes[-1]["_slices"] = price(adjusted, stage, dma, d)
         return t, passes
 
-    def dispatch(self, jobs, depths, now, tree):
+    def dispatch(self, jobs, depths, now, tree, dma=None, source=0):
         self.links = [x for x in self.links if x[1] > now]
         while self.live > self.minimum and self.free[self.live - 1] + self.idle <= now:
             self.live -= 1
@@ -270,11 +293,11 @@ class Draft:
                 self.pages = sum(n for w, n in self.allocated.values() if w == i)
                 if self.cap and self.pages > self.cap:
                     raise Incompatible("draft pool KV pages exhausted")
-            compute, tx = self.transfer(start, sent)
+            compute, tx = self.transfer(start, sent, "draft_tx", source, i, dma)
             finish, passes = self.run(
                 [g], jobs, {key: depths[key] for key in g}, i, 0, None, compute, tree
             )
-            end, rx = self.transfer(finish, received)
+            end, rx = self.transfer(finish, received, "draft_rx", i, source, dma)
             self.free[i] = end
             events.append(
                 {

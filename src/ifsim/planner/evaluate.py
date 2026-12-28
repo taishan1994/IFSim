@@ -426,7 +426,8 @@ def predict(
 
         @lru_cache(maxsize=128)
         def importer(routes=None):
-            return _reshard_layout(
+            from ifsim.distributed.paths import imported
+            return imported(integration.network if integration else None, _reshard_layout(
                 model,
                 kv_source,
                 target,
@@ -441,7 +442,7 @@ def predict(
                 routes=routes,
                 target_depths=depths,
                 custom=custom,
-            )
+            ))
 
         if requests is not None:
             cached_tokens = 0
@@ -1358,6 +1359,19 @@ def predict(
             )
             rate = topology.network_rate(p) if remote else base.link
             link_ms = 1000 * payload / rate
+            paths = []
+            if integration and integration.network and integration.network.paths:
+                from ifsim.distributed.paths import service
+                link_ms = 0.
+                for stage, (n, _) in enumerate(stage_bytes):
+                    base_ms = 1000 * n / rate
+                    offset = stage * p.ep * lanes
+                    elapsed, use, volumes = service(integration.network, "migrate", [
+                        (src_gpu + offset + i, dst_gpu + offset + i, stage_totals[stage] / lanes)
+                        for i in range(lanes)], base_ms)
+                    paths.append(dict(ms=elapsed, load=use, path_bytes=volumes,
+                                      share=base_ms/elapsed if elapsed else 1.))
+                    link_ms += elapsed
             hbm_ms = 1000 * (2 * payload + pages * tables) / base.hbm
             return dict(
                 rows=valid,
@@ -1368,6 +1382,7 @@ def predict(
                 physical_lanes=lanes,
                 kv_copies=copies,
                 stage_total_bytes=stage_totals,
+                **({"path_stages": paths} if paths else {}),
                 critical_bytes=payload,
                 stage_bytes=stage_bytes,
                 rate_Bps=rate,

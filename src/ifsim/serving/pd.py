@@ -338,6 +338,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     net=current().network if current() else None
     if net and share is None:
         share=net.dma_share
+        if net.paths and share is None:
+            share = .5
     p = Compute(model, replace(p_plan, dp=1), p_opts, src, cfg.prefill_topology,
                 cfg.layerwise or share is not None)
     d = p if unified else Compute(model, replace(plan, dp=1), p_opts if pooled else options, device, topology, share is not None)
@@ -356,6 +358,14 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 
     # A flow is one request chunk, split across its physical endpoints.
     capacities = {"fabric": cfg.bandwidth_gbs*1e6*p.network_rate}
+    from ifsim.distributed.paths import demand as add_path
+    from collections import Counter
+    switch_bytes = Counter()
+    if net and net.paths:
+        capacities.update({"path/"+k: v * 1e6 for k,v in net.links})
+    def pd_path(flow, info, i, k, demand, bounds):
+        a, b = i*p.plan.cards + flow["src"], k*d.plan.cards + flow["dst"]-info["target_offset"]
+        add_path(net, "pd", a, b, flow["bytes"]/info["bytes"], demand, bounds)
     active = []
     timeline, reports = [], []
     store = fabric = None
@@ -525,6 +535,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 demand={}
                 for route in info["flows"]:
                     portion=route["bytes"]/info["bytes"]
+                    pd_path(route, info, i, k, demand, bounds)
                     add_ports(demand,bounds,p,"read",i,route["src"],portion)
                     add_ports(demand,bounds,d,"write",k,route["dst"]-info["target_offset"],portion)
                 rate=min([rate]+[bounds[key]/fraction/1e6 for key,fraction in demand.items()])
@@ -614,6 +625,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 capacities[key] = rate*1e6*p.network_rate
                 demand[key] = 1.
         for route in info["flows"]:
+            pd_path(route, info, j.p, j.d, demand, capacities)
             if fabric:
                 fabric.connect(demand, ("read", j.p, route["src"]),
                                ("write", j.d, route["dst"]-info["target_offset"]),
@@ -803,6 +815,15 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                     for j in p_live[i]:
                         if j.cache_ready > now+EPS:
                             store.stats["overlap_request_ms"] += dt
+        if net and net.paths:
+            for flow, rate in zip(flows, rates):
+                for key, amount in flow[2].items():
+                    if isinstance(key, str) and key.startswith("path/"):
+                        switch_bytes[key] += amount * rate * dt
+            for clock in clocks.values():
+                for key, rate in clock.keys:
+                    if isinstance(key, str) and key.startswith("path/"):
+                        switch_bytes[key] += clock.speed * rate * dt
         for clock in clocks.values():
             clock.advance(dt)
         if fabric:
@@ -850,6 +871,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
         units=[p] if unified else [p,d]
         metrics["port_stall_ms"]=sum(sum(u.port_stalls.values()) for u in units)
         metrics["hbm_stall_ms"]=max(0,sum(sum(u.stalls.values()) for u in units)-metrics["port_stall_ms"])
+        if switch_bytes:
+            from ifsim.planner.pricing import applied
+            applied("paths")
+            metrics["path_bytes"] = dict(switch_bytes)
         metrics["fabric_gbs"]=capacities["fabric"]/1e6
         metrics["dma_share"]=share
         metrics["pd_ports_gbs"]={str(key):v/1e6 for key,v in capacities.items()

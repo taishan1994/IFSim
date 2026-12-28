@@ -21,6 +21,7 @@ class Quote:
     flows: int
     busiest: str
     wire: float
+    paths: tuple = ()
 
 
 def _groups(p, top, name):
@@ -42,7 +43,9 @@ def _groups(p, top, name):
     return p.tp, tp, "all_reduce" if name.endswith("_reduce") else "all_gather"
 
 
-def _replay(p, top, bw, cfg, alg, batches, width):
+def _replay(p, top, bw, cfg, alg, batches, width, family="tp"):
+    from .paths import path as directed
+    accounting = Counter()
     # Each phase is synchronized. Only communication at the same step shares ports.
     mock = SimpleNamespace(plan=p)
     per = top.per_node if top else p.cards
@@ -68,6 +71,9 @@ def _replay(p, top, bw, cfg, alg, batches, width):
                     (f"down/{b // per}", nic),
                     (f"eject/{b}", gpu),
                 ]
+            for key, gbs in directed(cfg, family, a, b):
+                path.append((key, gbs))
+                accounting[key] += size
             for link, rate in path:
                 rates[link] = rate
                 usage[link] += size / rate
@@ -98,11 +104,13 @@ def _replay(p, top, bw, cfg, alg, batches, width):
         count,
         max(usage, key=usage.get, default=""),
         local + remote,
+        tuple(accounting.items()),
     )
 
 
 @lru_cache(maxsize=4096)
 def quote(p, top, bw, cfg, stage, name, amount, hop=0):
+    from .paths import family
     width = p.tp * p.prefill_ranks * p.ep
     base = stage * width
     if name == "pipeline":
@@ -113,7 +121,7 @@ def quote(p, top, bw, cfg, stage, name, amount, hop=0):
             cfg,
             "p2p",
             [[(base + i, base + i + width, amount) for i in range(width)]],
-            width,
+            width, "pp",
         )
     n, stride, kind = _groups(p, top, name)
     if n <= 1:
@@ -142,7 +150,7 @@ def quote(p, top, bw, cfg, stage, name, amount, hop=0):
                 [(s + i * stride, s + j * stride, z) for s in starts for i, j, z in row]
                 for row in edges
             ],
-            len(starts),
+            len(starts), "cp",
         )
     local = min(n, max(1, top.per_node // stride)) if top else n
     algs = ("ring",)
@@ -178,7 +186,7 @@ def quote(p, top, bw, cfg, stage, name, amount, hop=0):
                 batches[f["step"]].append(
                     (s + f["src"] * stride, s + f["dst"] * stride, f["bytes"] * logical)
                 )
-        choices.append(_replay(p, top, bw, cfg, alg, batches.values(), width))
+        choices.append(_replay(p, top, bw, cfg, alg, batches.values(), width, family(name)))
     return min(choices, key=lambda c: c.ms)
 
 
@@ -193,7 +201,7 @@ def expert_quote(p, top, bw, cfg, flow, size, reverse):
                 edges.extend(
                     (a * lanes + k, b * lanes + k, count * size) for k in range(lanes)
                 )
-    return _replay(p, top, bw, cfg, "routed", [edges], lanes * p.ep)
+    return _replay(p, top, bw, cfg, "routed", [edges], lanes * p.ep, "ep")
 
 
 def exchange_bill(x, plan, exchange, topology):
@@ -229,12 +237,17 @@ def exchange_bill(x, plan, exchange, topology):
 
 
 def route(steps, program, plan, topology, bw, cfg, stats, work, grouped):
+    from .paths import attach
     totals = Counter(wire_bytes=0, flows=0, rounds=0)
     hop = 0
     for x in steps:
         k = x.op
         if grouped and id(k) in program.exchanges:
             exchange_bill(x, plan, program.exchanges[id(k)], topology)
+            volumes = program.exchanges[id(k)][1].get(k.name + "_paths", ())
+            attach(x, volumes)
+            if volumes:
+                totals["path_bytes"] += sum(dict(volumes).values())
             totals.update(network_ms=k.ms, wire_bytes=x.detail["wire_bytes"],
                           flows=x.detail["flows"], rounds=x.detail["rounds"])
             continue
@@ -276,6 +289,9 @@ def route(steps, program, plan, topology, bw, cfg, stats, work, grouped):
         )
         totals["network_delta_ms"] += duration - k.ms
         x.op = k._replace(ms=duration, local=q.local, remote=q.remote)
+        attach(x, q.paths)
+        if q.paths:
+            totals["path_bytes"] += sum(dict(q.paths).values())
         totals.update(
             network_ms=duration, wire_bytes=q.wire, rounds=q.rounds, flows=q.flows
         )

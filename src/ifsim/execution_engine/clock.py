@@ -107,6 +107,9 @@ def report(timeline, pipeline, cfg):
         for i, e in enumerate(records):
             rows.append((f"{kind}/{i}", e))
     for i, r in enumerate(timeline):
+        for worker in r.get("draft", {}).get("workers", ()):
+            for flow in worker["transfers"]:
+                spans.extend((seg["start"],seg["end"],seg["load"]) for seg in flow.get("segments", ()))
         for e in r["pipeline"]["events"]:
             rows.append((f"batch/{i}/stage/{e['stage']}", e))
         for j, e in enumerate(r.get("draft", {}).get("passes", ())):
@@ -124,6 +127,13 @@ def report(timeline, pipeline, cfg):
         service[name] = dict(start_ms=event["start_ms"], end_ms=event["end_ms"],
                              service_ms=total, wait_ms=event.get("resource_wait_ms", 0.),
                              queue_ms=event.get("wait_ms", event.get("queue_ms", 0.)))
+    usage = defaultdict(float)
+    for start, end, load in spans[len(cfg.reservations):]:
+        for resource, rate in load.items():
+            if resource.startswith("path/"):
+                from ifsim.planner.integration import current
+                usage[resource] += (end-start) * rate * dict(current().network.links)[resource[5:]] * 1e6
     return dict(peak_load=peaks(spans), service=service,
+                **({"path_bytes": dict(usage)} if usage else {}),
                 commits=sum(sum(r.get("speculation", {}).get(x["id"], {}).get("committed", 1)
                                 for x in r["lanes"] if x["emit"]) for r in timeline))

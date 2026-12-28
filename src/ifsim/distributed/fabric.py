@@ -43,8 +43,13 @@ class Fabric:
             ports = self.port(a, remote, "tx") | self.port(b, remote, "rx")
             volume = (event["stage_total_bytes"][stage] if "stage_total_bytes" in event
                       else payload*self.p.tp)
+            duration = 1000*payload/event["rate_Bps"]
+            if event.get("path_stages"):
+                bill = event["path_stages"][stage]
+                duration = bill["ms"]
+                ports = {k: v * bill["share"] for k,v in ports.items()} | bill["load"]
             result.extend([("read", 1000*payload/self.hw.hbm, {f"hbm/{a}": 1}, 0),
-                           ("link", 1000*payload/event["rate_Bps"], ports, volume),
+                           ("link", duration, ports, volume),
                            ("write", 1000*(payload+table)/self.hw.hbm, {f"hbm/{b}": 1}, 0)])
         return result
 

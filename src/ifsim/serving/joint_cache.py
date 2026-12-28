@@ -177,7 +177,7 @@ class JointStore(PrefixStore):
 
     def stages(self, site, a, b):
         levels = range(a + 1, b + 1) if a < b else range(a, b, -1)
-        return [self.fabric.host(site, self.weights[site[1]], level) for level in levels]
+        return [self.fabric.host(site, self.weights[site[1]], level, "offload" if a < b else "prefetch") for level in levels]
 
     def peer(self, src, dst):
         return self.fabric.peer(src, dst, self.weights[src[1]], self.weights[dst[1]])
@@ -420,6 +420,9 @@ class JointStore(PrefixStore):
                         self.fabric.memory(demand, src, fraction)
                         self.fabric.memory(demand, dst, fraction)
                         self.fabric.connect(demand, src, dst, fraction)
+                        from ifsim.distributed.paths import demand as extend
+                        extend(self.fabric.p.network, "return", job.d*self.fabric.d.plan.cards + src[2],
+                               job.p*self.fabric.p.plan.cards + dst[2], fraction, demand, self.fabric.cap)
                     deps = self.fabric.submit(job, "return", node, self.size, [demand], deps, now)
                 if decoded:
                     self.stats["decoded_blocks"] += 1

@@ -158,8 +158,12 @@ class Network:
     nic_reserved: float = 0
     dma_share: float | None = 0.5
     store_forward: bool = False
+    links: tuple = ()
+    paths: tuple = ()
 
     def __post_init__(self):
+        from ifsim.distributed.paths import configure
+        configure(self)
         if self.algorithm not in ("auto", "ring", "tree", "hierarchical"):
             raise ValueError("unknown all-reduce algorithm")
         if self.dma_share is not None:
@@ -405,7 +409,7 @@ class Integration:
         if lifecycle and not self.tensors:
             raise ValueError("lifecycle requires tensor lifetimes")
         from ifsim.execution_engine.clock import Timeline
-        section(self, "timeline", Timeline, bool(lifecycle))
+        section(self, "timeline", Timeline, bool(lifecycle or self.network and self.network.paths))
         if self.arena and self.arena.leases and not self.timeline:
             raise ValueError("leases require timeline")
         section(self, "ledger", Ledger, bool(self.timeline))

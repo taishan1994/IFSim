@@ -34,7 +34,9 @@ def demands(keys, unit, worker, stage, kernel, scale):
     width = unit.plan.cards // unit.plan.pp
     source = worker * unit.plan.cards + stage * width
     for key in keys:
-        if key[0] == "pd_port":
+        if isinstance(key, str) and key.startswith("path/"):
+            amount = getattr(kernel, "path_bytes", {}).get(key, 0.)
+        elif key[0] == "pd_port":
             if not kernel.remote:
                 continue
             step = unit.topology.per_node if key[2] == "node" else 1

@@ -51,7 +51,7 @@ def extended_predict(fn):
                 )
             options["_layers"] = config["layers"]
             experiment = experiment or None
-        if policy and policy.timeline and options.get("requests") is not None and all(
+        if policy and policy.timeline and hasattr(options.get("requests"), "__iter__") and all(
                 options.get(k) is None for k in ("pd", "agent", "traffic", "prefix_cache")):
             from ifsim.execution_engine.clock import bind
             experiment = bind(options, experiment, plan, policy.timeline)

@@ -65,7 +65,7 @@ def priced(resources, phase, stats):
     if not w:
         return
     w["phases"].add(phase)
-    fields = dict(access="access_kernels", operators="operator_kernels", joint="joint_launches", staged="staged_kernels", ledger="event_count", tensors="tensor_count", fusion="fusions", buffering="pipeline_kernels", transactions="transaction_bytes",
+    fields = dict(paths="path_bytes", access="access_kernels", operators="operator_kernels", joint="joint_launches", staged="staged_kernels", ledger="event_count", tensors="tensor_count", fusion="fusions", buffering="pipeline_kernels", transactions="transaction_bytes",
                   network="wire_bytes", kernel_us="setup_ms", events="forks")
     w["applied"].update(section for section, field in fields.items() if stats.get(field))
     if "deferred_bytes" in stats:
@@ -85,6 +85,11 @@ def finish(result, policy, source, audit, options):
     ext = getattr(result, "metrics", None) or getattr(result, "extensions", {})
     execution = getattr(result, "execution", None) or {}
     if policy:
+        if (execution.get("reshard", {}).get("path_bytes") or ext.get("path_bytes") or
+                any(k.startswith("path/") for k in ext.get("resource_clock", {}).get("path_bytes", {}))):
+            used.add("paths")
+        if "paths" in used:
+            used.add("network")
         used.add("integrated")
         if policy.arena and (execution.get("integrated_memory") or any(
                 r.get("integrated_memory") for r in getattr(result, "timeline", ()))):
