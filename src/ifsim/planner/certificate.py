@@ -769,6 +769,31 @@ def certify(
         if agent and not traffic:
             concurrency = base.metrics["monte_carlo"]["concurrency"]
         worst.update(concurrency=concurrency, qps=qps)
+        pricing_rows = record.get("pricing", {})
+        fine_rows = {
+            name: value
+            for name, value in pricing_rows.items()
+            if isinstance(value, dict) and value.get("fine_contract") is not None
+        }
+        if fine_rows:
+            replay_rows = {
+                name: value.get("fine_event_replay", {})
+                for name, value in fine_rows.items()
+                if value.get("fine_event_replay", {}).get("enabled")
+            }
+            record["evidence_contract"] = {
+                "source": "unified_planner_evidence",
+                "scenarios": tuple(sorted(fine_rows)),
+                "event_replay": bool(replay_rows),
+                "event_replay_scenarios": tuple(sorted(replay_rows)),
+                "fine_robust": {
+                    name: value.get("fine_robust", {}) for name, value in fine_rows.items()
+                },
+                "fine_search": {
+                    name: value.get("fine_search", {}) for name, value in fine_rows.items()
+                },
+                "fine_event_replay": replay_rows,
+            }
         record.update(worst=worst, status="accepted")
         winners.append((record, (p, base_inputs)))
         detailed[id(record)] = (record, base)

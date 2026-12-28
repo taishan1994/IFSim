@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-28 · v2.24.33（开发中）
+
+- **多场景鲁棒 SLO、容量搜索与统一证据闭环**。事件级重放摘要随 certification 场景进入 `evidence_contract`，容量结果同步保存 `fine_robust`、`event_replay` 和统一证据。保持旧证书、容量和计价字段兼容。
+- 同步 docs/execution-search.md。773 项全量测试、API 黄金签名检查和在线/离线双模式严格文档构建通过。
+
 ## 2026-12-28 · v2.24.32（开发中）
 
 - **事件重放多候选成本与 Pareto 联合搜索**。开放流量候选先完成精细事件重放，再按有效 QPS、P99 延迟和单位达标成本进行非支配筛选。新增 `pareto`、`pareto_metrics`、`fine_search.dynamic_cost` 和 `fine_multi_search` 证据，保留单目标搜索和旧 API 行为。

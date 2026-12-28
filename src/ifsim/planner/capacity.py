@@ -166,6 +166,10 @@ def capacity(
         from .fine_audit import attach as attach_fine_audit
 
         attach_fine_audit(info, x)
+        if hasattr(x, "pricing"):
+            info["evidence_contract"] = x.pricing.get("evidence_contract", {})
+            info["event_replay"] = x.pricing.get("fine_event_replay", {})
+            info["fine_robust"] = x.pricing.get("fine_robust", {})
         from .fine_gate import failures as fine_failures
 
         robust_failures = fine_failures(x)
