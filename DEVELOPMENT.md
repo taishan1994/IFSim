@@ -4,6 +4,11 @@
 
 版本约定为较大的功能版本递增中间位，日常小功能、修复和文档调整优先递增末位，例如 v1.13.0 后的小改动使用 v1.13.1。
 
+## 2026-12-28 · v2.15.2（开发中）
+
+- **修复 Agent 的输入绑定**。Agent 按生成的副本、循环和模板 ID 绑定辅助输入，只有提交的批次写入 `metrics.inputs.events`。首图插入行数按合并后的二维块向上取整，LoRA 使用每轮实际 query 行。
+- 同步 docs/unified.md。统一执行专项测试 2 项通过。
+
 ## 2026-12-28 · v2.15.1（开发中）
 
 - **区分启用、执行、收费和核验**。保留 `required`，在 `certify.evidence` 传入如 `[{"capability":"launch","level":"charged","request":"one"}]`。需开启 ledger 和追踪，建议使用 contract。按已提交批次、阶段、种子、Worker 和请求过滤正工作量，observed 包括影子事件，checked 另要求整条路径契约通过。缺少证据保守拒绝，批内共享耗时不逐请求累加。

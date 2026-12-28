@@ -28,6 +28,12 @@ def collect(result, ext, execution):
                                joint="joint_launches", paths="path_bytes").items():
             if stats.get(field):
                 rows.append(dict(tags,capability=key,work=stats[field],unit=field,charged=True))
+    for event in ext.get("inputs",{}).get("events",()):
+        for field, work in (("vision",event["image_count"]),("lora",sum(event["adapter_rows"].values())),
+                            ("inputs",event["ms"])):
+            if work:
+                rows.append(dict(capability=field,worker=event["worker"],requests=event["ids"],
+                                 work=work,charged=True))
     return rows
 
 

@@ -23,3 +23,14 @@ class Unified(unittest.TestCase):
             self.assertFalse(list(missing(x.pricing,[dict(rule,level="observed")])))
             self.assertEqual(bool(list(missing(x.pricing,[rule]))),mode=="shadow")
             self.assertTrue(list(missing(x.pricing,[dict(rule,request="absent")])))
+
+    def test_agent_binding(self):
+        from dataclasses import asdict
+        items=[dict(asdict(x),vision=pm.setups["vision"]["experiment"]["multimodal"]["vision"],
+                    image_id="shared",adapter="a") for x in pm.agent_trace]
+        x=predict("agent",dict(inputs=dict(adapters=[dict(id="a",rank=4)])),requests=items)
+        events=x.metrics["inputs"]["events"]
+        self.assertEqual(events[0]["templates"],["p"])
+        self.assertEqual(events[0]["ids"],["0/0/p"])
+        self.assertEqual(events[0]["adapter_rows"],{"a":20})
+        self.assertEqual(x.metrics["inputs"]["image_count"],1)

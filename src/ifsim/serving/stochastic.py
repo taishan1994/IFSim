@@ -216,6 +216,14 @@ class AgentConfig:
                 for i in range(step.max_iterations):
                     key = (seed, copy, k, i)
                     label = f"{copy}/{i}/{k}"
+                    from ifsim.planner.pricing import active
+                    audit = active.get()
+                    if audit and audit.get("inputs"):
+                        _, catalog, ends = audit["inputs"]
+                        if k in catalog:
+                            catalog[label] = catalog[k]
+                            ends[label] = ends[k]
+                            audit.setdefault("templates", {})[label] = k
                     delays = {tails[p]: v for p, v in (r.tool_delays or {}).items() if p in inputs} or None
                     if step.tools:
                         outcome = step.race(key)

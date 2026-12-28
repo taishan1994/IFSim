@@ -147,7 +147,7 @@ class Pending:
         applied("inputs")
         report = active.get()
         if report is not None:
-            report.setdefault("input_events", []).append(dict(self.bill, worker=self.key))
+            report.setdefault("input_events", []).append(dict(self.bill, worker=self.key, templates=[report.get("templates",{}).get(i,i) for i in self.bill["ids"]]))
 
 
 class Domain:
