@@ -5,7 +5,7 @@ from dataclasses import replace
 from heapq import heappop, heappush
 
 from ifsim.hardware.core import dimensions, positive
-from ifsim.execution_engine.cuda import CudaConfig
+from ifsim.execution_engine.cuda import CudaConfig, as_cuda_config
 from ifsim.execution_engine.accounting import charge
 
 
@@ -94,7 +94,7 @@ def apply(r, m, o, batches, prefill=None, decode=None):
         trace = (
             replace(cuda, kernel_trace=True)
             if isinstance(cuda, CudaConfig)
-            else CudaConfig(**dict(cuda, kernel_trace=True))
+            else as_cuda_config(dict(cuda, kernel_trace=True))
         )
         x = predict(m, replace(p, batch=b), **dict(o, cuda=trace))
         first = [0.0] * p.pp

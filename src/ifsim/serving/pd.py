@@ -10,7 +10,7 @@ from ifsim.hardware.device import DEVICES, Device
 from ifsim.distributed.plan import Plan
 from ifsim.serving.continuous import Lane, Request, distribution
 from ifsim.hardware.core import dimensions, positive
-from ifsim.execution_engine.cuda import CudaConfig, price_round
+from ifsim.execution_engine.cuda import as_cuda_config, price_round
 from ifsim.execution_engine.graph_pool import GraphPool
 from ifsim.serving.pd_resources import RoundClock, arbitrate
 from ifsim.distributed.reshard import reshard_kv
@@ -178,7 +178,7 @@ class Compute:
         self.device = device
         self.cuda = options.get("cuda")
         if isinstance(self.cuda, dict):
-            self.cuda = CudaConfig(**self.cuda)
+            self.cuda = as_cuda_config(self.cuda)
         self.graphs = defaultdict(set)
         from ifsim.planner.integration import current
         policy=current()

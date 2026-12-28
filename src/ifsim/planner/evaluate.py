@@ -14,7 +14,7 @@ from ifsim.distributed.reshard import _reshard_layout, reshard_kv as reshard_kv
 from ifsim.serving.pd import ROUND_ENGINE, KERNEL_ENGINE
 from ifsim.distributed.context_layout import ALGORITHMS
 from ifsim.distributed.context import split_dense, validate_context
-from ifsim.execution_engine.cuda import CudaConfig, Program, signature, submission
+from ifsim.execution_engine.cuda import CudaConfig, Program, as_cuda_config, signature, submission
 from ifsim.distributed.fabric import Fabric
 from ifsim.execution_engine.graph_pool import GraphPool
 from ..serving import ServingConfig
@@ -180,7 +180,7 @@ def predict(
             raise ValueError("sliding_window must be a nonnegative integer")
         model = replace(model, window=sliding_window)
     if isinstance(cuda, dict):
-        cuda = CudaConfig(**cuda)
+        cuda = as_cuda_config(cuda)
     if cuda is not None and not isinstance(cuda, CudaConfig):
         raise ValueError("expected a CudaConfig or dict")
     sm = cuda if cuda and cuda.schedule_sms else None

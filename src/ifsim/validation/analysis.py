@@ -4,7 +4,7 @@ from dataclasses import asdict, replace
 
 from ifsim.operators.blocks import layer, kv_heads, layer_groups
 from ifsim.hardware.execution import ExecutionProfile, Scenario, resolve_execution
-from ifsim.execution_engine.cuda import CudaConfig
+from ifsim.execution_engine.cuda import CudaConfig, as_cuda_config
 from ifsim.serving import ServingConfig
 from ifsim.serving.continuous import ContinuousResult
 from ifsim.distributed.plan import Plan
@@ -235,7 +235,7 @@ def sensitivity(model, plan, axis, values, **options):
         elif axis in CudaConfig.__dataclass_fields__:
             cfg = opts.get("cuda") or CudaConfig()
             if isinstance(cfg, dict):
-                cfg = CudaConfig(**cfg)
+                cfg = as_cuda_config(cfg)
             opts["cuda"] = replace(cfg, **{axis: value})
         elif axis in ServingConfig.__dataclass_fields__:
             config = opts.get("serving") or ServingConfig()

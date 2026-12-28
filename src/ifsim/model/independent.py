@@ -175,7 +175,7 @@ def independent(
         from math import ceil
 
         from ifsim.serving.continuous import Lane
-        from ifsim.execution_engine.cuda import CudaConfig, price_round
+        from ifsim.execution_engine.cuda import as_cuda_config, price_round
 
         b = len(shapes)
         h, q = shapes[0]
@@ -198,7 +198,7 @@ def independent(
         cuda = o.get("cuda")
         if cuda:
             price_round(
-                CudaConfig(**cuda) if isinstance(cuda, dict) else cuda,
+                as_cuda_config(cuda) if isinstance(cuda, dict) else cuda,
                 cost,
                 parts,
                 set(),

@@ -36,7 +36,11 @@ class CudaConfig:
     graph_pool: str = "off"
     pool_alignment: int = 256
     graph_extra_bytes: int = 0
-    graph_shapes: tuple = ()
+
+    def __getattr__(self, name):
+        if name == "graph_shapes":
+            return ()
+        raise AttributeError(name)
 
     @property
     def schedule_sms(self):
@@ -58,9 +62,6 @@ class CudaConfig:
         if self.graph_pool not in ("off", "private", "shared"):
             raise ValueError("invalid graph pool")
         if type(self.graph_extra_bytes) is not int or self.graph_extra_bytes < 0:
-            raise ValueError("graph_extra_bytes must be a nonnegative integer")
-        if not isinstance(self.graph_shapes, (tuple, list)):
-            raise ValueError("graph_shapes must be a sequence")
             raise ValueError("graph_extra_bytes must be a nonnegative integer")
         if self.sm_preemption not in ("off", "drain", "suspend"):
             raise ValueError("invalid SM preemption model")
@@ -95,6 +96,19 @@ class CudaConfig:
             raise ValueError("set a positive preempt_duration_us for SM preemption")
         if self.kernel_trace and self.arbitration != "kernel":
             raise ValueError("kernel_trace requires kernel arbitration")
+
+
+def as_cuda_config(value):
+    """Build a config while keeping the legacy CudaConfig signature stable."""
+    if isinstance(value, CudaConfig):
+        return value
+    data = dict(value or {})
+    shapes = data.pop("graph_shapes", data.pop("captured_shapes", ()))
+    if not isinstance(shapes, (tuple, list)):
+        raise ValueError("graph_shapes must be a sequence")
+    cfg = CudaConfig(**data)
+    object.__setattr__(cfg, "graph_shapes", tuple(shapes))
+    return cfg
 
 
 class Kernel(NamedTuple):
