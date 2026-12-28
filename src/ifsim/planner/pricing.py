@@ -436,7 +436,21 @@ def finish(result, policy, source, audit, options):
     )
     from .fine_robust import summarize as summarize_fine_robust
 
-    report["fine_robust"] = summarize_fine_robust(report["fine_sensitivity"])
+    robust_cfg = {}
+    if isinstance(fine_cfg, dict):
+        value = fine_cfg.get("robust", {})
+        robust_cfg = {} if value is True else value if isinstance(value, dict) else {}
+    robust_limits = {
+        key: robust_cfg[key]
+        for key in ("max_ttft_ms", "max_tpot_ms", "min_output_tps")
+        if key in robust_cfg
+    }
+    report["fine_robust"] = summarize_fine_robust(
+        report["fine_sensitivity"],
+        confidence=robust_cfg.get("confidence", 0.95),
+        limits=robust_limits,
+        required=bool(robust_cfg.get("require", False)),
+    )
     if fine_cfg and fine_cfg.get("require"):
         from .fine_require import missing as missing_fine
 

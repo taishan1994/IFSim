@@ -166,6 +166,12 @@ def capacity(
         from .fine_audit import attach as attach_fine_audit
 
         attach_fine_audit(info, x)
+        from .fine_gate import failures as fine_failures
+
+        robust_failures = fine_failures(x)
+        if robust_failures:
+            info.update(reason="/".join(robust_failures))
+            continue
         if any(
             not a["stable"] or not a["good"] or a["risk"] > risk + 1e-12 for a in runs
         ):

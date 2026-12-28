@@ -1079,6 +1079,19 @@ class Unified(unittest.TestCase):
         self.assertTrue(x["enabled"])
         self.assertEqual(x["ttft_ms"]["max"], 2)
 
+    def test_fine_robust_gate_limits(self):
+        from ifsim.planner.fine_gate import failures
+        from ifsim.planner.fine_robust import summarize
+
+        robust = summarize(
+            {"rows": [{"ttft_ms": 1, "tpot_ms": 2, "output_tps": 10}, {"ttft_ms": 2, "tpot_ms": 3, "output_tps": 8}]},
+            limits={"max_ttft_ms": 1.5, "min_output_tps": 9},
+            required=True,
+        )
+        self.assertEqual(robust["violations"], ("max_ttft_ms", "min_output_tps"))
+        result = type("R", (), {"pricing": {"fine_robust": robust}})()
+        self.assertEqual(failures(result), ["fine_robust:max_ttft_ms", "fine_robust:min_output_tps"])
+
     def test_fine_audit_attaches_all_search_evidence(self):
         from ifsim.planner.fine_audit import attach
 

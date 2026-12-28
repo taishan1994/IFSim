@@ -517,6 +517,12 @@ def certify(
         if billing is not None:
             charge(x, rows, metric, limits)
         qualify(x, inputs, rows, workload, variant)
+        from .fine_gate import failures as fine_failures
+
+        fine_errors = fine_failures(x)
+        if fine_errors:
+            for row in rows:
+                row["failures"].extend(fine_errors)
         if stability:
             stability.check(x, rows)
         if traffic and not x.metrics.get("tokens", {}).get("met", True):

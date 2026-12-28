@@ -581,3 +581,19 @@ Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、
 ## v2.24.22 · 搜索与成本审计闭环
 
 容量结果和成本候选现在同时附带 `fine_search`、`fine_robust`、`fine_charge` 和 `fine_contract`。因此 Pareto、容量、成本和鲁棒 SLO 搜索使用同一精细证据记录，旧字段继续保留。
+
+
+## v2.24.23 · 鲁棒精细 SLO 约束
+
+精细敏感性结果现在可以作为候选的理论准入条件。把 `robust` 放入 `integrated.sensitivity.fine_charge`，可声明 `confidence`、`max_ttft_ms`、`max_tpot_ms`、`min_output_tps` 和 `require=True`。Planner 使用有限敏感性网格的 `upper` 或 `lower` 边界判定候选，并把 `fine_robust:<limit>` 写入统一失败原因。未设置 `require` 时仍只记录证据，不改变旧搜索结果。
+
+```python
+integrated = dict(sensitivity=dict(fine_charge=dict(
+    apply=True, models=["fusion_global"],
+    robust=dict(require=True, confidence=0.95,
+                max_ttft_ms=20, max_tpot_ms=2,
+                min_output_tps=1000),
+)))
+```
+
+这仍是有限理论网格上的鲁棒筛选，不代表无限随机过程或真实设备的统计保证。
