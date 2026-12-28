@@ -13,6 +13,8 @@ def intervals(programs, stage, overhead=0, occupancy=False):
             slots = grid.get("slots") if occupancy else None
             waves = grid.get("waves", 1)
             fill = grid["tail_ctas"] / slots if slots else float(bool(k.hbm or not (k.local or k.remote)))
+            if k.name in ("sample_feedback", "encoder_wait"):
+                fill = 0.
             events.setdefault(t, {})[rank] = (layer, k, 1. if waves > 1 and slots else fill)
             if slots and waves > 1 and fill < 1:
                 events.setdefault(t + k.ms * (waves - 1) / waves, {})[rank] = (layer, k, fill)
@@ -46,6 +48,8 @@ def price(programs, stage, dma, d, overhead=0, cuda=None):
         ]
         demand = dma.demand(d, stage, 1, traffic)
         if precise:
+            if any(s.endswith("/sample_feedback") for s in names):
+                demand[f"host/{d}"] = 1.
             if names == ["cuda_submit"]:
                 demand[f"host/{d}"] = 1.
                 if cuda:

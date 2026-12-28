@@ -98,6 +98,13 @@ def replay(
         dma.windows = tuple(dict(start=w.start_ms, end=w.end_ms, load={w.resource: w.fraction})
                             for w in dma.timeline.reservations)
     arena = getattr(evaluate, "arena", None)
+    from ifsim.planner.pricing import active as price_context
+    state = price_context.get() or {}
+    host = current().host if current() else None
+    outgoing = None
+    if host and host.flow_control:
+        from .packets import Buffer
+        state["packets"] = outgoing = Buffer(host)
     blocked = [None] * plan.dp
     loaded = set()
     importing = []
@@ -129,6 +136,9 @@ def replay(
                     )
                     if finish>getattr(job.request,"deadline",inf) and len(job.times)<job.request.output:
                         job.request=replace(job.request,output=len(job.times))
+                    if outgoing:
+                        start = state.get("client_arrivals",{}).get(lane.id, job.request.arrival_ms)
+                        outgoing.submit(job,finish,outcome["committed"] if outcome else 1,start)
                     if len(job.times) == job.request.output:
                         record["finished"].append(lane.id)
                         insort(history[job.replica], len(job.times))
@@ -327,6 +337,11 @@ def replay(
                 (j for key, j in active.items() if j.replica == d and key not in busy),
                 key=rank,
             )
+            if outgoing:
+                blocked_on_output = [outgoing.ready(j.request.id) for j in ready if outgoing.ready(j.request.id)>now]
+                if blocked_on_output:
+                    wake = min(wake, min(blocked_on_output))
+                    ready = [j for j in ready if outgoing.ready(j.request.id)<=now]
             if fair and import_cost:
                 groups = [[] for _ in range(plan.ep)]
                 for j in ready:

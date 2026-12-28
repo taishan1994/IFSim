@@ -269,7 +269,7 @@ class Fleet(Replay):
                 orig = self.original[k]
                 r = dict(result, **client[k]) if host else dict(result)
                 times = r["token_ms"]
-                expired = times[-1] > r.pop("deadline", inf)
+                expired = times[-1] > r.pop("deadline", inf) or r.get("cancelled",False)
                 gap = max((b - a for a, b in pairwise(times)), default=0)
                 met = (
                     not expired

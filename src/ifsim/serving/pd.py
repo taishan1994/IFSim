@@ -569,6 +569,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 for e in j.pinned:
                     e.pins -= 1
             j.ready = now
+            if getattr(j,"drain_client",False):
+                complete(j)
 
     def finish(j):
         if store and (unified or j.local):
@@ -662,7 +664,10 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 if service and service.cfg.warmup_ms <= now < service.cfg.horizon:
                     service.emitted += 1
                 if index == job.req.output:
-                    complete(job)
+                    if job.pending:
+                        job.drain_client = True
+                    else:
+                        complete(job)
             elif kind in ("arrival", "client_ready"):
                 if service and not data.req.parents:
                     service.arrive(data)
@@ -693,6 +698,8 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
             for j, lane in zip(clock.jobs, clock.lanes):
                 if service:
                     service.tokens(now,lane,delivered=client is None)
+                if client and lane.emit:
+                    client.expire(j,now,j.generated+1)
                 if not lane.decode:
                     if not cfg.layerwise:
                         send(j, lane, None)
@@ -766,7 +773,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                 remaining = budget
                 if pooled and service.hybrid(i):
                     for job in d_live[i]:
-                        if job.dr != rank or job.ready is None or job.generated >= job.req.output:
+                        if job.dr != rank or job.ready is None or job.generated >= job.req.output or (client and not client.credit(job,now)):
                             continue
                         if job.generated == 1:
                             job.decode_wait = now-job.ready
@@ -790,6 +797,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
                     x.first is None for x in p_live[k]))):
                 continue
             batch = [j for j in live if j.ready is not None and j.generated < j.req.output
+                     and (not client or client.credit(j,now))
                      and not (service and j in service.moving)]
             if batch:
                 for job in batch:
@@ -904,7 +912,12 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
 
     tt = deadline("ttft_ms", target_ttft_ms)
     tp = deadline("max_gap_ms", target_tpot_ms)
-    joint = sorted(set(tt["missed_ids"]+tp["missed_ids"]))
+    cancelled = {r["id"] for r in reports if r.get("cancelled")}
+    if cancelled:
+        original = {r.id:r.output for r in trace}
+        for row in reports:
+            row["truncated_tokens"] = original[row["id"]] - len(row["token_ms"])
+    joint = sorted(set(tt["missed_ids"]+tp["missed_ids"]) | cancelled)
     missed = set(joint)
     good = sum(r.output for r in trace if r.id not in missed)
     if fabric:
@@ -914,7 +927,7 @@ def run_pd(model, plan, pd, device, topology, prompt, output, requests,
     metrics["source_slots"] = source_slots
     metrics["cost_per_million_good_tokens"] = hourly*elapsed/3.6/good if good else None
     return PDResult(plan, cfg, p_cards+d_cards, elapsed,
-                    sum(r.prompt for r in trace)*1000/elapsed, sum(r.output for r in trace)*1000/elapsed,
+                    sum(r.prompt for r in trace)*1000/elapsed, sum(len(r["token_ms"]) for r in reports)*1000/elapsed,
                     len(trace)*1000/elapsed, metrics["ttft_ms"]["mean"],
                     metrics["tpot_ms"]["mean"] if metrics["tpot_ms"] else None,
                     max(p.peak, d.peak), metrics, reports, timeline, tt, tp,

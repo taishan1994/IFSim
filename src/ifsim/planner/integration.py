@@ -245,6 +245,14 @@ class Host:
     tokenize_us: float = 0
     schedule_us: float = 0
     sample_us: float = 0
+    feedback: str = "async"
+    top_k: int = 1
+    top_p: float = 1.
+    temperature: bool = False
+    penalties: bool = False
+    stream_tokens: int = 1
+    max_pending_tokens: int | None = None
+    cancel_after_ms: float | None = None
     detokenize_us: float = 0
     inbound_ms: float = 0
     outbound_ms: float = 0
@@ -254,7 +262,20 @@ class Host:
     def __post_init__(self):
         from ifsim.hardware.core import positive
 
-        dimensions(workers=self.workers, output_workers=self.output_workers)
+        dimensions(workers=self.workers, output_workers=self.output_workers,
+                   top_k=self.top_k, stream_tokens=self.stream_tokens)
+        positive(top_p=self.top_p)
+        if self.feedback not in ("sync", "async") or self.top_p > 1 or any(
+                type(x) is not bool for x in (self.temperature,self.penalties)):
+            raise ValueError("invalid token feedback configuration")
+        if self.feedback == "async" and (self.top_k != 1 or self.top_p != 1 or self.temperature or self.penalties):
+            raise ValueError("GPU selection requires sync feedback")
+        if self.max_pending_tokens is not None:
+            dimensions(pending=self.max_pending_tokens)
+            if self.max_pending_tokens < self.stream_tokens:
+                raise ValueError("buffer smaller than one packet")
+        if self.cancel_after_ms is not None:
+            positive(cancel_after_ms=self.cancel_after_ms)
         for name in (
             "tokenize_us",
             "schedule_us",
@@ -269,6 +290,14 @@ class Host:
             positive(mbps=self.mbps)
         elif self.bytes_per_token:
             raise ValueError("bytes_per_token requires mbps")
+
+    @property
+    def output_ms(self):
+        return (self.detokenize_us + (self.sample_us if self.feedback == "async" else 0.)) / 1000
+
+    @property
+    def flow_control(self):
+        return bool(self.max_pending_tokens or self.cancel_after_ms)
 
     @property
     def wire(self):
@@ -412,7 +441,9 @@ class Integration:
         if lifecycle and not self.tensors:
             raise ValueError("lifecycle requires tensor lifetimes")
         from ifsim.execution_engine.clock import Timeline
-        section(self, "timeline", Timeline, bool(lifecycle or self.network and self.network.paths))
+        section(self, "timeline", Timeline, bool(lifecycle or self.network and self.network.paths or self.host and self.host.flow_control))
+        if self.host and self.host.flow_control and not self.timeline:
+            raise ValueError("backpressure requires streaming timeline")
         if self.arena and self.arena.leases and not self.timeline:
             raise ValueError("leases require timeline")
         section(self, "ledger", Ledger, bool(self.timeline))

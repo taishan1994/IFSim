@@ -220,6 +220,7 @@ def lower(
     if (
         not retain
         and not policy.trace
+        and not (policy.host and policy.host.feedback == "sync")
         and not policy.tensors
         and not policy.access
         and not policy.ledger
@@ -269,6 +270,9 @@ def lower(
             work,
             grouped,
         )
+    if policy.host and policy.host.feedback == "sync":
+        from ifsim.model.feedback import append
+        append(steps, graph, plan, resources, policy, stats)
     events = None
     if policy.ledger:
         from .ownership import lower_events

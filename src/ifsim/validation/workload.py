@@ -54,11 +54,14 @@ def qualify(x, opts, results, config, variant):
         checks.update(reconcile(x, opts))
         checks.update(ext.get("theory", {}).get("verification", {}).get("checks", {}))
     for row in results:
-        requests = [r for r in getattr(x, "requests", ())
+        requests = [r for r in getattr(x, "requests", ext.get("client", {}).get("requests", ()))
                     if "seed" not in row or r.get("seed", row["seed"]) == row["seed"]]
         truncated = sum(r.get("truncated_tokens", 0) + max(0, r.get("output", 0) - len(r["token_ms"]))
                         if "token_ms" in r else r.get("truncated_tokens", 0) for r in requests)
-        rejected = sum(r.get("status", "completed") != "completed" for r in requests)
+        cancelled = any(r.get("cancelled") for r in requests)
+        if cancelled:
+            row["failures"].append("cancelled")
+        rejected = sum(r.get("status", "completed") != "completed" or bool(r.get("cancelled")) for r in requests)
         downgraded = sum(bool(r.get("downgraded") or r.get("fallback")) for r in requests)
         if variant in config.downgraded_variants:
             downgraded = max(downgraded, len(requests) or 1)

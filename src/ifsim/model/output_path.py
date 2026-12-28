@@ -2,7 +2,7 @@
 
 import itertools
 from dataclasses import replace
-from math import ceil, log2
+from math import ceil
 
 from ifsim.hardware.core import dimensions, positive
 from ifsim.execution_engine.accounting import charge, device
@@ -47,28 +47,15 @@ def apply(
     waves = ceil(p.requests / cpu_cores)
     cpu_in = waves * prompt * 1000 / tokenize_tps if tokenize_tps else 0
     cpu_out = waves * 1000 / detokenize_tps if detokenize_tps else 0
-    width = ceil(m.vocab / p.tp) if not o.get("gather_logits") else m.vocab
-    rows = p.batch
-    ops = (
-        rows
-        * width
-        * (
-            1
-            + int(temperature)
-            + 2 * int(penalties)
-            + ceil(log2(top_k))
-            + (5 if top_p < 1 else 0)
-        )
-    )
+    from .feedback import selection
+    ops, volume, wire = selection(m.vocab,p,p.batch,top_k,top_p,temperature,penalties,o.get("gather_logits"))
     sampling = (
-        max(ops / (gpu.scalar * 1e9), rows * width * 2 / (gpu.bandwidth * 1e6))
+        max(ops / (gpu.scalar * 1e9), volume / (gpu.bandwidth * 1e6))
         if sample
         else 0.0
     )
     # Merge local candidates before broadcasting the selected token.
-    merge = rows * top_k * 8 * (p.tp - 1) if not o.get("gather_logits") else 0
-    broadcast = 4 * rows * ceil(log2(p.tp * p.pp))
-    sync = (merge + broadcast) / (gpu.link * 1e6) if sample else 0.0
+    sync = wire / (gpu.link * 1e6) if sample else 0.0
     transfer = p.requests * bytes_per_token / (network_gbs * 1e6) if network_gbs else 0
     inbound = cpu_in + queue_ms + rtt_ms / 2 + prompt * transfer
     gaps = r.decode_intervals or [r.tpot_ms] * (n - 1)

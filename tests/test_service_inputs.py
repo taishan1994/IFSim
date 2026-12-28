@@ -68,3 +68,49 @@ class DynamicInputTests(unittest.TestCase):
         self.assertEqual(z.metrics["inputs"]["image_count"],1)
         self.assertEqual(z.metrics["inputs"]["loaded_bytes"],4096)
         self.assertEqual(z.metrics["payload_bytes"],20*256)
+
+
+class DeliveryTests(unittest.TestCase):
+    def variants(self, host, **overrides):
+        for kw in ({}, dict(requests=[s.Request("a",16,4)]), dict(pd=s.PDConfig(trace=True))):
+            x = run(**dict(kw,**overrides), integrated=dict(host=host))
+            r = x.requests[0] if kw else x.extensions["client"]["requests"][0]
+            yield x,r
+
+    def test_feedback_exactly_once(self):
+        opts = dict(feedback="sync", sample_us=1000, top_k=16, top_p=.9)
+        for x, row in self.variants(opts):
+            self.assertGreater(x.ttft_ms, 1.)
+            self.assertLess(x.ttft_ms, 1.01)
+            self.assertEqual(row["device_token_ms"],row["token_ms"])
+            self.assertTrue(all(b-a>=1 for a,b in zip(row["token_ms"],row["token_ms"][1:])))
+            self.assertIn("feedback", x.pricing["applied"])
+        with self.assertRaisesRegex(ValueError,"duplicate"):
+            run(integrated=dict(host=opts),experiment=dict(output_path=dict(sample=True)))
+        a,b = [run(plan=s.Plan(tp=2), integrated=dict(host=dict(feedback="sync",top_k=k)))
+               for k in (1,64)]
+        self.assertGreater(b.tpot_ms, a.tpot_ms)
+
+    def test_async_batch_backpressure(self):
+        for x,r in self.variants(dict(detokenize_us=1000,stream_tokens=2,max_pending_tokens=2)):
+            times = r["token_ms"]
+            self.assertEqual(times[0],times[1])
+            self.assertEqual(times[2],times[3])
+            self.assertGreaterEqual(r["device_token_ms"][2],times[1])
+        for _,r in self.variants(dict(detokenize_us=1000,stream_tokens=2)):
+            self.assertLess(r["device_token_ms"][-1],r["token_ms"][0])
+        with self.assertRaisesRegex(ValueError,"buffer"):
+            run(integrated=dict(host=dict(stream_tokens=2,max_pending_tokens=1)))
+
+    def test_cancel_and_drain(self):
+        h = dict(feedback="sync",sample_us=1000,cancel_after_ms=1.5)
+        for x,r in self.variants(h):
+            self.assertTrue(r["cancelled"])
+            self.assertEqual(r["truncated_tokens"],2)
+            self.assertEqual(len(r["token_ms"]),2)
+        pd = s.PDConfig(trace=True,layerwise=True,bandwidth_gbs=.00001)
+        y = run(integrated=dict(host=dict(h,cancel_after_ms=.5)),pd=pd)
+        self.assertEqual(y.metrics["good_tokens"],0)
+        self.assertGreater(y.elapsed_ms,y.requests[0]["token_ms"][0])
+        self.assertFalse(s.search(M,1,batches=[1],device=B,prompt=16,output=4,
+                                  integrated=dict(host=h),certify={}))

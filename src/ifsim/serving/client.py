@@ -34,8 +34,27 @@ def ingress(trace, cfg):
     return ready, rows
 
 
-def deliver(times, rows, cfg):
+def deliver(times, rows, cfg, *, static=False):
     """One outstanding CPU task per request. Different streams can make progress."""
+    from ifsim.planner.pricing import active
+    state = active.get() or {}
+    if cfg.flow_control and static:
+        from .packets import fixed
+        fixed(cfg,times,rows)
+    elif cfg.flow_control and state.get("packets"):
+        state["packets"].populate(rows,times)
+    else:
+        offline(times, rows, cfg)
+    for k, r in rows.items():
+        ts = r["token_ms"]
+        if ts:
+            r.update(ttft_ms=ts[0]-r["arrival_ms"], completion_ms=ts[-1],
+                     latency_ms=ts[-1]-r["arrival_ms"], device_token_ms=times[k],
+                     tpot_ms=(ts[-1]-ts[0])/(len(ts)-1) if len(ts)>1 else None)
+    return rows
+
+
+def offline(times, rows, cfg):
     pool = [0.0] * cfg.output_workers
     releases = [(ts[0], k, 0) for k, ts in times.items() if ts]
     heapify(releases)
@@ -43,23 +62,14 @@ def deliver(times, rows, cfg):
     while releases:
         at, key, i = heappop(releases)
         start = max(at, heappop(pool))
-        end = start + (cfg.sample_us + cfg.detokenize_us) / 1000
+        end = start + cfg.output_ms
         heappush(pool, end)
-        link = max(link, end) + cfg.wire
-        rows[key]["token_ms"].append(link + cfg.outbound_ms)
+        size = i+1-len(rows[key]["token_ms"])
+        if size == cfg.stream_tokens or i+1 == len(times[key]):
+            link = max(link, end) + cfg.wire*size
+            rows[key]["token_ms"].extend([link + cfg.outbound_ms]*size)
         if i + 1 < len(times[key]):
             heappush(releases, (max(times[key][i + 1], end), key, i + 1))
-    for k, r in rows.items():
-        ts = r["token_ms"]
-        if ts:
-            r.update(
-                ttft_ms=ts[0] - r["arrival_ms"],
-                completion_ms=ts[-1],
-                latency_ms=ts[-1] - r["arrival_ms"],
-                device_token_ms=times[k],
-                tpot_ms=(ts[-1] - ts[0]) / (len(ts) - 1) if len(ts) > 1 else None,
-            )
-    return rows
 
 
 def device_paths(result, n):
@@ -110,7 +120,7 @@ def static_client(result, opts, cfg):
     start = max(r.arrival_ms for r in ready)
     paths = device_paths(result, n)
     times = {str(i): [start + t for t in ts] for i, ts in enumerate(paths)}
-    deliver(times, rows, cfg)
+    deliver(times, rows, cfg, static=True)
     batch = [max(ts) for ts in zip(*(r["token_ms"] for r in rows.values()))]
     gaps = tuple(b - a for a, b in pairwise(batch))
     tpot = (batch[-1] - batch[0]) / (n - 1) if n > 1 else None
@@ -199,6 +209,10 @@ def continuous_result(x, rows, passes):
         passes=passes, device_elapsed_ms=x.elapsed_ms, device_output_tps=x.output_tps
     )
     tokens = sum(len(r["token_ms"]) for r in reports)
+    if any("cancelled" in r for r in reports):
+        metrics["goodput_tps"] = 1000*sum(len(r["token_ms"]) for r in reports if not r["cancelled"])/elapsed
+        metrics["client"].update(cancelled=[r["id"] for r in reports if r["cancelled"]],
+                                 backpressure_ms=sum(r["backpressure_ms"] for r in reports))
     if "background" in metrics:
         bg = metrics["background"]
         metrics["background"] = dict(
@@ -230,7 +244,20 @@ def serve(run, plan, options, cfg):
         if options.get("traffic") is not None:
             raise ValueError("open host timing requires integrated.elastic")
         if req is None:
-            return static_client(run(options), options, cfg)
+            result = static_client(run(options), options, cfg)
+            if cfg.cancel_after_ms:
+                samples = result.extensions["client"]["requests"]
+                limit = min((i + 1 for r in samples for i,t in enumerate(r["device_token_ms"])
+                             if t > cfg.cancel_after_ms), default=options.get("output",128))
+                if limit < options.get("output",128):
+                    short = dict(options,output=limit)
+                    result = static_client(run(short),short,cfg)
+                for row in result.extensions["client"]["requests"]:
+                    row["truncated_tokens"] = options.get("output",128) - limit
+                    row["cancelled"] = row["cancelled"] or limit < options.get("output",128)
+                result.extensions["client"]["cancelled"] = [
+                    r["id"] for r in result.extensions["client"]["requests"] if r["cancelled"]]
+            return result
         trace = [Request(**r) if isinstance(r, dict) else r for r in req]
         loop = options.get("closed_loop", False)
         if loop and any(r.arrival_ms for r in trace):
@@ -242,8 +269,16 @@ def serve(run, plan, options, cfg):
         while True:
             passes += 1
             ready, rows = ingress(sent, cfg)
+            from ifsim.planner.pricing import active
+            if active.get() is not None:
+                active.get()["client_arrivals"] = {r.id:r.arrival_ms for r in sent}
+                active.get().pop("input_events",None)
             x = run(dict(options, requests=ready, closed_loop=False))
             deliver({r["id"]: r["token_ms"] for r in x.requests}, rows, cfg)
+            if cfg.cancel_after_ms:
+                for request in sent:
+                    row = rows[request.id]
+                    row["truncated_tokens"] = request.output - len(row["token_ms"])
             if len(sent) == len(trace):
                 return continuous_result(x, rows, passes)
             # Replay only through the next completion frontier. Future arrivals
@@ -273,6 +308,8 @@ class Online:
         self.in_link = self.out_link = 0.0
         self.rows = {}
         self.busy = set()
+        self.processed = {}
+        self.cancelled = set()
 
     def admit(self, job, now):
         from ifsim.planner.pricing import applied
@@ -291,21 +328,39 @@ class Online:
         )
         self.push(ready, "client_ready", job)
 
+    def credit(self, job, now):
+        limit = self.cfg.max_pending_tokens
+        return not limit or job.generated < limit or (
+            len(self.rows[job]["token_ms"]) > job.generated-limit
+            and self.rows[job]["token_ms"][job.generated-limit] <= now + 1e-10)
+
+    def expire(self, job, now, produced):
+        if self.cfg.cancel_after_ms and now > job.arrival + self.cfg.cancel_after_ms:
+            self.cancelled.add(job)
+            if produced < job.req.output:
+                from .packets import trim
+                job.req = trim(job.req,produced)
+
     def emit(self, job, now):
         # Only a single CPU task per stream may be queued at once. A stream
         # with a backlog rejoins the ready queue after its current task.
         times = self.rows[job]["token_ms"]
-        if job in self.busy or len(times) >= job.generated:
+        seen = self.processed.get(job,0)
+        if job in self.busy or seen >= job.generated:
             return
         self.busy.add(job)
         cfg = self.cfg
         start = max(now, heappop(self.out_cpu))
-        end = start + (cfg.sample_us + cfg.detokenize_us) / 1000
+        end = start + cfg.output_ms
         heappush(self.out_cpu, end)
-        self.out_link = max(self.out_link, end) + cfg.wire
-        times.append(self.out_link + cfg.outbound_ms)
+        self.processed[job] = seen + 1
         self.push(end, "client_free", job)
-        self.push(times[-1], "client_token", (job, len(times)))
+        size = seen+1-len(times)
+        if size == cfg.stream_tokens or seen+1 == job.req.output:
+            self.out_link = max(self.out_link, end) + size*cfg.wire
+            for _ in range(size):
+                times.append(self.out_link + cfg.outbound_ms)
+                self.push(times[-1], "client_token", (job, len(times)))
 
     def next(self, job, now):
         self.busy.remove(job)
@@ -313,6 +368,9 @@ class Online:
 
     def report(self, job, row):
         row.update(self.rows.pop(job))
+        self.processed.pop(job,None)
+        if self.cfg.cancel_after_ms:
+            row["cancelled"] = job in self.cancelled
         ts = row["token_ms"]
         row.update(
             device_token_ms=job.token_ms,

@@ -20,6 +20,17 @@ def extended_predict(fn):
         experiment = options.pop("experiment", None)
         from .integration import current
         policy = current()
+        if policy and policy.host and isinstance(experiment, dict):
+            host = policy.host
+            old = experiment.get("output_path")
+            if "host" in experiment or old is not None and (
+                old.get("sample", True) and (host.feedback == "sync" or host.sample_us)
+                or old.get("detokenize_tps") and host.detokenize_us
+                or old.get("tokenize_tps") and host.tokenize_us
+                or old.get("network_gbs") and host.wire
+                or old.get("stream_tokens",1) > 1 and host.stream_tokens > 1
+            ):
+                raise ValueError("duplicate output service ownership")
         use_fleet = policy and policy.elastic and options.get("traffic") is not None and all(
             options.get(k) is None for k in ("pd","prefix_cache","agent"))
         if use_fleet:

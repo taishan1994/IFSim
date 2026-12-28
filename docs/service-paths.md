@@ -24,3 +24,20 @@ print(r.metrics["inputs"])
 对同一 LoRA 按实际查询行数 t 合批，每份权重 `2r(k+n)` 字节，计算量 `2tr(k+n)` FLOP，两次 GEMM 用与主模型相同的理论计价器。默认沿逐层布局分配，也可指定 `stage` 或 `copies`。上例两份各 1024 B，首轮从冷态加载 2048 B。驻留按副本和 EP 秩隔离，容量不足先逐出最久未用的非活动适配器，同时工作集超过预算则该批不可行。试排不会提前加载或淘汰。P、D 独立实例分别持有一份。
 
 外部编码器可给 `encoder=dict(tokens=4,hidden=32,layers=2,ready_ms=1)`，模型将 1 ms 作为首个相关批次需等待的剩余时长，每层交叉注意力增加 `4 × 查询行数 × 4 × 32` FLOP 及相应读写。该接口假设外部已经提供 K/V。图像、LoRA、交叉注意力均计入工作区、提交和批次时长，支持显式混合层及流式 PP。`metrics.inputs.events` 只包含已提交的批次，记录请求、编码数、分组行数、加载与淘汰、权重和工作区。
+
+## v2.13.1 明确采样反馈和客户端交付的依赖
+
+`integrated.host.feedback="async"` 兼容旧的输出 CPU 队列。`"sync"` 将 GPU 选词、跨卡合并与 ID 广播和指定的 `sample_us` 放到提交前。反分词与客户端交付继续异步执行。`sample_us` 只计一次。旧 `experiment.output_path` 和新入口共用选词公式，若同时声明同一段服务会报错。
+
+```python
+host = dict(feedback="sync", top_k=32, top_p=0.9, sample_us=100,
+    tokenize_us=1, detokenize_us=1000, stream_tokens=2, max_pending_tokens=2)
+x = s.predict(m, requests=[s.Request("a",16,4)], integrated=dict(host=host))
+print(x.requests[0]["device_token_ms"], x.requests[0]["token_ms"])
+```
+
+对 R 行 logits，未聚合时 `W = ceil(V/TP)`，已聚合时 W 等于词表大小。理论标量工作量为 `R W (1 + temperature + 2 penalties + ceil(log₂ k) + 5 [p<1])`，读 `2RW` 字节。按硬件标量上限和可用 HBM 取慢者，未聚合时合并 `8 R k (TP−1)` 字节候选，广播 `4 R ceil(log₂(TP PP))` 字节。`top_p` 在这里是是否启用概率截断的工作量上界，不预测真实概率分布。同步 CPU 再计 `ceil(R/output_workers) × sample_us`。未生成 logits 的 Prefill 块没有这组开销。
+
+每条请求按 `stream_tokens` 组包，末尾不足一包立即发出。整包共享一个客户端时间戳。`max_pending_tokens` 为空时异步任务可滞后于模型。配置上限 K 后，下一轮需要等待第 `已生成数 − K + 1` 个 Token 送达，K 不得小于包大小。例如每包两个、最多缓存两个时，第三次 GPU 计算不能越过第一包的交付边界。已经在途的投机块按块提交，可能一次超过 K。
+
+`cancel_after_ms` 从请求到达起算，在下一个生成边界取消剩余任务，保留已经执行的 Token，正在传输的 KV 排空后释放。`cancelled` 和 `truncated_tokens` 区分已做工作与未完成请求。`output_tps` 仍统计实际输出，取消不计入有效请求，`certify={}` 将取消的候选标为失败。静态同步批次采用最早超时的统一截断点，多请求独立取消建议使用显式 `requests`。
