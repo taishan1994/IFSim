@@ -133,3 +133,11 @@ class Unified(unittest.TestCase):
             x=pm.run(route,"vision")
             self.assertEqual(x.metrics["inputs"]["image_count"],5)
             self.assertEqual(x.metrics["inputs"]["inserted_tokens"],20)
+
+    def test_open_adapters(self):
+        self.covers("lora",["open","open_pd"],"ttft_ms")
+        for route in ("open","open_pd"):
+            cfg=dict(adapters=[dict(id="a",cold=True,rank=4)],adapter_capacity_bytes=4096)
+            x=predict(route,experiment=dict(multimodal=cfg))
+            self.assertEqual(x.metrics["inputs"]["loaded_bytes"],4096 if route=="open" else 8192)
+            self.assertEqual(sum(sum(e["adapter_rows"].values()) for e in x.metrics["inputs"]["events"]),95)

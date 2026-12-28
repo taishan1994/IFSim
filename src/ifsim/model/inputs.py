@@ -335,6 +335,25 @@ def bind_arrivals(arrivals,seed):
     audit["arrival_seed"]=seed
     cfg=dict(audit["open_inputs"])
     users=cfg.pop("tenants",{})
+    if any(set(row)-{"adapter","vision","image_id","encoder"} for row in users.values()):
+        raise ValueError("tenant input overrides must be auxiliary fields")
     rows=[dict(vars(r),**users.get(t.name,{})) for t,r in arrivals]
+    for row,(t,r) in zip(rows,arrivals):
+        row["cache_namespace"]=json.dumps([t.name,r.cache_namespace])
+    capacity=cfg.pop("adapter_capacity_bytes",None)
     opts=prepare(dict(requests=rows,experiment=dict(multimodal=cfg)),current(),audit)
+    catalogue,bindings,ends=audit["inputs"]
+    if catalogue.adapters:
+        entries={a.id:a for a in catalogue.adapters}
+        scoped={}
+        for tenant,r in arrivals:
+            if r.id not in bindings:
+                continue
+            image,key,enc=bindings[r.id]
+            if key:
+                ident=json.dumps([tenant.name,key],separators=(",",":"))
+                scoped[ident]=replace(entries[key],id=ident)
+                bindings[r.id]=image,ident,enc
+        audit["inputs"]=replace(catalogue,adapters=tuple(scoped.values()),
+                                adapter_capacity_bytes=capacity),bindings,ends
     return [(t,r) for (t,_),r in zip(arrivals,opts["requests"])]
