@@ -99,12 +99,23 @@ def prepare(options, policy, audit):
         raise ValueError("dynamic auxiliary inputs require integrated pricing")
     cfg = policy.inputs or Inputs()
     common = default = None
+    assigned = []
     if old:
         if policy.inputs or set(old)-{"vision","adapters","load_gbs"}:
             raise ValueError("use one dynamic input catalogue")
         common = old.get("vision")
         adapters = old.get("adapters", ())
-        if len(adapters) == 1:
+        if any("requests" in a for a in adapters):
+            for a in adapters:
+                count = a.get("requests")
+                if type(count) is not int or count < 0 or count > len(requests)-len(assigned):
+                    raise ValueError("adapter.requests requires nonnegative counts within the trace")
+                assigned.extend([a["id"]]*count)
+            if any(isinstance(r,dict) and "adapter" in r for r in requests):
+                raise ValueError("choose adapter.requests or per-request adapter")
+        elif len(adapters)>1 and not all(isinstance(r,dict) and "adapter" in r for r in requests):
+            raise ValueError("specify adapter.requests counts or explicit adapter on each request")
+        elif len(adapters) == 1:
             default = adapters[0]["id"]
         cfg = Inputs(tuple({k:v for k,v in a.items() if k!="requests"} for a in adapters),
                      old.get("load_gbs",32))
@@ -116,7 +127,7 @@ def prepare(options, policy, audit):
         image = Image(**raw) if raw is not None else None
         encoder = row.pop("encoder",None)
         encoder = Encoder(**encoder) if encoder is not None else None
-        key = row.pop("adapter",default)
+        key = row.pop("adapter",assigned[len(trace)] if len(trace)<len(assigned) else default)
         ident = row.pop("image_id",None)
         req = Request(**row) if isinstance(item,dict) else item
         if key is not None and (not isinstance(key,str) or key not in catalog):

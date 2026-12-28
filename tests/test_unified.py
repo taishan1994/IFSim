@@ -10,7 +10,7 @@ import ifsim as s
 def predict(route, integrated=True, **kw):
     opts = dict(pm.cases[route],integrated=integrated)
     opts.update(kw)
-    return s.predict(pm.M,s.Plan(),prompt=16,output=4,device=pm.B,**opts)
+    return s.predict(pm.M,s.Plan(batch=1 if route in ("prefix","agent") else 2,pp=2 if route=="stream" else 1),block=8,prompt=16,output=4,device=pm.B,**opts)
 
 
 class Unified(unittest.TestCase):
@@ -34,3 +34,12 @@ class Unified(unittest.TestCase):
         self.assertEqual(events[0]["ids"],["0/0/p"])
         self.assertEqual(events[0]["adapter_rows"],{"a":20})
         self.assertEqual(x.metrics["inputs"]["image_count"],1)
+
+    def test_adapter_counts(self):
+        def quote(*counts):
+            adapters=[dict(id=str(i),rank=4,requests=n) for i,n in enumerate(counts)]
+            return predict("continuous",experiment=dict(multimodal=dict(adapters=adapters))).metrics["inputs"]["events"][0]["adapter_rows"]
+        self.assertEqual(quote(1),{"0":16})
+        self.assertEqual(quote(1,1),{"0":16,"1":16})
+        with self.assertRaisesRegex(ValueError,"requests"):
+            quote(1,2)
