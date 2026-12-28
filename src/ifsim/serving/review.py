@@ -21,11 +21,15 @@ class Control:
     queue_weight: float = 1.0
     p99_weight: float = 1.0
     cost_weight: float = 0.0
+    sequences: bool = False
+    max_sequences: int = 4096
 
     def __post_init__(self):
         from ifsim.planner.integration import nonnegative
 
-        dimensions(windows=self.windows)
+        dimensions(windows=self.windows,max_sequences=self.max_sequences)
+        if type(self.sequences) is not bool:
+            raise ValueError("sequences must be boolean")
         if self.shortlist is not None:
             dimensions(shortlist=self.shortlist)
         if type(self.check_all) is not bool or type(self.forecast_seed) is not int:
@@ -138,7 +142,7 @@ class Review:
                 rows.append(r)
         return rows, owners, info
 
-    def evaluate(self, ctrl, horizon, trace, action):
+    def evaluate(self, ctrl, horizon, trace, action, future=()):
         from .pd import run_pd
 
         rows, owners, info = trace
@@ -147,7 +151,8 @@ class Review:
         guest.cfg_p_budget = ctrl.cfg_p_budget
         guest.shape, guest.topology = ctrl.shape, ctrl.topology
         guest.forced = dict(self.actions)
-        guest.forced[index(ctrl)] = action
+        for offset,item in enumerate((action,*future)):
+            guest.forced[index(ctrl)+offset]=item
         marker = active.set(dict(workers={}, resources={}, service=set()))
         try:
             params = dict(self.options)
@@ -242,14 +247,20 @@ class Review:
         ranked = sorted(dict.fromkeys([fast, *choices]), key=distance)
         candidates = list(product(ranked, chunks))
         limit = min(len(ranked), self.cfg.shortlist or len(ranked)) * len(chunks)
+        depth=max(1,ceil((horizon-ctrl.now)/dt-1e-10)) if self.cfg.sequences else 1
+        count=len(candidates)**depth
         trial = candidates if self.cfg.check_all else candidates[:limit]
+        if self.cfg.sequences and len(trial)**depth>self.cfg.max_sequences:
+            raise Incompatible("control sequence budget exceeded, reduce shortlist or windows")
+        allowed=set(candidates[:limit])
         reports = []
-        for i, action in enumerate(trial):
+        for sequence in product(trial,repeat=depth):
+            action=sequence[0]
             try:
-                row = self.evaluate(ctrl, horizon, trace, action)
+                row = self.evaluate(ctrl, horizon, trace, action,sequence[1:])
             except Incompatible as e:
                 row = dict(action=action[0], chunk=action[1], rejected=str(e))
-            reports.append(dict(row, selectable=i < limit))
+            reports.append(dict(row,sequence=sequence,selectable=all(a in allowed for a in sequence)))
         eligible = [r for r in reports if "score" in r]
         best = min(
             (r for r in eligible if r["selectable"]),
@@ -261,7 +272,7 @@ class Review:
         audit = min(eligible, key=lambda r: r["score"])
         regret = (
             [x - y for x, y in zip(best["score"], audit["score"])]
-            if len(trial) == len(candidates)
+            if len(reports) == count
             else None
         )
         record = dict(
@@ -273,7 +284,7 @@ class Review:
             selected=best["action"],
             chunk=best["chunk"],
             candidates=reports,
-            total=len(candidates),
+            total=count,sequence=best["sequence"],
             exhaustive=limit == len(candidates),
             regret=regret,
         )

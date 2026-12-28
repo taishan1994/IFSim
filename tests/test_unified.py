@@ -237,3 +237,13 @@ class Unified(unittest.TestCase):
             held=[e.get("lease_extent_bytes",0) for t in x.timeline for e in t.get("integrated_memory",())]
             self.assertGreaterEqual(max(held),8192)
             self.assertEqual(x.metrics["contract"]["status"],"checked")
+
+    def test_sequence(self):
+        from test_control_review import run,split
+        cfg=dict(control=dict(windows=2,sequences=True,chunks=[4,16],prior_qps=1000))
+        a=run(**split,integrated=cfg).metrics["runs"][0]["control"]
+        self.assertEqual(len(a[0]["sequence"]),2)
+        self.assertEqual(len(a[0]["candidates"]),a[0]["total"])
+        self.assertEqual(a[0]["regret"],[0,0,0])
+        self.assertEqual(a[0]["selected"],a[0]["sequence"][0][0])
+        self.assertEqual(len(a[-1]["sequence"]),1)
