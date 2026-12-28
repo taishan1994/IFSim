@@ -79,6 +79,7 @@ def normalize(report):
         robust_failures=report.get("robust_failures", ()),
         cost_basis=report.get("cost_basis", {}),
         allocator=report.get("allocator", {}),
+        calibration_uncertainty=report.get("calibration_uncertainty", {}),
     )
 
 

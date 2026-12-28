@@ -634,6 +634,10 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.45 · 校准不确定性传播
+
+`pricing.calibration_uncertainty` 记录校准因子的有限理论区间和置信度。它用于解释 SLO、吞吐、容量和成本结果的理论不确定性边界。
+
 ## v2.24.44 · 显存 allocator 碎片与临时峰值
 
 `pricing.allocator` 记录理论峰值、碎片因子、工作区、Graph 池和最终预留显存。

@@ -83,3 +83,15 @@ def apply_result(result, config=None, options=None):
                 updates["ttft_ms"] + output * (updates.get("tpot_ms", result.tpot_ms) or 0), 1e-12
             )
     return replace(result, **updates) if updates else result
+
+
+def uncertainty(config=None):
+    cfg = resolve(config)
+    spread = max(0.0, 1.0 - cfg["confidence"])
+    return {
+        "confidence": cfg["confidence"],
+        "runtime_factor": [cfg["runtime_factor"] * (1 - spread), cfg["runtime_factor"] * (1 + spread)],
+        "memory_factor": [cfg["memory_factor"] * (1 - spread), cfg["memory_factor"] * (1 + spread)],
+        "network_factor": [cfg["network_factor"] * (1 - spread), cfg["network_factor"] * (1 + spread)],
+        "source": "finite_theoretical_calibration_interval",
+    }

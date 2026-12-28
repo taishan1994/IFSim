@@ -434,6 +434,9 @@ def finish(result, policy, source, audit, options):
 
         report["calibration"] = resolve_calibration(calibration_cfg)
         report["fine_charge"] = calibrate_charge(report["fine_charge"], calibration_cfg)
+        from .calibration import uncertainty as calibration_uncertainty
+
+        report["calibration_uncertainty"] = calibration_uncertainty(calibration_cfg)
         from .calibration import apply_result as apply_calibration
 
         result = apply_calibration(result, calibration_cfg, options)
