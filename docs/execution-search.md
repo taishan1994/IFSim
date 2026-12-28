@@ -368,3 +368,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.23.4 · 全局 Pareto 搜索
 
 增加 TTFT、TPOT、成本等多目标候选的非支配集计算。
+
+
+## v2.23.5 · 约束冲突解释
+
+增加 Planner 失败原因去重和最小冲突集合输出。
