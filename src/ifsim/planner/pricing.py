@@ -232,6 +232,9 @@ def finish(result, policy, source, audit, options):
         "metrics": resolve_pareto(options.get("pareto_metrics")),
         "source": "unified_pareto_registry",
     }
+    from .cost_basis import describe as describe_cost_basis
+
+    report["cost_basis"] = describe_cost_basis(result)
     from .evidence import collect
 
     report["evidence"] = collect(result, ext, execution, policy)

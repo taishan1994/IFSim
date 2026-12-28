@@ -77,6 +77,7 @@ def normalize(report):
         clock_contract=report.get("clock_contract", {}),
         pareto_contract=report.get("pareto_contract", {}),
         robust_failures=report.get("robust_failures", ()),
+        cost_basis=report.get("cost_basis", {}),
     )
 
 

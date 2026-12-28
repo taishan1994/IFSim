@@ -634,6 +634,10 @@ Traffic、PD 和 OpenPD 的精细计价现在会同步平移逐请求 Token 时�
 `fine_robust` 现在在计算前验证 `confidence`、TTFT/TPOT 上限和输出吞吐下限，非法值会沿用 Planner 的 `ValueError` 语义立即拒绝。合法约束继续只解释为有限敏感性网格的理论边界。
 
 
+## v2.24.43 · 成本口径合同
+
+`pricing.cost_basis` 和 Billing 证据现在明确成本分母、窗口、排空和种子范围。
+
 ## v2.24.42 · 结构化鲁棒 SLO 失败证据
 
 `pricing.robust_failures` 和统一证据契约现在保留结构化失败记录，包含场景、种子、约束、观测值和理论来源。旧的字符串失败原因继续保留。
