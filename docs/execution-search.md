@@ -353,3 +353,8 @@ certify.stability.windows_ms 让每个候选按相同种子重放多个观察窗
 ## v2.23.1 · Cache 读取与预取流水
 
 增加 Prefix Cache 回读、预取和重计算的端到端决策摘要。
+
+
+## v2.23.2 · Agent 工具闭环摘要
+
+增加并行工具层级、失败率、重试和有效 Token 的理论端到端摘要。
