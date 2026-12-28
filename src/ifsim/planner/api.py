@@ -67,7 +67,7 @@ def extended_predict(fn):
             from ifsim.execution_engine.clock import bind
             experiment = bind(options, experiment, plan, policy.timeline)
         if (
-            options.get("requests") is not None
+            (options.get("requests") is not None or options.get("pd") is not None)
             and isinstance(experiment, dict)
             and "speculation" in experiment
         ):
@@ -115,7 +115,12 @@ def extended_predict(fn):
             }
             if not pipe["streaming"]:
                 raise ValueError("dynamic speculation requires streaming")
-            experiment["pipeline"] = pipe
+            if options.get("pd") is not None or options.get("prefix_cache") is not None:
+                if "pipeline" in experiment:
+                    raise ValueError("PD uses pool pipeline settings")
+                experiment = experiment or None
+            else:
+                experiment["pipeline"] = pipe
         if (
             options.get("requests") is not None
             and isinstance(experiment, dict)

@@ -250,7 +250,7 @@ def predict(
            attn.backend, cuda, requests)
     if _speculation and integration:
         _speculation=dict(_speculation,_resources=resources)
-    if _speculation and "draft" in _speculation:
+    if _speculation and "draft" in _speculation and not hasattr(_speculation["draft"], "price"):
         from ..model.draft import Draft
 
         _speculation = dict(

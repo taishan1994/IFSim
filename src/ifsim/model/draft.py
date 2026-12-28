@@ -106,15 +106,16 @@ class Draft:
                 execution_profile=resources.profile,
                 scenario=resources.scenario,
             )
-        self.engine = predict(
-            self.model,
-            Plan(tp=plan.tp, batch=plan.batch),
-            device=device,
-            requests=KERNEL_ENGINE,
-            **options,
-            reserve=0,
-            block=block,
-        )
+        from ifsim.planner.pricing import active
+        audit = active.get() or {}
+        inputs = audit.pop("inputs", None)
+        try:
+            self.engine = predict(
+                self.model, Plan(tp=plan.tp, batch=plan.batch), device=device,
+                requests=KERNEL_ENGINE, **options, reserve=0, block=block)
+        finally:
+            if inputs is not None:
+                audit["inputs"] = inputs
         self.prefix = {}
         self.limit = min(target.context, self.model.context)
         self.pages = plan.batch * ceil(self.limit / block)
@@ -210,7 +211,11 @@ class Draft:
                     self.prefix[key] = (owner, j.context + level + 1)
                 size = link = 0
                 if lanes:
+                    self.engine.replica = d
                     cost = self.price(lanes)
+                    if "_cache_pending" in cost and not getattr(self,"trial",False):
+                        from ifsim.hardware.cache_state import commit
+                        commit(cost)
                     service = max(service, cost["ms"])
                     work = cost["work"]
                     size = work["hbm_bytes"]

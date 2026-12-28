@@ -481,7 +481,7 @@ def certify(
             if pooled:
                 from .pool_certificate import configure
 
-                need = configure(opts, p, multiple, limits)
+                need = configure(opts, p, multiple, limits) + (pool_cards(spec["draft_pool"]) if "draft_pool" in spec else 0)
                 if name == "base":
                     record.update(cards=need)
             try:

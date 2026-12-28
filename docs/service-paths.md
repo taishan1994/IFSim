@@ -41,3 +41,23 @@ print(x.requests[0]["device_token_ms"], x.requests[0]["token_ms"])
 每条请求按 `stream_tokens` 组包，末尾不足一包立即发出。整包共享一个客户端时间戳。`max_pending_tokens` 为空时异步任务可滞后于模型。配置上限 K 后，下一轮需要等待第 `已生成数 − K + 1` 个 Token 送达，K 不得小于包大小。例如每包两个、最多缓存两个时，第三次 GPU 计算不能越过第一包的交付边界。已经在途的投机块按块提交，可能一次超过 K。
 
 `cancel_after_ms` 从请求到达起算，在下一个生成边界取消剩余任务，保留已经执行的 Token，正在传输的 KV 排空后释放。`cancelled` 和 `truncated_tokens` 区分已做工作与未完成请求。`output_tps` 仍统计实际输出，取消不计入有效请求，`certify={}` 将取消的候选标为失败。静态同步批次采用最早超时的统一截断点，多请求独立取消建议使用显式 `requests`。
+
+## v2.13.2 将投机路径接到 PD 和共享前缀
+
+`experiment.speculation` 可与 `pd`、`prefix_cache` 或两者组合。Prefill 先交付首 Token，跨池工作等待所需 KV 到达。提议可以使用本地多头、独立小模型或独立 GPU 池。指定 GPU 池时按发送、Draft 执行、接收、目标验证、回滚、提交推进，发送与接收在 PD 的同一时间轴上按 `draft_tx`、`draft_rx` 竞争物理链路。
+
+```python
+spec = dict(k=3, nodes=[[0,.6],[0,.4],[1,.8],[2,.4],[3,.5]],
+    tree_policy={}, verify_kernel="sparse", draft=m,
+    draft_pool=dict(workers=1, device="h100", dynamic_kv=True))
+x = s.predict(m, device=s.DEVICES["b200"], pd=s.PDConfig(trace=True, layerwise=True),
+    requests=[s.Request("a",16,7)], experiment=dict(speculation=spec),
+    integrated=dict(network=dict(links={"sw":.1},paths=[dict(kind="*",links=["sw"])])))
+print(x.metrics["speculation"]["states"])
+```
+
+对非均匀树显式传 `tree_policy={}`，在宽度上限和深度组合中最大化 `E[提交数] / (Draft ms + 传输 ms + 验证 ms + 预期回滚 ms)`。每个节点贡献沿根路径的接受概率乘积。验证按实际可见对、历史长度、Tile 和目标硬件重新报价，提议按各层实际宽度计算。`decisions` 给出每个候选的 `bills`。报价按单请求独占成本比较，队列和多请求竞争在选中后回放。固定树沿用指定宽度。候选试算不抽取随机路径。
+
+`states` 按请求记录 `proposed = verified + rolled_back + pending`。`verified` 只含投机验证提交的行，`committed` 还包括首 Token 和普通 Decode。首个输入 16、输出 7、链长 2 的算例，全部接受时验证 2 次，提交 6 行，首 Token 另计。全部拒绝时验证 5 次，14 行中提交 5 行，回滚 9 行，最后一个位置用普通 Decode。两者都正好输出 7 个 Token。只有已通过验证的连续位置才能推进前缀树，最后采样的 Token 尚无新 KV。提交前遇到 `host.cancel_after_ms` 时丢弃整批未验证位置，已发出的传输和已执行的验证仍消耗资源。
+
+`speculation.transfers` 记录独立池双向链路和计算时钟，`total_cards` 与认证库存均计入 Draft 卡数。默认独立池的传输受自身接口限制，只有配置同名物理链路才与其他池共享该资源。

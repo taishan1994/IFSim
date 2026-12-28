@@ -114,3 +114,72 @@ class DeliveryTests(unittest.TestCase):
         self.assertGreater(y.elapsed_ms,y.requests[0]["token_ms"][0])
         self.assertFalse(s.search(M,1,batches=[1],device=B,prompt=16,output=4,
                                   integrated=dict(host=h),certify={}))
+
+
+class PoolSpeculation(unittest.TestCase):
+    def test_full_accept_and_reject(self):
+        for p, expected in [(0,9),(1,0)]:
+            x = run(pd=s.PDConfig(trace=True, layerwise=True),requests=[s.Request("a",16,7)],
+                    experiment=dict(speculation=dict(k=2,acceptance=p,rollback_us=10)),integrated=True)
+            stats = x.metrics["speculation"]
+            state = stats["states"]["a"]
+            self.assertEqual(state["committed"],7)
+            self.assertEqual(state["pending"],0)
+            self.assertEqual(state["rolled_back"],expected)
+            self.assertEqual(state["verified"]+expected,state["proposed"])
+            self.assertAlmostEqual(sum(e.get("rollback_ms",0) for e in x.timeline),expected*.01)
+            self.assertEqual(len(x.requests[0]["token_ms"]),7)
+            self.assertEqual(stats["rounds"]["a"], 2 if p else 5)
+
+    def test_priced_tree_and_shared_link(self):
+        config = dict(k=3,nodes=[[0,.6],[0,.4],[1,.8],[2,.4],[3,.5]],
+                      tree_policy={},verify_kernel="sparse",draft=M,
+                      draft_pool=dict(device="h100",workers=1,dynamic_kv=True))
+        cfg = dict(network=dict(links={"sw":.1},paths=[dict(kind="*",links=["sw"])]))
+        x = run(pd=s.PDConfig(trace=True,layerwise=True),requests=[s.Request("a",16,7)],
+                integrated=cfg,experiment=dict(speculation=config))
+        spec = x.metrics["speculation"]
+        self.assertEqual(spec["total_cards"],3)
+        choice = spec["decisions"][0]["a"]
+        self.assertGreater(len(choice["bills"]),1)
+        self.assertEqual(choice["score"],max(b["expected"]/b["ms"] for b in choice["bills"]))
+        for b in choice["bills"]:
+            self.assertAlmostEqual(b["ms"],sum(b[k+"_ms"] for k in ("draft","verify","transfer","rollback")))
+        total = 0
+        for e in spec["transfers"]:
+            self.assertLessEqual(e["draft_tx_end_ms"],e["compute_start_ms"])
+            self.assertLessEqual(e["compute_start_ms"]+e["compute_ms"], e["draft_rx_start_ms"]+1e-9)
+            total += e["input_bytes"]+e["output_bytes"]
+        self.assertAlmostEqual(x.metrics["path_bytes"]["path/sw"],total+x.metrics["payload_bytes"])
+
+    def test_abort_before_publish(self):
+        cfg = dict(host=dict(cancel_after_ms=.005))
+        x = run(pd=s.PDConfig(trace=True),
+                prefix_cache=s.PrefixCacheConfig(hbm_bytes=2**20,topology=s.CacheTopology(),
+                                                 block_tokens=4,trace=True),
+                requests=[s.Request("x",16,8,token_ids=[1]*16,generated_ids=[2]*8)],integrated=cfg,
+                experiment=dict(speculation=dict(k=3,acceptance=1,draft=M,
+                                                  draft_pool=dict(workers=1,latency_us=5))))
+        state = x.metrics["speculation"]["states"]["x"]
+        self.assertTrue(x.requests[0]["cancelled"])
+        self.assertEqual(state["committed"],1)
+        self.assertEqual(state["rolled_back"],4)
+        self.assertEqual(x.metrics["good_tokens"],0)
+        self.assertEqual(x.metrics["prefix_cache"].get("decoded_blocks",0),0)
+
+    def test_prefix_only_matches_streaming(self):
+        q = dict(requests=[s.Request("a",16,9)],integrated=True,
+                 experiment=dict(speculation=dict(k=2,acceptance=1,draft=M,
+                                                  draft_pool=dict(device="h100",workers=1))))
+        a = run(**q)
+        b = run(**q,prefix_cache=s.PrefixCacheConfig(block_tokens=4,hbm_bytes=4096,trace=True))
+        self.assertEqual(len(a.requests[0]["token_ms"]),9)
+        for t,u in zip(a.requests[0]["token_ms"],b.requests[0]["token_ms"]):
+            self.assertAlmostEqual(t,u)
+
+    def test_inventory(self):
+        opts = dict(batches=[1], device=B, prompt=16, output=5, pd=s.PDConfig(trace=True),
+                    integrated=True, experiment=dict(speculation=dict(k=2,acceptance=1,draft=M,
+                                                        draft_pool={"workers":1})),certify={})
+        self.assertFalse(s.search(M,2,**opts))
+        self.assertTrue(s.search(M,3,**opts))

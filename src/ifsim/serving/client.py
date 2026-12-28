@@ -362,6 +362,20 @@ class Online:
                 times.append(self.out_link + cfg.outbound_ms)
                 self.push(times[-1], "client_token", (job, len(times)))
 
+    def close(self,job,now):
+        """A cancellation before verify releases the final partial output packet."""
+        times = self.rows[job]["token_ms"]
+        if self.processed.get(job,0) < job.generated:
+            return False
+        if len(times) == job.generated:
+            return times[-1] <= now + 1e-10
+        size = job.generated-len(times)
+        self.out_link = max(now,self.out_link)+size*self.cfg.wire
+        for _ in range(size):
+            times.append(self.out_link+self.cfg.outbound_ms)
+            self.push(times[-1],"client_token",(job,len(times)))
+        return False
+
     def next(self, job, now):
         self.busy.remove(job)
         self.emit(job, now)

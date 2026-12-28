@@ -41,6 +41,15 @@ def replay(
     fleet=running.get()
     dynamic = spec is not None or serving.kv_lookahead is not None
     held = {}
+    if spec and spec.resources:
+        def verify_price(job, lane):
+            evaluate.replica = job.replica
+            parts = [([lane], count(lane.history+lane.query), 0) if i == job.source
+                     else ([],0,0) for i in range(plan.ep)]
+            bill = evaluate(parts, steps[job.replica])
+            options = (bill or {}).get("_layouts", {None:bill})
+            return min((v["ms"] for v in options.values() if v), default=None)
+        spec.verify_price = verify_price
 
     def count(n):
         return ceil(min(model.window or n, n) / block)

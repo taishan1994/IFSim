@@ -47,6 +47,7 @@ class Proposals:
         _resources=None,
     ):
         self.resources = _resources
+        self.verify_price = None
         if type(seed) is not int or not isfinite(rollback_us) or rollback_us < 0:
             raise ValueError("invalid seed or rollback_us")
         from ..model.tree import Tree
@@ -159,7 +160,9 @@ class Proposals:
                 limit = min(limit, self.independent.limit - j.context)
             if self.struct:
                 decision = self.struct.select(
-                    n, limit, j.context, self.model.hidden, len(chosen)
+                    n, limit, j.context, self.model.hidden, len(chosen),
+                    (lambda widths, expected, j=j: self.quote(j, widths, expected))
+                    if self.verify_price and self.resources else None
                 )
                 if not decision:
                     continue
@@ -272,6 +275,40 @@ class Proposals:
             )
             t = end
         return t, passes
+
+    def quote(self, job, widths, expected):
+        """Read-only one-request trial including draft, return path and verification."""
+        from ifsim.serving.continuous import Lane
+        from .mtp import projection
+        from ifsim.planner.integration import current
+        from ifsim.distributed.paths import path
+        ctx, key = job.context, job.request.id
+        rows = sum(widths)+1
+        lane = Lane(key,ctx,rows,False,rows,0,widths if self.sparse else ())
+        target = self.verify_price(job,lane)
+        if target is None:
+            return None
+        proposer = link = 0.
+        if self.independent:
+            from copy import copy
+            draft = copy(self.independent)
+            draft.prefix = draft.prefix.copy()
+            draft.trial = True
+            draft.pages = max(draft.pages,ceil((ctx+1+sum(widths[:-1]))/draft.block))
+            proposer, _ = draft.run([[key]],{key:job},{key:len(widths)},0,0,None,0.,{key:widths})
+            if draft.cards:
+                prev = draft.sent.get(key, (None,0))
+                pos = prev[1] if prev[0] == (job.preemptions,job.migrations) else 0
+                for kind,n in (("draft_tx",4*max(0,ctx+1-pos)),("draft_rx",4*(rows-1))):
+                    rates = [v for _,v in path(current().network, kind, 0, 0)]
+                    rate = min([draft.speed,draft.shared or draft.speed,*rates])
+                    link += draft.delay/1000 + n/(rate*1e6)
+        else:
+            for i in range(0,len(widths),self.heads):
+                proposer += projection(widths[i:i+self.heads],self.model,self.plan,self.resources,current())["ms"]
+        rollback = (rows-expected)*self.rollback
+        return dict(widths=widths, expected=expected, draft_ms=proposer, transfer_ms=link,
+                    verify_ms=target, rollback_ms=rollback, ms=target+rollback+link+proposer)
 
     def expand(self, lane, width):
         depth = min(self.depth.get(lane.id, 0), width - 1)

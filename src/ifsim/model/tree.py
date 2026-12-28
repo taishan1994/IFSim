@@ -32,7 +32,7 @@ class Tree:
         self.policy = policy
         self.width = max(map(len, self.children.values()))
 
-    def select(self, n, budget, history, hidden, pressure):
+    def select(self, n, budget, history, hidden, pressure, quote=None):
         choices = []
         caps = range(1, self.width + 1) if self.policy is not None else [self.width]
         cfg = self.policy or {}
@@ -56,8 +56,15 @@ class Tree:
                     + rows * (1 + history / hidden)
                     + depth * cfg.get("level_rows", 1)
                 )
+                bill = None
+                if quote and self.policy is not None:
+                    bill = quote(tuple(map(len,levels)),expected)
+                    if not bill:
+                        continue
+                    service = bill["ms"]
                 choices.append(
                     {
+                        **({"price":bill} if bill else {}),
                         "cap": cap,
                         "levels": levels.copy(),
                         "expected": expected,
@@ -72,7 +79,8 @@ class Tree:
             else choices[-1]
         )
         return dict(
-            best, trials=[(v["cap"], len(v["levels"]), v["score"]) for v in choices]
+            best, trials=[(v["cap"], len(v["levels"]), v["score"]) for v in choices],
+            **({"bills":[v["price"] for v in choices]} if "price" in best else {})
         )
 
     def sample(self, levels, rng):
