@@ -1040,6 +1040,27 @@ class Unified(unittest.TestCase):
         self.assertEqual(x.metrics["ttft_ms"]["mean"], 3)
         self.assertLess(x.metrics["goodput_tps"], 100)
 
+    def test_scalar_elapsed_fine_charge(self):
+        from dataclasses import dataclass
+        from ifsim.planner.fine_charge import apply
+
+        @dataclass
+        class R:
+            plan: object
+            ttft_ms: float
+            tpot_ms: float
+            output_tps: float
+            combined_output_tps: float
+            elapsed_ms: float
+            extensions: dict
+
+        x = apply(
+            R(type("P", (), {"requests": 1})(), 2, 1, 10, 10, 6, {}),
+            {"output": 4},
+            {"enabled": True, "prefill_ms": 1, "decode_ms": 2},
+        )
+        self.assertEqual(x.elapsed_ms, 13)
+
     def test_fine_search_summary(self):
         from ifsim.planner.fine_search import summarize
 

@@ -62,14 +62,16 @@ def apply(result, options, charge):
     rate = 1000 * requests * (output + 1) / (ttft + output * (tpot or 0.0))
     extensions = dict(getattr(result, "extensions", {}) or {})
     extensions["fine_charge"] = charge
-    return replace(
-        result,
+    updates = dict(
         ttft_ms=ttft,
         tpot_ms=tpot,
         output_tps=rate,
         combined_output_tps=rate,
         extensions=extensions,
     )
+    if hasattr(result, "elapsed_ms") and isinstance(result.elapsed_ms, (int, float)):
+        updates["elapsed_ms"] = result.elapsed_ms + charge["prefill_ms"] + output * charge["decode_ms"]
+    return replace(result, **updates)
 
 
 def _shift(value, delta):

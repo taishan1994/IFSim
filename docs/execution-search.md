@@ -561,3 +561,8 @@ Prefix Cache 现在从已提交的 `prefix_cache` 指标读取回读、卸载、
 ## v2.24.18 · 精细模型统一证据出口
 
 将 `fine_charge`、`fine_projection`、`fine_search`、`fine_sensitivity` 和 `fine_contract` 同步放入 `evidence_contract`，并在 `freeze` 中增加 `fine_strict_ready` 与 `fine_missing`。至此跨路径精细计价阶段的摘要、投影、搜索和严格拒绝使用同一证据出口。
+
+
+## v2.24.19 · 统一总时长与成本计价
+
+精细计价现在同步更新 Continuous、PD 等标量结果的 `elapsed_ms`，并按 Prefill/Decode 增量重新计算吞吐。容量和成本搜索因此读取同一套精细理论总时长，默认未启用精细计价时保持原数值。
