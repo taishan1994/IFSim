@@ -517,7 +517,7 @@ class Integration:
             raise ValueError("auto and trace must be booleans")
         if type(self.strict_uncovered) is not bool:
             raise ValueError("strict_uncovered must be boolean")
-        if self.sensitivity is not None and not isinstance(self.sensitivity, dict):
+        if self.sensitivity not in (None, False) and not isinstance(self.sensitivity, dict):
             raise ValueError("sensitivity requires a mapping")
             raise ValueError("auto and trace must be booleans")
         from .pricing import names

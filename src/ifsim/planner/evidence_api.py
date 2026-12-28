@@ -16,8 +16,7 @@ def normalize(report):
 
 def require(report, rules=(), *, seeds=()):
     normalized = normalize(report)
-    failures = list(normalized["missing"])
-    failures.extend(missing(report, rules, seeds))
+    failures = list(missing(report, rules, seeds))
     return dict(
         ok=not failures,
         failures=sorted(set(failures)),
