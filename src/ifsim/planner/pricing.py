@@ -99,6 +99,10 @@ def finish(result, policy, source, audit, options):
         if policy.trace and (execution.get("integrated_trace") or any(
                 r.get("integrated_trace") for r in getattr(result, "timeline", ()))):
             used.add("trace")
+    if audit.get("dynamic_events"):
+        ext["dynamic_events"]=audit["dynamic_events"]
+        for item in audit["dynamic_events"]:
+            used.update(item.keys()-{"worker","ids"})
     if audit.get("input_events") and hasattr(result,"metrics"):
         events = audit["input_events"]
         result.metrics["inputs"] = dict(events=events, **{

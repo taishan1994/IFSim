@@ -79,3 +79,10 @@ class Unified(unittest.TestCase):
         self.covers("lifetime",metric="peak_gib")
         x=predict("continuous",experiment=dict(lifetime=dict(axis="clock",allocations=[dict(bytes=4096,start=0,end=1)])))
         self.assertEqual(x.timeline[0]["integrated_memory"][0]["lease_extent_bytes"],4096)
+
+    def test_formats(self):
+        self.covers("formats",metric="ttft_ms")
+        x=pm.run("continuous","formats")
+        t=x.metrics["dynamic_events"][0]["formats"][0]
+        self.assertEqual(t["count"],2)
+        self.assertGreater(t["conversion_ms"][0],0)

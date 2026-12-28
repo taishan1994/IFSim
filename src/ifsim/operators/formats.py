@@ -8,11 +8,10 @@ from ifsim.operators.precision import policy
 from ifsim.execution_engine.accounting import charge, device
 
 
-def apply(
-    r, m, o, tensors, link_gbs=None, conversion_gops=None, alignment=1, source_gbs=None
+def transport(
+    gpu, tensors, link_gbs=None, conversion_gops=None, alignment=1, source_gbs=None
 ):
     dimensions(alignment=alignment)
-    gpu = device(o)
     link = gpu.link if link_gbs is None else link_gbs
     conversion = gpu.scalar * 1000 if conversion_gops is None else conversion_gops
     src = gpu.bandwidth if source_gbs is None else source_gbs
@@ -71,4 +70,9 @@ def apply(
                 "ms": ms,
             }
         )
+    return rows, pre, dec, resident
+
+
+def apply(r,m,o,tensors,**options):
+    rows,pre,dec,resident=transport(device(o),tensors,**options)
     return charge(r, o, "formats", {"tensors": rows}, pre, dec, resident)

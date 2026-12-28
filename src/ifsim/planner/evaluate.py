@@ -981,6 +981,10 @@ def predict(
         from .pricing import active as pricing_audit
         payloads = (pricing_audit.get() or {}).get("inputs")
         auxiliary = None
+        round_work = (pricing_audit.get() or {}).get("round_work")
+        if round_work and not payloads:
+            from ifsim.model.inputs import Inputs
+            payloads = (Inputs(), {}, {})
         if payloads and integration:
             from ifsim.model.inputs import Domain as InputDomain
             auxiliary = InputDomain(payloads, m, p, [row[1] for row in layout], resources, integration)

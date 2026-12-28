@@ -155,8 +155,12 @@ class Pending:
     def commit(self):
         from ifsim.planner.pricing import applied, active
         self.owner.workers[self.key] = self.state
-        applied("inputs")
         report = active.get()
+        if self.bill.get("dynamic"):
+            report.setdefault("dynamic_events",[]).append(dict(worker=self.key,ids=self.bill["ids"],**self.bill["dynamic"]))
+        if not report or not report.get("inputs"):
+            return
+        applied("inputs")
         if report is not None:
             report.setdefault("input_events", []).append(dict(self.bill, worker=self.key, templates=[report.get("templates",{}).get(i,i) for i in self.bill["ids"]]))
 
@@ -166,6 +170,10 @@ class Domain:
         self.cfg, self.requests, self.ends = config
         self.model, self.plan, self.resources, self.policy = m, p, resources, policy
         self.catalog = {a.id:a for a in self.cfg.adapters}
+        from ifsim.planner.pricing import active
+        from ifsim.planner.dynamic import RoundWork
+        config=(active.get() or {}).get("round_work")
+        self.dynamic=RoundWork(config,resources.device) if config else None
         self.workers = {}
         self.layout = []
         for i, n in enumerate(depths):
@@ -189,7 +197,8 @@ class Domain:
         weights = [0]*len(local)
         scratch = [0]*len(local)
         cache = [0]*len(local)
-        ops = []
+        ops, dynamic = (self.dynamic.quote(lanes,worker,contexts,weights,scratch)
+                        if self.dynamic else ([],{}))
         load, evicted = 0, []
         phase = "decode" if all(x.decode for x in lanes) else "prefill"
         for x in lanes:
@@ -285,6 +294,8 @@ class Domain:
                     loaded_bytes=load, resident=resident, evicted=evicted,
                     adapter_rows=dict(active), cross_rows=sum(x.query for x,_ in cross),
                     extra_weights=weights, scratch=scratch)
+        if dynamic:
+            bill["dynamic"]=dynamic
         if ops:
             delta = dict(inputs_delta_ms=duration, ms=duration, delta_ms=duration,
                          kernels=len(ops), hbm_bytes=volume)

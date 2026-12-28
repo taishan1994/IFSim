@@ -46,7 +46,38 @@ def lower(options, policy, audit):
             updates["timeline"]=policy.timeline or True
         else:
             updates["arena"]=replace(arena,allocations=blocks)
+    for key in ("formats",):
+        if key in exp:
+            audit.setdefault("round_work",{})[key]=exp.pop(key)
     if updates:
         updates.update({k:False for k in policy._explicit_off if k not in updates})
         policy=replace(policy,**updates)
     return dict(options,experiment=exp or None),policy
+
+
+class RoundWork:
+    """A stage-zero dependency for each eligible batch. Commit through InputDomain."""
+
+    def __init__(self, config, device):
+        self.config = config
+        self.device = device
+        if "formats" in config:
+            from ifsim.operators.formats import transport
+            self.rows,self.pre,self.dec,self.resident=transport(device,**config["formats"])
+
+    def quote(self,lanes,worker,state,weights,scratch):
+        from ifsim.execution_engine.cuda import Kernel
+        extra,report=[],{}
+        first=sum(1 for x in lanes if not x.decode and not x.history)
+        tokens=sum(x.query for x in lanes if x.decode)
+        if "formats" in self.config:
+            weights[0]+=self.resident
+            for t,row in zip(self.config["formats"]["tensors"],self.rows):
+                count=tokens if t.get("per_token") else first
+                if count:
+                    size=row["source"]["bytes"]+row["target"]["bytes"]
+                    scratch[0]=max(scratch[0],row["wire"]["bytes"])
+                    extra.append(Kernel("transport/"+row["name"],count*row["ms"],count*size,0,
+                                        count*row["wire"]["bytes"],()))
+                    report.setdefault("formats",[]).append(dict(row,count=count))
+        return [(0,-1,k) for k in extra],report
