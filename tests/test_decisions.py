@@ -209,3 +209,44 @@ class PipelineAdmission(unittest.TestCase):
         self.assertGreater(row["forecast"]["ttft_excess_ms"], 0)
         self.assertEqual(min(x["itl_excess_ms"] for x in row["trials"]),
                          row["forecast"]["itl_excess_ms"])
+
+
+class WorkloadGates(unittest.TestCase):
+    def test_expert_equivalence(self):
+        from dataclasses import replace
+        t = replace(M, experts=8, top=2, expert_dim=256)
+        routes = [[list(range(8)) for _ in range(16)] for _ in range(2)]
+        variants = {k: dict(experiment=dict(experts=dict(routes=routes, overflow=k, replicas=[[0, 1]])))
+                    for k in ("drop", "reroute")}
+        log = []
+        rows = s.search(t, 2, device=B, batches=[1], prompt=16, output=4, integrated=True,
+                        certify=dict(plans=[dict(ep=2)], variants=variants, log=log,
+                                     workload=dict(zero_drop=True, require_routes=True)))
+        self.assertEqual(len(rows), 1)
+        q = log[0]["cases"]["base"][0]["workload"]
+        self.assertEqual((q["dropped"], q["missing_routes"], q["assignments"]), (40, 40, 64))
+        self.assertFalse(q["same_volume"])
+        self.assertIn("base/zero_drop", log[0]["reasons"])
+        self.assertTrue(log[1]["cases"]["base"][0]["workload"]["changed_routing"])
+
+    def test_peak_itl_and_average(self):
+        from pathlib import Path
+        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/qwen3.8-27b")
+        args = dict(requests=[s.Request("A", 16, 6), s.Request("B", 2048, 2, arrival_ms=.1)],
+                    prefill_chunk_size=2048, max_num_batched_tokens=4096,
+                    batches=[2], max_tpot_ms=30, device=B, integrated=True)
+        self.assertTrue(s.search(q, 1, **args, certify=dict(plans=[{}])))
+        log = []
+        self.assertFalse(s.search(q, 1, **args, certify=dict(plans=[{}], log=log, max_itl_ms=30)))
+        self.assertEqual(log[0]["reasons"], ["base/max_itl_ms"])
+
+    def test_absence_is_not_a_zero_measurement(self):
+        log = []
+        s.search(M, 1, batches=[1], prompt=16, output=1, device=B, integrated=True,
+                 certify=dict(plans=[{}], log=log, max_itl_ms=30, variants={"fast": {}, "full": {}},
+                              workload=dict(required_checks=["integrated.kernels"], no_downgrade=True,
+                                            downgraded_variants=["fast"])))
+        row = log[0]["cases"]["base"][0]
+        self.assertEqual((row["itl_ms"], row["itl_status"], row["tpot_samples"]), (None, "no_samples", 0))
+        self.assertIn("base/no_downgrade", log[0]["reasons"])
+        self.assertIn("base/unchecked:integrated.kernels", log[1]["reasons"])

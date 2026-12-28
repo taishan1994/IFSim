@@ -184,9 +184,11 @@ def sample(
     latencies=None,
     extra_cost=0,
 ):
+    from ifsim.validation.workload import intervals
     ttft = distribution(r["ttft_ms"] for r in req)
     tpot = distribution(r.get("tpot_ms", r.get("max_gap_ms")) for r in req)
     row = dict(
+        **intervals(req),
         ttft_ms=ttft["max"],
         tpot_ms=tpot["max"] if tpot else 0,
         ttft_p99_ms=ttft["p99"],
@@ -204,6 +206,10 @@ def sample(
         failures=failures,
     )
     for k, cap in limits.items():
+        if k == "max_itl_ms" and row["itl_ms"] is None:
+            if row["tpot_samples"]:
+                failures.append("itl_unavailable")
+            continue
         if k in ("max_tpot_ms", "max_ttft_ms") and not check_max:
             continue
         if (
@@ -272,7 +278,11 @@ def certify(
     keep = cfg.pop("keep", None)
     if keep is not None:
         dimensions(keep=keep)
+    from ifsim.validation.workload import Workload, qualify
     variants = cfg.pop("variants", {"default": {}})
+    workload = Workload(**cfg.pop("workload", {}))
+    if set(workload.downgraded_variants) - set(variants):
+        raise ValueError("unknown downgraded variant")
     cases = cfg.pop("cases", {})
     only = cfg.pop("pareto", False)
     uncertainty = cfg.pop("uncertainty", None)
@@ -294,6 +304,7 @@ def certify(
     }
     for k in (
         "max_cost_per_good",
+        "max_itl_ms",
         "max_ttft_p99_ms",
         "max_tpot_p99_ms",
         "max_latency_p99_ms",
@@ -481,6 +492,7 @@ def certify(
                 if name == "base":
                     base, base_inputs = r, opts
                 results = list(summaries(r, opts, cards, price, limits))
+                qualify(r, opts, results, workload, v)
                 if traffic and not r.metrics.get("tokens", {}).get("met", True):
                     for row in results:
                         row["failures"].append("token_slo")
@@ -545,6 +557,7 @@ def certify(
             # remove a higher-ranked entry after the ordinary SLO gates.
             r = evaluate(p, inputs)
             fresh = list(summaries(r, inputs, cards, price, limits))
+            qualify(r, inputs, fresh, workload, row["variant"])
             if traffic:
                 for item in fresh:
                     item["holdout"] = item.get("seed") in holdout_seeds

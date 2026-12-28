@@ -53,3 +53,22 @@ Ring 的一个报文用时为 `T/(P−1)`，按 `step_pairs` 把最终 Attention
 `timeline[i]["chunk_decision"]` 记录各次 `trials`、布局和预计超限毫秒数。冲突时在已试候选中先最小化最坏 ITL 超限，再比较 TTFT 超限及单位 Token 时间。二分假设局部单调，不能给出非单调全局最优证明。最终达标以提交后的 Token 时间为准。
 
 测试使用 B200 上的 Qwen3.8-27B，A 为 16→6，B 在 0.1 ms 到达，2048→2。预算 4096，分块上限 2048，目标 ITL 10 ms、TTFT 65 ms。PP1 第一次混合时 B 取 398 行，PP2 在 A 仍在途时取 415 行，均达标。另按硬件感知模式复核 8192→1024、C=7、70 个请求的固定策略，第 1026 轮有 5 行 Decode 和 16,379 行 Prefill，耗时 521.674 ms。
+
+## v2.8.35 区分服务达标与工作量等价
+
+通过 `certify` 约束候选的服务水平与工作量。未开启限制时保留原候选集，日志仍提供 `workload`。示例如下。
+
+```python
+log = []
+results = s.search(model, 2, batches=[1], device=device, max_tpot_ms=30,
+    integrated={"trace": True},
+    certify={"plans": [{"ep": 2}], "max_itl_ms": 30, "log": log,
+             "workload": {"zero_drop": True, "require_routes": True,
+                          "no_truncation": True, "no_downgrade": True,
+                          "required_checks": ["integrated.kernels"]}})
+```
+
+- `max_tpot_ms` 检查每请求平均间隔。`max_itl_ms` 检查所有相邻 Token 的最大差。仅有最大间隔摘要时记录 `max_only`，没有第二个 Token 时返回 `itl_ms=None`、`no_samples` 和样本数 0。旧 TPOT 数值字段保留兼容占位。存在多 Token 且无法核实间隔时严格 ITL 约束会拒绝。
+- `zero_drop` 排除专家分派丢弃和未完成请求，`require_routes` 核对已声明路由的意向与实际数量。64 次意向中完成 24 次，即缺失 40 次。改派可能补满行数，`no_reroute` 可进一步排除改派。
+- `no_truncation` 核对可见的上下文截断和请求输出缺口。`no_downgrade` 排除显式降级、回退及研究者通过 `downgraded_variants` 指定的方案。这里只核验可观测工作量，不推断语义质量。
+- `required_checks` 中的校验必须实际执行并通过，跳过和缺失均记录为 `unchecked`。例如需要逐核凭证时应打开追踪。
