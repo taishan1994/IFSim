@@ -109,3 +109,11 @@ class Unified(unittest.TestCase):
         self.assertAlmostEqual(graph(5)-graph(1),4)
         with self.assertRaisesRegex(ValueError,"cycle"):
             predict("continuous",experiment=dict(graph=dict(prefill=[dict(id="c",ms=1,deps=["c"])])))
+
+    def test_network(self):
+        self.covers("network",metric="ttft_ms")
+        def run(link):
+            cfg=dict(links={"tx":1,"rx":1},flows=[dict(id=str(i),bytes=1000000,paths=[[k]]) for i,k in enumerate(("tx",link))])
+            return predict("continuous",experiment=dict(network=cfg)).metrics["dynamic_events"][0]["network"]
+        self.assertEqual(run("tx")["ms"],2)
+        self.assertEqual(run("rx")["ms"],1)

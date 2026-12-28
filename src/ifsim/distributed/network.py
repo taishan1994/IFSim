@@ -31,6 +31,13 @@ def route(links, flows):
             if not isfinite(lag) or lag < 0:
                 raise ValueError("invalid startup")
             deps = f.get("deps", [])
+            arrival=f.get("arrival_ms",0)
+            if arrival<0 or not isfinite(arrival):
+                raise ValueError("invalid flow arrival")
+            if arrival:
+                gate=f["id"]+"#arrival"
+                nodes.append(dict(id=gate,ms=arrival))
+                deps=[*deps,gate]
             if lag:
                 key = f["id"] + "#setup"
                 nodes.append({"id": key, "ms": lag, "deps": deps})

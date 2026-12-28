@@ -34,6 +34,10 @@ def collect(result, ext, execution):
             if work:
                 rows.append(dict(capability=field,worker=event["worker"],requests=event["ids"],
                                  work=work,charged=True))
+    for event in ext.get("dynamic_events",()):
+        for link,amount in event.get("network",{}).get("link_bytes",{}).items():
+            rows.append(dict(capability="paths",link=link,work=amount,charged=True,
+                             requests=event["ids"],worker=event["worker"]))
     for run in ext.get("runs") or [ext]:
         spec = run.get("speculation") or {}
         for req, path in (spec.get("paths") or {}).items():

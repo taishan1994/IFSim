@@ -49,6 +49,14 @@ def lower(options, policy, audit):
     for key in ("formats","locality"):
         if key in exp:
             audit.setdefault("round_work",{})[key]=exp.pop(key)
+    if "network" in exp:
+        cfg=dict(exp.pop("network"))
+        if set(cfg)-{"phase","flows","links"} or cfg.get("phase","prefill") not in ("prefill","decode","mixed"):
+            raise ValueError("dynamic network needs additive flows, links and phase")
+        ids=[f["id"] for f in cfg["flows"]]
+        if not ids or len(set(ids))!=len(ids):
+            raise ValueError("duplicate or missing dynamic transfers")
+        audit.setdefault("round_work",{})["network"]=cfg
     if "graph" in exp and not any("operator" in n for nodes in exp["graph"].values() for n in nodes):
         if set(exp["graph"])-{"prefill","decode","mixed"}:
             raise ValueError("expected dynamic phase graphs")
@@ -109,4 +117,10 @@ class RoundWork:
                 raise ValueError("one valid PP stage per dynamic graph")
             graph=report["graph"]=schedule(nodes)
             ops.append((stages.pop(),-1,Kernel("graph/"+phase,graph["ms"],0,0,0,())))
+        net=self.config.get("network")
+        if net and lanes and phase==net.get("phase","prefill"):
+            from ifsim.distributed.network import route
+            paths=report["network"]=route(net["links"],net["flows"])
+            ops.append((0,-1,Kernel("explicit_flows",paths["ms"],0,0,
+                                    sum(paths["link_bytes"].values()),())))
         return ops,report
