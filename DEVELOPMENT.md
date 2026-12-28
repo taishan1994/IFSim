@@ -7,7 +7,8 @@
 ## 2026-12-28 · v2.24.31（开发中）
 
 - **开放流量事件级精细重放**。新增 `event_replay=True`，让精细 Prefill/Decode 增量进入 Replay 事件循环并影响后续排队、超时、扩缩容、QPS 和成本。
-- 同步 docs/execution-search.md。76 项事件与精细专项测试、772 项全量测试和双模式严格文档构建通过，API 黄金签名检查通过。
+- **重放计费一致性修复**。事件时钟已经包含理论增量时，第二次 `finish`、SLO projection 和 sensitivity 不再重复叠加同一笔开销，同时保持旧 API 签名不变。
+- 同步 docs/execution-search.md。事件与精细专项测试、772 项全量测试和双模式严格文档构建通过，API 黄金签名检查通过。
 
 ## 2026-12-28 · v2.24.30（开发中）
 

@@ -648,4 +648,4 @@ integrated = dict(
 )
 ```
 
-结果中的 `pricing.fine_event_replay` 保存基线和重放后的总时长、有效 QPS 及理论增量。该重放仍使用确定性的理论事件模型，不代表真实 GPU 调度测量。
+结果中的 `pricing.fine_event_replay` 保存基线和重放后的总时长、有效 QPS 及理论增量。重放结果已经把精细开销写入事件时钟，因此 `fine_projection` 与敏感性表不会再次叠加同一笔开销。该重放仍使用确定性的理论事件模型，不代表真实 GPU 调度测量。

@@ -105,6 +105,10 @@ class TrafficTests(unittest.TestCase):
         self.assertGreater(
             sum(x.get("fine_overhead_ms", 0) for x in fine.timeline), 0
         )
+        self.assertEqual(fine.pricing["fine_projection"]["delta"]["ttft_ms"], 0.0)
+        self.assertTrue(
+            all(row["total_charge_ms"] == 0.0 for row in fine.pricing["fine_sensitivity"]["rows"])
+        )
         self.assertNotIn("fine_event_replay", baseline.pricing)
 
     def test_fine_event_replay_cost_search(self):

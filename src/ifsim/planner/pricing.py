@@ -6,6 +6,11 @@ from ifsim.serving.schedule import Incompatible
 
 active = ContextVar("ifsim_price_record", default=None)
 origin = ContextVar("ifsim_price_origin", default="omitted")
+# Marks a second traffic pass whose fine charge has already been materialized in
+# the event clock.  Keeping this in a context variable preserves the public API
+# while preventing the replayed result from being charged a second time by
+# ``finish``.
+event_charge_applied = ContextVar("ifsim_event_charge_applied", default=False)
 
 
 def plain(x):
@@ -417,14 +422,21 @@ def finish(result, policy, source, audit, options):
             if isinstance(tpot_row, dict)
             else tpot_row,
         )
-    result = apply_fine_charge(result, options, report["fine_charge"])
+    already_applied = event_charge_applied.get()
+    if not already_applied:
+        result = apply_fine_charge(result, options, report["fine_charge"])
     from .fine_charge import apply_metrics as apply_fine_metrics
 
-    result = apply_fine_metrics(result, options, report["fine_charge"])
+    if not already_applied:
+        result = apply_fine_metrics(result, options, report["fine_charge"])
     from .fine_projection import project as project_fine
 
     report["fine_projection"] = project_fine(
-        result, report["fine_charge"], options, baseline
+        result,
+        report["fine_charge"],
+        options,
+        baseline,
+        already_applied=already_applied,
     )
     from .fine_search import summarize as summarize_fine_search
 
@@ -432,7 +444,11 @@ def finish(result, policy, source, audit, options):
     from .fine_sensitivity import sweep as sweep_fine_sensitivity
 
     report["fine_sensitivity"] = sweep_fine_sensitivity(
-        result, report["fine_charge"], report["fine_projection"], options
+        result,
+        report["fine_charge"],
+        report["fine_projection"],
+        options,
+        event_applied=already_applied,
     )
     from .fine_robust import summarize as summarize_fine_robust
 
@@ -560,11 +576,13 @@ def observe(fn, args, kw, policy, source):
             from ifsim.serving.traffic import fine_event_overhead
 
             fine_marker = fine_event_overhead.set(overhead)
+            charge_marker = event_charge_applied.set(True)
             try:
                 replayed = fn(*args, **kw)
+                replayed = finish(replayed, policy, source, audit, kw)
             finally:
+                event_charge_applied.reset(charge_marker)
                 fine_event_overhead.reset(fine_marker)
-            replayed = finish(replayed, policy, source, audit, kw)
             def elapsed(value):
                 metrics = getattr(value, "metrics", {}) or {}
                 if isinstance(metrics.get("elapsed_ms"), (int, float)):

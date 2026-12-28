@@ -1,7 +1,13 @@
 """SLO projection for opt-in fine theoretical charges."""
 
 
-def project(result, charge, options, baseline=None):
+def project(result, charge, options, baseline=None, already_applied=False):
+    """Project SLO values without recharging an event-level replay.
+
+    ``already_applied`` is internal plumbing for traffic replay.  In that mode
+    the event clock already contains the theoretical fine overhead, so the
+    observed result is the projected result and the incremental delta is zero.
+    """
     baseline = baseline or {}
     if not hasattr(result, "ttft_ms") or not hasattr(result, "tpot_ms"):
         metrics = getattr(result, "metrics", None)
@@ -12,12 +18,17 @@ def project(result, charge, options, baseline=None):
             if isinstance(ttft, (int, float)):
                 pre = float(charge.get("prefill_ms", 0))
                 dec = float(charge.get("decode_ms", 0))
+                projected_ttft = ttft if already_applied else ttft + pre
+                projected_tpot = tpot if already_applied else (tpot or 0) + dec
                 return dict(
                     enabled=bool(charge.get("enabled")),
                     supported=True,
                     baseline=dict(ttft_ms=ttft, tpot_ms=tpot),
-                    projected=dict(ttft_ms=ttft + pre, tpot_ms=(tpot or 0) + dec),
-                    delta=dict(ttft_ms=pre, tpot_ms=dec),
+                    projected=dict(ttft_ms=projected_ttft, tpot_ms=projected_tpot),
+                    delta=dict(
+                        ttft_ms=0.0 if already_applied else pre,
+                        tpot_ms=0.0 if already_applied else dec,
+                    ),
                     slo=dict(ttft=True, tpot=True),
                     source="theoretical_fine_slo_projection",
                 )
@@ -33,6 +44,9 @@ def project(result, charge, options, baseline=None):
     output = max(0, int(options.get("output", 128)) - 1)
     base_ttft = float(baseline["ttft_ms"] if "ttft_ms" in baseline else result.ttft_ms)
     base_tpot = baseline["tpot_ms"] if "tpot_ms" in baseline else result.tpot_ms
+    if already_applied:
+        base_ttft = float(result.ttft_ms)
+        base_tpot = result.tpot_ms
     projected_tpot = result.tpot_ms
     elapsed = result.ttft_ms + output * (projected_tpot or 0.0)
     target_ttft = options.get("target_ttft_ms")
@@ -48,8 +62,8 @@ def project(result, charge, options, baseline=None):
             elapsed_ms=elapsed,
         ),
         delta=dict(
-            ttft_ms=result.ttft_ms - base_ttft,
-            tpot_ms=(projected_tpot or 0.0) - (base_tpot or 0.0),
+            ttft_ms=0.0 if already_applied else result.ttft_ms - base_ttft,
+            tpot_ms=0.0 if already_applied else (projected_tpot or 0.0) - (base_tpot or 0.0),
         ),
         slo=dict(
             ttft=(target_ttft is None or result.ttft_ms <= target_ttft),
