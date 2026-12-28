@@ -256,7 +256,8 @@ def route(steps, program, plan, topology, bw, cfg, stats, work, grouped):
             hop = 0
         duration = q.ms
         if k.name == "cp_ring_kv":
-            pairs, compute, fraction = program.rings[id(k)]
+            pairs, _, fraction = program.rings[id(k)]
+            compute = x.detail["overlap_window_ms"]
             hidden = hidden_ms(pairs, compute, duration, fraction)
             totals.update(
                 ring_raw_ms=duration,
@@ -264,6 +265,7 @@ def route(steps, program, plan, topology, bw, cfg, stats, work, grouped):
                 ring_exposed_ms=duration - hidden,
             )
             duration -= hidden
+            x.detail["hidden_ms"] = hidden
         x.detail.update(
             algorithm=q.algorithm,
             rounds=q.rounds,

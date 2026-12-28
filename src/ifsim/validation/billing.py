@@ -38,7 +38,18 @@ def check_kernel_bill(trace):
             return False
     forks = {}
     flow_ids = set()
+    hidden = Counter()
     for k in kernels:
+        if "hidden_ms" in k:
+            if k["hidden_ms"] < -1e-9 or not same(k["network_raw_ms"], k["ms"] + k["hidden_ms"]):
+                return False
+            if k.get("overlap_chunk") is not None:
+                window = k["stage"], k["layer"], k["overlap_chunk"]
+                hidden[window] += k["hidden_ms"]
+                if hidden[window] > k["overlap_window_ms"] + 1e-9:
+                    return False
+            elif k["hidden_ms"] > k["overlap_window_ms"] + 1e-9:
+                return False
         if "flow_records" in k:
             tx, rx = Counter(), Counter()
             for f in k["flow_records"]:

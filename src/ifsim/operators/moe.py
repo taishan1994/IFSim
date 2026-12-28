@@ -117,7 +117,7 @@ def pipeline(dispatch, compute, combine, fraction):
 
 
 def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, topology,
-                 detailed=False, fused=True, step=0, cuda=None, *, network=None, buffering=None):
+                 detailed=False, fused=True, step=0, cuda=None, *, network=None, buffering=None, rank_cost=None):
     """One layer. Model critical compute rank and critical fabric endpoints independently."""
     h, inner, local = m.hidden, m.expert_dim//p.tp, m.experts//p.ep
     base = device.hardware()
@@ -147,7 +147,7 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
                 a = 2*total*k if packed is None else packed
                 b = op.work.hbm_bytes-a-2*total*n
                 extra = b*(price.get("row_tiles", active)/active-1)
-                price = dict(price, operand_b_l2_bytes=b+extra,
+                price = dict(price, operand_bytes=size, input_bytes=packed, operand_b_l2_bytes=b+extra,
                              operand_b_hbm_bytes=b+(1-factors.l2_reuse)*extra)
             ops.append((op, hw, price))
 
@@ -174,7 +174,8 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
                  cost.scratch if q.native and q.mode == "separate" else None,
                  WIDTH[q.activation] if q.native else 2)
         emit(Op("expert_unpermute", permute))
-        cache[rows] = sum(x[2]["us"] for x in ops), ops, scratch
+        duration = rank_cost(ops) if rank_cost else sum(x[2]["us"] for x in ops)
+        cache[rows] = duration, ops, scratch
         return cache[rows]
 
     stages = []
@@ -205,7 +206,7 @@ def grouped_cost(m, p, tokens, cfg, device, dtype, policies, profile, factors, t
             if p.ep > 1:
                 wire_by_rank[i] = max(wire_by_rank[i], (sum(flow[i])+received_i)*(4*h+8))
         assignments = sum(rank_rows)
-        detail = dict(tokens=n, source_tokens=tuple(sum(row)//m.top for row in flow),
+        detail = dict(tokens=n, overlap=cfg.overlap, source_tokens=tuple(sum(row)//m.top for row in flow),
                       rows=loads, flow=flow, rank_rows=rank_rows, active=active,
                       rank_scratch=tuple(x[2] for x in ranks),
                       critical_rank=rank, rank_us=tuple(x[0] for x in ranks),

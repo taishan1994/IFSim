@@ -80,6 +80,27 @@ class Step:
         )
 
 
+def rank_price(ops, resources, policy, phase):
+    """Price each EP rank with the same kernel lowering as the selected rank."""
+    from .cuda import Program
+
+    program = Program()
+    for op, _, est in ops:
+        grid = est.get("cta")
+        traffic = est["hbm_bytes"] + (grid.get("checkpoint_traffic", 0) if grid else 0)
+        if not est["us"]:
+            continue
+        program.add(op.name, est["us"] / 1000, traffic, shape=op.shape, cta=grid)
+        parts = est["resource_us"]
+        compute = max(parts[k] for k in ("tensor", "scalar", "sfu"))
+        record(program, op, est, compute, parts["hbm"],
+               est.get("operand_bytes", 2), est.get("input_bytes"))
+    steps = [Step(0, 0, k, program.demands[id(k)], (k.name,), {})
+             for k in program.blocks[program.key]]
+    priced = price_local(steps, resources, policy, Counter(), phase)
+    return sum(x.op.ms for x in priced) * 1000
+
+
 def price_local(steps, resources, policy, stats, phase):
     stats.update(
         fusions=0, fusion_candidates=0, fusion_saved_bytes=0, recompute_flops=0
@@ -182,6 +203,9 @@ def lower(
     ]
     stats = Counter(base_ms=before, original_kernels=len(steps))
     steps = price_local(steps, resources, policy, stats, phase)
+    if program.exchanges or program.rings:
+        from .overlap import reconcile
+        reconcile(steps, program, work, stats, policy)
     if policy.network:
         from ifsim.distributed.physical import route
 

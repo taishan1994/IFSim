@@ -141,7 +141,8 @@ def compile_phase(
     compute_hw = lru_cache(maxsize=None)(resources.compute)
 
     @lru_cache(maxsize=128)
-    def price_experts(m, tokens, gate, down, step, policy_sm):
+    def price_experts(m, tokens, gate, down, step, policy_sm, phase):
+        from .integrated import rank_price
         return grouped_cost(
             m,
             p,
@@ -159,6 +160,7 @@ def compile_phase(
             policy_sm,
             network=integration.network if integration else None,
             buffering=integration.buffering if integration else None,
+            rank_cost=(lambda ops: rank_price(ops, resources, integration, phase)) if integration else None,
         )
 
     cost_latent = lru_cache(maxsize=512)(latent_cost)
@@ -182,7 +184,7 @@ def compile_phase(
         if integration and program is None:
             from .cuda import Program
             program=Program()
-        if integration and integration.network:
+        if integration:
             program.capture_hidden=True
         handoff = algorithm == "handoff"
         layer_usage.clear()
@@ -515,9 +517,9 @@ def compile_phase(
                         info=stats,
                         exposed=exposed,
                     )
-                    if integration and integration.network and name == 'cp_ring_kv' and count:
+                    if integration and name == 'cp_ring_kv' and count:
                         program.rings[id(program.blocks[program.key][-1])] = (
-                            detail['layout']['step_pairs'], cost['us']/1000, ring_overlap)
+                            detail['layout']['step_pairs'], raw, ring_overlap)
                 return
             if op.tree and not m.latent:
                 add(op, count)
@@ -652,6 +654,7 @@ def compile_phase(
                 policies["down"],
                 step if moe.hot_schedule or moe.hot_stride else 0,
                 policy_sm,
+                "decode" if decoding else "mixed" if background or (lanes and any(x.decode for x in lanes)) else "prefill",
             )
             if sources is not None:
                 workspace = stages[0][0]["rank_workspace"][source]
@@ -797,7 +800,7 @@ def compile_phase(
                         work["moe_padded_flops"] += (
                             price.get("padded_flops", op.work.flops) * count
                         )
-                    add(op, count, hw, custom=price)
+                    add(op, count, hw, price.get("input_bytes"), price.get("operand_bytes", 2), custom=price)
                     if kernel_details and op.name == "expert_gate_up":
                         selected[-1]["moe"] = stage
                 if program:

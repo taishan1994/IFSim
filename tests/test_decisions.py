@@ -140,3 +140,32 @@ class NetworkBill(unittest.TestCase):
                     self.assertEqual(k["wire_bytes"] * 2, k["endpoint_bytes"])
                 kernels[0]["flow_records"][0]["bytes"] += 1
                 self.assertFalse(check_kernel_bill(row))
+
+    def test_final_windows(self):
+        from dataclasses import replace
+        for mode in (False, dict(startup_us=2)):
+            old = 0
+            for reserved in (0, .9):
+                cfg = dict(trace=True, network=mode,
+                           events=dict(compute_reserved=reserved, hbm_reserved=reserved))
+                a = run(replace(M, experts=8, top=2, expert_dim=256), plan=s.Plan(ep=2),
+                        prompt=256, moe=dict(chunks=3, overlap=1, startup_us=2),
+                        integrated=cfg, theory=dict(verification=dict(strict=True)))
+                kernels = a.execution["integrated_trace"][0]["kernels"]
+                window = sum(k["ms"] for k in kernels if k["name"].startswith("expert_"))
+                self.assertAlmostEqual(window, a.prefill_work["moe_expert_ms"])
+                self.assertAlmostEqual(window, a.prefill_work["moe_hidden_ms"])
+                self.assertGreater(window, old)
+                old = window
+                for k in kernels:
+                    if "rank_us" in k:
+                        self.assertEqual(k["rank_us"][k["critical_rank"]], max(k["rank_us"]))
+                b = run(plan=s.Plan(cp=2), prompt=1024, ring_overlap=1, integrated=cfg)
+                for trace in b.execution["integrated_trace"][:1]:
+                    ops = trace["kernels"]
+                    for i, k in enumerate(ops):
+                        if k["name"] == "cp_ring_kv":
+                            pairs = k["step_pairs"]
+                            expected = min(ops[i+1]["ms"] * pairs[0] / sum(pairs), k["network_raw_ms"])
+                            self.assertAlmostEqual(k["hidden_ms"], expected)
+                            self.assertAlmostEqual(k["network_raw_ms"], expected + k["ms"])
