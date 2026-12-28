@@ -281,6 +281,8 @@ def certify(
     from ifsim.validation.workload import Workload, qualify
     variants = cfg.pop("variants", {"default": {}})
     workload = Workload(**cfg.pop("workload", {}))
+    from .pricing import Missing, names, origin
+    required = names(cfg.pop("required", ()))
     if set(workload.downgraded_variants) - set(variants):
         raise ValueError("unknown downgraded variant")
     cases = cfg.pop("cases", {})
@@ -487,6 +489,17 @@ def certify(
                     raise Incompatible("inventory")
                 validate(model, p)
                 r = evaluate(p, opts)
+                provenance = ("case" if "integrated" in changes else
+                              "variant" if "integrated" in variants[v] else
+                              "certify.default" if origin.get() == "omitted" else origin.get())
+                if hasattr(r, "pricing"):
+                    r.pricing.update(source=provenance,
+                                     missing=sorted(set(required) - set(r.pricing["applied"])))
+                    record.setdefault("pricing", {})[name] = r.pricing
+                    if r.pricing["missing"]:
+                        raise Missing(r.pricing)
+                elif required:
+                    raise Missing(dict(missing=list(required), source=provenance))
                 if getattr(r, "cards", 0) > cards:
                     raise Incompatible("inventory")
                 if name == "base":
@@ -497,6 +510,8 @@ def certify(
                     for row in results:
                         row["failures"].append("token_slo")
             except (Incompatible, UnsupportedPrecision) as error:
+                if isinstance(error, Missing):
+                    record.setdefault("pricing", {})[name] = error.report
                 results = [dict(failures=[str(error)])]
             for row in results:
                 if traffic:

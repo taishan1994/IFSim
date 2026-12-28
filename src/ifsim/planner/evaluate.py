@@ -238,6 +238,9 @@ def predict(
         raise ValueError("copy streams and DMA queues require requests")
     from .integration import current
     integration=current()
+    from .pricing import worker
+    worker(resources, plan, dtype, kv_dtype, quant, quant_overrides, performance_model,
+           attn.backend, cuda, requests)
     if _speculation and integration:
         _speculation=dict(_speculation,_resources=resources)
     if _speculation and "draft" in _speculation:
@@ -1068,6 +1071,8 @@ def predict(
                     for i, x in enumerate(local)
                 ]
             if prefix_pool:
+                from .pricing import applied
+                applied("prefix")
                 available=1-integration.events.hbm_reserved if integration.events else 1
                 local=prefix_pool.price(program,lanes,work,times,local,base.hbm*available,integration)
             allocation = []

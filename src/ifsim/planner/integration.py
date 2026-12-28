@@ -259,6 +259,7 @@ class Prefix:
 @dataclass(frozen=True)
 class Integration:
     auto: bool = True
+    required: tuple = ()
     kernel_us: float = 0
     trace: bool = False
     prefix: object = None
@@ -274,6 +275,8 @@ class Integration:
     def __post_init__(self):
         if type(self.auto) is not bool or type(self.trace) is not bool:
             raise ValueError("auto and trace must be booleans")
+        from .pricing import names
+        object.__setattr__(self, "required", names(self.required))
         nonnegative(kernel_us=self.kernel_us)
         section(self, "prefix", Prefix, False)
         section(self, "host", Host, False)
@@ -312,15 +315,22 @@ _policy = ContextVar("ifsim_integrated", default=None)
 current = _policy.get
 
 
-def scoped(fn):
+def scoped(fn, *, predict=False):
     @wraps(fn)
     def call(*args, **kw):
-        if "integrated" not in kw:
-            return fn(*args, **kw)
-        marker = _policy.set(parse(kw.pop("integrated")))
+        from .pricing import observe, origin
+        marker = provenance = None
+        if "integrated" in kw:
+            value = kw.pop("integrated")
+            marker = _policy.set(parse(value))
+            provenance = origin.set("explicit" if value is not None else "explicit_none")
         try:
+            if predict:
+                return observe(fn, args, kw, current(), origin.get())
             return fn(*args, **kw)
         finally:
-            _policy.reset(marker)
+            if marker is not None:
+                _policy.reset(marker)
+                origin.reset(provenance)
 
     return call

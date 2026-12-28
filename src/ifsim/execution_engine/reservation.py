@@ -69,6 +69,8 @@ def physical_size(m, cfg, stage):
 def charge(memory, cfg, stages):
     if not cfg:
         return memory, []
+    from ifsim.planner.pricing import applied
+    applied("arena")
     rows = []
     priced = []
     for i, m in enumerate(memory):

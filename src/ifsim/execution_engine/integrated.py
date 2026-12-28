@@ -165,6 +165,8 @@ def templates(program, graph, plan, resources, policy, times, work, phase):
     times.update(priced)
     after = sum(priced.values())
     stats.update(ms=after, delta_ms=after - before)
+    from ifsim.planner.pricing import priced as note_pricing
+    note_pricing(resources, phase, stats)
     work["local_ms"] = after
     for name, value in stats.items():
         work["integrated_" + name] = value
@@ -249,6 +251,8 @@ def lower(
         delta_ms=after - before,
         hbm_bytes=sum(x.op.hbm for x in steps),
     )
+    from ifsim.planner.pricing import priced as note_pricing
+    note_pricing(resources, phase, stats)
     work["local_ms"] = local
     for name, value in stats.items():
         work["integrated_" + name] = value

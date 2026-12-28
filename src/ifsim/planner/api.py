@@ -299,7 +299,7 @@ def extended_predict(fn):
         result.metrics["tokens"] = report
         return result
 
-    return scoped(wrapped)
+    return scoped(wrapped, predict=True)
 
 
 def extended_search(fn):

@@ -10,6 +10,8 @@ _active = ContextVar("ifsim_client", default=False)
 
 
 def ingress(trace, cfg):
+    from ifsim.planner.pricing import applied
+    applied("host")
     pool = [0.0] * cfg.workers
     link = 0.0
     rows = {}
@@ -273,6 +275,8 @@ class Online:
         self.busy = set()
 
     def admit(self, job, now):
+        from ifsim.planner.pricing import applied
+        applied("host")
         cfg = self.cfg
         r = job.req
         self.in_link = max(self.in_link, now + cfg.inbound_ms) + r.prompt * cfg.wire

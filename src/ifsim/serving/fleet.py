@@ -352,6 +352,8 @@ class Fleet(Replay):
 
 
 def simulate(model, plan, options, experiment, policy):
+    from ifsim.planner.pricing import applied
+    applied("elastic")
     from ifsim.planner import predict
 
     opts = dict(options)
