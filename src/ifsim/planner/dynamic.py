@@ -1,0 +1,35 @@
+"""Lower dynamic experiments before worker construction, preserving the caller's objects."""
+from dataclasses import replace
+from .integration import Host
+
+
+def output(top_k=1,top_p=1.,temperature=False,penalties=False,cpu_cores=1,
+           tokenize_tps=None,detokenize_tps=None,queue_ms=0.,scheduler_ms=0.,
+           rtt_ms=0.,network_gbs=None,bytes_per_token=4,stream_tokens=1,sample=True):
+    from ifsim.hardware.core import positive
+    from .integration import nonnegative
+    nonnegative(queue=queue_ms,rtt=rtt_ms,scheduler=scheduler_ms)
+    for rate in (tokenize_tps,detokenize_tps,network_gbs):
+        if rate is not None:
+            positive(rate=rate)
+    return Host(workers=cpu_cores,output_workers=cpu_cores,
+                tokenize_us=1e6/tokenize_tps if tokenize_tps else 0,
+                detokenize_us=1e6/detokenize_tps if detokenize_tps else 0,
+                schedule_us=1000*scheduler_ms,inbound_ms=queue_ms+rtt_ms/2,outbound_ms=rtt_ms/2,
+                feedback="sync" if sample else "async", top_k=top_k if sample else 1,
+                top_p=top_p if sample else 1.,temperature=temperature and sample,penalties=penalties and sample,
+                bytes_per_token=bytes_per_token if network_gbs else 0,
+                mbps=8000*network_gbs if network_gbs else None,stream_tokens=stream_tokens)
+
+
+def lower(options, policy, audit):
+    exp = dict(options["experiment"])
+    updates = {}
+    if "output_path" in exp:
+        if policy.host:
+            raise ValueError("duplicate output service ownership")
+        updates["host"]=output(**exp.pop("output_path"))
+    if updates:
+        updates.update({k:False for k in policy._explicit_off if k not in updates})
+        policy=replace(policy,**updates)
+    return dict(options,experiment=exp or None),policy

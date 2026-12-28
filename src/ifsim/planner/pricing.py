@@ -170,6 +170,13 @@ def observe(fn, args, kw, policy, source):
     audit = dict(workers={}, resources={}, service=set())
     token = active.set(audit)
     try:
+        if policy and isinstance(kw.get("experiment"),dict) and any(
+                kw.get(k) is not None for k in ("requests","pd","traffic","prefix_cache","agent")):
+            from .dynamic import lower
+            kw, lowered = lower(kw,policy,audit)
+            if lowered is not policy:
+                policy=lowered
+                marker=_policy.set(policy)
         if policy and policy.contract:
             from ifsim.validation.contracts import traced
             kw = traced(kw)

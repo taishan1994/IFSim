@@ -63,3 +63,14 @@ class Unified(unittest.TestCase):
         for r in pm.cases:
             x=predict(r,cfg)
             self.assertEqual(bool(x.pricing["uncovered"]),r not in ("continuous","stream","open"))
+
+    def covers(self,flag,routes=None,metric=None):
+        for route in routes or list(pm.cases)[1:]:
+            with self.subTest(route=route,flag=flag):
+                row=pm.case(route,flag,pm.score(pm.run(route,"priced")))
+                self.assertEqual(row["status"],"checked",row["reason"])
+                if metric:
+                    self.assertIn(metric,row["changed"])
+
+    def test_output(self):
+        self.covers("sampling",metric="ttft_ms")
