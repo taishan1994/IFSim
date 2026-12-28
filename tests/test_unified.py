@@ -126,3 +126,10 @@ class Unified(unittest.TestCase):
             self.assertAlmostEqual(run(0)-run(100),1)
             x=predict(route,dict(arena=dict(mode="simultaneous",leases=[dict(start=0,end=10,bytes=4194304)]),contract=True))
             self.assertTrue(x.metrics["contract"]["memory"]["checked"])
+
+    def test_vision(self):
+        self.covers("vision",["open","open_pd"],"ttft_ms")
+        for route in ("open","open_pd"):
+            x=pm.run(route,"vision")
+            self.assertEqual(x.metrics["inputs"]["image_count"],5)
+            self.assertEqual(x.metrics["inputs"]["inserted_tokens"],20)

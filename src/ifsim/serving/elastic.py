@@ -1,5 +1,6 @@
 """Open arrivals, DAG admission and independent PD pools on one event clock."""
 
+from ifsim.model.inputs import bind_arrivals
 from collections import Counter, deque
 from dataclasses import asdict, dataclass, replace
 from itertools import product
@@ -21,7 +22,7 @@ from .snapshots import identity as namespace
 
 
 def workload(cfg, seed, prompt, output, cache, requests, agent):
-    arrivals = list(cfg.generate(seed, prompt, output))
+    arrivals = bind_arrivals(list(cfg.generate(seed, prompt, output)),seed)
     owners = {}
     info = {}
     trace = []

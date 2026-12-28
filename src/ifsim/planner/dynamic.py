@@ -25,6 +25,8 @@ def output(top_k=1,top_p=1.,temperature=False,penalties=False,cpu_cores=1,
 def lower(options, policy, audit):
     exp = dict(options["experiment"])
     updates = {}
+    if options.get("traffic") is not None and options.get("requests") is None and "multimodal" in exp:
+        audit["open_inputs"]=exp.pop("multimodal")
     if "output_path" in exp:
         if policy.host:
             raise ValueError("duplicate output service ownership")

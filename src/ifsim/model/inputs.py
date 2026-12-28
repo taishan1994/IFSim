@@ -163,7 +163,7 @@ class Pending:
             return
         applied("inputs")
         if report is not None:
-            report.setdefault("input_events", []).append(dict(self.bill, worker=self.key, templates=[report.get("templates",{}).get(i,i) for i in self.bill["ids"]]))
+            report.setdefault("input_events", []).append(dict(self.bill, seed=report.get("arrival_seed"),worker=self.key, templates=[report.get("templates",{}).get(i,i) for i in self.bill["ids"]]))
 
 
 class Domain:
@@ -323,3 +323,18 @@ class Domain:
         action=Pending(self,worker,(encoded,resident,contexts),bill)
         action.snapshot=snapshot
         return memory, action
+
+
+def bind_arrivals(arrivals,seed):
+    """Attach synthetic side inputs only after the paired arrival trace is drawn."""
+    from ifsim.planner.integration import current
+    from ifsim.planner.pricing import active
+    audit=active.get()
+    if not audit or "open_inputs" not in audit or not arrivals:
+        return arrivals
+    audit["arrival_seed"]=seed
+    cfg=dict(audit["open_inputs"])
+    users=cfg.pop("tenants",{})
+    rows=[dict(vars(r),**users.get(t.name,{})) for t,r in arrivals]
+    opts=prepare(dict(requests=rows,experiment=dict(multimodal=cfg)),current(),audit)
+    return [(t,r) for (t,_),r in zip(arrivals,opts["requests"])]

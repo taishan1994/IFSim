@@ -1,5 +1,6 @@
 """Open arrivals drive the same non-draining PP scheduler as continuous requests."""
 
+from ifsim.model.inputs import bind_arrivals
 from collections import Counter
 from contextvars import ContextVar
 from dataclasses import replace
@@ -417,7 +418,7 @@ def simulate(model, plan, options, experiment, policy):
 
         extra = pool_cards(spec["draft_pool"]) if spec and "draft_pool" in spec else 0
         for seed in cfg.seeds:
-            arrivals = list(cfg.generate(seed, prompt, output))
+            arrivals = bind_arrivals(list(cfg.generate(seed, prompt, output)),seed)
             fleet = Fleet(cfg, plan, model, weights, shard, opts, seed, arrivals)
             fleet.extra_cards = extra
             fleet.draft_tp = ((spec or {}).get("draft_pool") or {}).get("tp", 1)
