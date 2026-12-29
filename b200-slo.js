@@ -2,7 +2,14 @@
 (() => {
   const lab = document.querySelector('.slo-lab');
   if (!lab) return;
-  const data = JSON.parse(lab.dataset.grid);
+  const grids = JSON.parse(lab.dataset.grid);
+  const mode = lab.querySelector('#slo-mode');
+  const latency = lab.querySelector('#slo-latency');
+  const policy = lab.querySelector('#slo-policy');
+  function selection() {
+    return mode ? grids[(policy?.value || '') + mode.value] : grids;
+  }
+  let data = selection();
   const formats = Object.keys(data);
   const first = lab.querySelector('#slo-first');
   const next = lab.querySelector('#slo-next');
@@ -18,7 +25,8 @@
   function status(p) {
     const misses = [];
     if (p.ttft > first.valueAsNumber) misses.push('TTFT');
-    if (p.tpot > next.valueAsNumber) misses.push('TPOT');
+    const name = latency ? latency.value : 'tpot';
+    if (p[name] > next.valueAsNumber) misses.push(name.toUpperCase());
     return misses.join('、');
   }
   function write(container, tag, value) {
@@ -35,6 +43,7 @@
   }
 
   function render() {
+    data = selection();
     const n = pick.valueAsNumber;
     const metric = axis.value;
     const narrow = lab.clientWidth < 520;
@@ -46,7 +55,7 @@
     const base = Math.pow(10, Math.floor(Math.log10(ceiling/4)));
     const step = Math.ceil(ceiling / (4*base)) * base;
     const y = v => bottom - 210 * v / (step*4);
-    const cap = { ttft: first.valueAsNumber, tpot: next.valueAsNumber }[metric];
+    const cap = { ttft: first.valueAsNumber, [latency ? latency.value : 'tpot']: next.valueAsNumber }[metric];
     const valid = [first, next].every(i => Number.isFinite(i.valueAsNumber) && i.valueAsNumber>=0);
     chart.replaceChildren();
     chart.setAttribute('viewBox','0 0 '+width+' 295');
@@ -67,6 +76,7 @@
       if (top) {
         write(best,'b',number(top.output)+' Token/s');
         write(best,'span','最高达标输出位于并发 '+top.c+'，共 '+feasible.length+' 档达标');
+        if (policy) write(best,'span','最大达标并发 '+feasible[feasible.length-1].c);
       } else {
         write(best,'span','网格内无达标方案');
       }
@@ -75,9 +85,17 @@
       write(detail,'strong',q.toUpperCase()+' · '+(reason ? reason+' 超限' : '达标'));
       write(detail,'span','TTFT  '+number(p.ttft,3)+' ms');
       write(detail,'span','TPOT  '+number(p.tpot,3)+' ms');
+      if (p.itl != null) write(detail,'span','最大 ITL  '+number(p.itl,3)+' ms');
       write(detail,'span','输入  '+number(p.input)+' Token/s');
       write(detail,'span','输出  '+number(p.output)+' Token/s');
       write(detail,'span','显存  '+number(p.peak)+' GiB');
+      if (policy?.value) {
+        const ref = grids[mode.value][q][n-1];
+        const delta = (x, d) => (x > 0 ? '+' : '') + number(x, d);
+        write(detail,'span','相对同并发默认值');
+        write(detail,'span','TTFT  '+delta(p.ttft-ref.ttft,3)+' ms');
+        write(detail,'span','输出  '+delta(100*(p.output/ref.output-1),2)+'%');
+      }
     }
     chart.hidden = !valid;
     chart.style.display = valid ? 'block' : 'none';
@@ -118,9 +136,14 @@
     render();
   });
   lab.querySelector('#slo-reset').addEventListener('click', () => {
-    first.value = 2000; next.value = 30; axis.value='output'; pick.value=9; render();
+    if (mode) mode.value = 'hardware_aware';
+    if (latency) latency.value = 'tpot';
+    if (policy) policy.value = '';
+    first.value = 2000; next.value = 30; axis.value='output'; pick.value=mode ? 7 : 9; render();
   });
-  for (const control of [first,next,axis,pick]) control.addEventListener('input',render);
+  for (const control of [first,next,axis,pick,mode,latency,policy]) {
+    if (control) control.addEventListener('input',render);
+  }
   window.addEventListener('resize',render);
   render();
 })();

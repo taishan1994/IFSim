@@ -1,0 +1,385 @@
+route,setting,status,changed,ttft_ms,tpot_ms,output_tps,peak_gib,elapsed_ms,request_count,memory_entries,applied,tokens,external,reason,vs_v2828
+static,defaults,legacy,ttft_ms|tpot_ms|output_tps,0.00014821402597402596,9.448727272727274e-05,18532424.522489216,2.0008366107940674,,,,,,,,unchanged
+static,priced,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,kernel,checked,ttft_ms|tpot_ms|output_tps,0.03213296844208947,0.03609356173040115,56974.5163165753,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|kernel_us|transactions,8,0,,unchanged
+static,host,checked,ttft_ms|output_tps,0.20013296844208947,9.356173040115749e-05,39917.44002950022,2.0008366107940674,,2,1,arena|buffering|fusion|host|integrated|transactions,8,0,,unchanged
+static,arena,checked,peak_gib,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008442401885986,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,hardware,checked,ttft_ms|tpot_ms|output_tps,0.001018878478037518,0.0009731309455699856,2031348.1120619457,2.0008366107940674,,2,1,arena|buffering|hardware_aware|integrated|transactions,8,0,,unchanged
+static,quant,checked,ttft_ms|tpot_ms|output_tps|peak_gib,8.80545135930736e-05,4.944225523809524e-05,33843627.64869314,2.000520706176758,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,cta,checked,ttft_ms|tpot_ms|output_tps,0.0009673696408196248,0.0009375805499105339,2116339.8072423995,2.0008366107940674,,2,1,arena|buffering|cuda|fusion|hardware_aware|integrated|joint|transactions,8,0,,ttft_ms|tpot_ms|output_tps
+static,paged,checked,ttft_ms|tpot_ms|output_tps|peak_gib,0.00013404064988167388,9.361991221933623e-05,19281736.67593065,2.0008368492126465,,2,1,arena|buffering|fusion|integrated|paged|transactions,8,0,,unchanged
+static,cuda,checked,ttft_ms|tpot_ms|output_tps|peak_gib,0.003632968442089466,0.0015935617304011546,950835.4335319799,2.0008480548858643,,2,1,arena|buffering|cuda|fusion|integrated|transactions,8,0,,unchanged
+static,auto_prefix,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,vision,checked,ttft_ms|tpot_ms|output_tps|peak_gib,0.00016623724162770562,9.382770442712844e-05,17868296.38698109,2.0009167194366455,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,lora,checked,ttft_ms|tpot_ms|output_tps|peak_gib,0.0001357128803001443,9.424442662049063e-05,19118349.6507894,2.000840425491333,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,sampling,checked,ttft_ms|tpot_ms|output_tps,0.20013323441611544,0.19999999999999998,9998.334847118147,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,speculation,checked,ttft_ms|tpot_ms|output_tps|peak_gib,0.00026593688417893215,9.560444244348246e-05,14473083.56184003,2.0016121864318848,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,layers,checked,ttft_ms|tpot_ms|output_tps|peak_gib,0.00019347869146320345,0.00014521894566233765,12715861.1113679,2.001248598098755,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,graph,checked,ttft_ms|output_tps,2.0001329684420894,9.356173040115442e-05,3999.17286380736,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,formats,checked,ttft_ms|output_tps|peak_gib,0.00034783112607215006,9.356173040115442e-05,12728388.714993197,2.0010807514190674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,lifetime,checked,peak_gib,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008442401885986,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,locality,checked,ttft_ms|output_tps,0.00014999077975180373,9.356173040115442e-05,18575450.082008258,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,pipeline,checked,ttft_ms|tpot_ms|output_tps,0.00022233571481673878,0.00018292900312842707,10374483.527610512,2.0008366107940674,,2,1,arena|buffering|cuda|fusion|integrated|transactions,8,0,,unchanged
+static,network,checked,ttft_ms|output_tps,0.00023536844208946607,9.356173040115442e-05,15502264.65600511,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,no_fusion,checked,ttft_ms|tpot_ms|output_tps,0.00014999077975180375,9.462562650505051e-05,18438802.314780656,2.0008366107940674,,2,1,arena|buffering|integrated|transactions,8,0,,unchanged
+static,no_events,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,no_transactions,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated,8,0,,unchanged
+static,no_buffering,checked,ttft_ms|tpot_ms|output_tps,0.0001311916883116883,9.342337662337663e-05,19442873.30316742,2.0008366107940674,,2,1,arena|fusion|integrated|transactions,8,0,,unchanged
+static,no_network,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,sidecar,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+static,tensors,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|tensors|transactions,8,0,,new_test
+static,ledger,checked,ttft_ms|tpot_ms|output_tps,0.03213296844208947,0.03609356173040115,56974.5163165753,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+static,shadow,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+static,cache_state,checked,ttft_ms|tpot_ms|output_tps,0.00012871285767388166,3.411533575757576e-06,57575720.29063855,2.0008366107940674,,2,1,arena|buffering|cache_state|fusion|integrated|transactions,8,0,,new_test
+static,staged,checked,ttft_ms|tpot_ms|output_tps,0.0023075333075670995,0.0022690434970043293,877706.537156781,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|staged|transactions,8,0,,new_test
+static,joint,checked,ttft_ms|tpot_ms|output_tps,0.0009673696408196248,0.0009375805499105339,2116339.8072423995,2.0008366107940674,,2,1,arena|buffering|fusion|hardware_aware|integrated|joint|transactions,8,0,,new_test
+static,operators,checked,ttft_ms|tpot_ms|output_tps,0.021501844463376624,0.0017081429006176045,300455.1162814251,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|operators|transactions,8,0,,new_test
+static,access,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,access|arena|buffering|fusion|integrated|transactions,8,0,,new_test
+static,timeline,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+static,reserved,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,8,0,,new_test
+static,simultaneous,checked,peak_gib,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,,2,1,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,8,0,,new_test
+static,paths,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+static,feedback,checked,ttft_ms|tpot_ms|output_tps,0.20013323441611544,0.20009382770442719,9994.818716843725,2.0008366107940674,,2,1,arena|buffering|feedback|fusion|host|integrated|transactions,8,0,,new_test
+static,snapshots,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+static,control,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+static,billing,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+static,exact,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+static,combo,checked,ttft_ms|tpot_ms|output_tps|peak_gib,0.005527843037275613,0.0025062771569408374,613183.0755058974,2.0008480548858643,,2,1,access|arena|buffering|cache_state|cuda|events|fusion|hardware_aware|integrated|joint|operators|staged|tensors|transactions,8,0,,new_test
+static,charged_timeline,checked,ttft_ms|tpot_ms|output_tps,0.03213296844208947,0.03409356173040116,59517.763142021155,2.0008366107940674,,2,1,arena|buffering|fusion|integrated|ledger|tensors|transactions,8,0,,new_test
+static,host_stream,checked,ttft_ms|tpot_ms|output_tps,0.20013296844208944,0.06666666666666665,19993.353787236923,2.0008366107940674,,2,1,arena|buffering|fusion|host|integrated|transactions,8,0,,new_test
+continuous,defaults,legacy,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00014821402597402596,9.448727272727272e-05,18532424.522489216,2.0008327960968018,0.00043167584415584415,,,,,,,unchanged
+continuous,priced,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,kernel,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.03213296844208947,0.03609356173040116,56974.51631657529,2.0008327960968018,0.14041365363329295,2,4,arena|buffering|fusion|integrated|kernel_us|transactions,8,0,,unchanged
+continuous,host,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.20011116785740837,9.146450156421553e-05,39923.03609911209,2.000798463821411,0.200385561362101,2,8,arena|buffering|fusion|host|integrated|transactions,8,0,,unchanged
+continuous,arena,checked,peak_gib,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.000840425491333,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,hardware,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.001018878478037518,0.0009731309455699856,2031348.1120619457,2.0008327960968018,0.003938271314747475,2,4,arena|buffering|hardware_aware|integrated|transactions,8,0,,unchanged
+continuous,quant,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,8.80545135930736e-05,4.944225523809524e-05,33843627.64869314,2.000516891479492,0.0002363812793073593,2,4,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,cta,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0009673696408196248,0.0009375805499105338,2116339.8072423995,2.0008327960968018,0.0037801112905512264,2,4,arena|buffering|cuda|fusion|hardware_aware|integrated|joint|transactions,8,0,,ttft_ms|tpot_ms|output_tps|elapsed_ms
+continuous,paged,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00013404064988167388,9.361437109379509e-05,19282509.24791147,2.000833034515381,0.0004148837631630592,2,4,arena|buffering|fusion|integrated|paged|transactions,8,0,,unchanged
+continuous,cuda,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.003632968442089466,0.0015935617304011541,950835.4335319799,2.0008480548858643,0.008413653633292929,2,4,arena|buffering|cuda|fusion|integrated|transactions,8,0,,unchanged
+continuous,auto_prefix,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,vision,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00016623724162770562,9.382770442712843e-05,17868296.38698109,2.0009167194366455,0.0004477203549090909,2,4,arena|buffering|fusion|inputs|integrated|transactions,8,0,,newly_supported
+continuous,lora,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00013792537045887447,9.437855141125542e-05,18999621.26829409,2.0008366107940674,0.00042106102469264075,2,4,arena|buffering|fusion|inputs|integrated|transactions,8,0,,newly_supported
+continuous,sampling,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+continuous,speculation,checked,tpot_ms|output_tps|peak_gib|elapsed_ms,0.0001329684420894661,4.479707921115921e-05,29922238.118665252,2.0009548664093018,0.00026735967972294373,2,2,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,layers,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00019347869146320345,0.00014521894566233765,12715861.1113679,2.0012447834014893,0.0006291355284502164,2,4,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,graph,checked,ttft_ms|output_tps|elapsed_ms,2.0001329684420894,9.356173040112974e-05,3999.17286380736,2.0008327960968018,2.000413653633293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,formats,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+continuous,lifetime,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+continuous,locality,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+continuous,pipeline,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+continuous,network,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+continuous,no_fusion,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00014999077975180375,9.462562650505051e-05,18438802.314780656,2.0008327960968018,0.00043386765926695526,2,4,arena|buffering|integrated|transactions,8,0,,unchanged
+continuous,no_events,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,no_transactions,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated,8,0,,unchanged
+continuous,no_buffering,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0001311916883116883,9.342337662337663e-05,19442873.30316742,2.0008327960968018,0.0004114618181818182,2,4,arena|fusion|integrated|transactions,8,0,,unchanged
+continuous,no_network,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,sidecar,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+continuous,tensors,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|tensors|transactions,8,0,,new_test
+continuous,ledger,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.03213296844208947,0.03609356173040116,56974.51631657529,2.0008327960968018,0.14041365363329295,2,4,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+continuous,shadow,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+continuous,cache_state,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00012871285767388166,3.4115335757575822e-06,57575720.290638536,2.0008327960968018,0.0001389474584011544,2,4,arena|buffering|cache_state|fusion|integrated|transactions,8,0,,new_test
+continuous,staged,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0023075333075670995,0.002269043497004329,877706.5371567811,2.0008327960968018,0.009114663798580086,2,4,arena|buffering|fusion|integrated|staged|transactions,8,0,,new_test
+continuous,joint,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0009673696408196248,0.0009375805499105338,2116339.8072423995,2.0008327960968018,0.0037801112905512264,2,4,arena|buffering|fusion|hardware_aware|integrated|joint|transactions,8,0,,new_test
+continuous,operators,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.021501844463376624,0.0017081429006176052,300455.1162814251,2.0008327960968018,0.02662627316522944,2,4,arena|buffering|fusion|integrated|operators|transactions,8,0,,new_test
+continuous,access,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,access|arena|buffering|fusion|integrated|transactions,8,0,,new_test
+continuous,timeline,checked,peak_gib,0.0001329684420894661,9.356173040115442e-05,19339851.886021726,2.0008366107940674,0.0004136536332929294,2,4,arena|buffering|fusion|integrated|ledger|timeline|transactions,8,0,,new_test
+continuous,reserved,checked,peak_gib,0.0001329684420894661,9.356173040115442e-05,19339851.886021726,2.0008366107940674,0.0004136536332929294,2,4,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|timeline|transactions,8,0,,new_test
+continuous,simultaneous,checked,,0.0001329684420894661,9.356173040115442e-05,19339851.886021726,2.0008327960968018,0.0004136536332929294,2,4,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|timeline|transactions,8,0,,new_test
+continuous,paths,checked,peak_gib,0.0001329684420894661,9.356173040115442e-05,19339851.886021726,2.0008366107940674,0.0004136536332929294,2,4,arena|buffering|fusion|integrated|ledger|timeline|transactions,8,0,,new_test
+continuous,feedback,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.20013323441611544,0.20009382770442716,9994.818716843727,2.0008327960968018,0.8004147175293969,2,4,arena|buffering|feedback|fusion|host|integrated|transactions,8,0,,new_test
+continuous,snapshots,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+continuous,control,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+continuous,billing,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+continuous,exact,checked,,0.00013296844208946607,9.356173040115442e-05,19339851.88602173,2.0008327960968018,0.0004136536332929293,2,4,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+continuous,combo,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.005527843037275613,0.0025062771569408374,613183.0755058974,2.0008480548858643,0.013046674508098125,2,4,access|arena|buffering|cache_state|cuda|events|fusion|hardware_aware|integrated|joint|operators|staged|tensors|transactions,8,0,,new_test
+continuous,charged_timeline,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.03213296844208947,0.034093561730401144,59517.76314202118,2.0008366107940674,0.13441365363329288,2,4,arena|buffering|fusion|integrated|ledger|tensors|timeline|transactions,8,0,,new_test
+continuous,host_stream,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.20013296844208944,0.06666666666666665,19993.353787236923,2.0008327960968018,0.4001329684420894,2,4,arena|buffering|fusion|host|integrated|transactions,8,0,,new_test
+stream,defaults,legacy,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00019106539682539684,0.00011347116883116884,15434683.448673999,2.0004184246063232,0.000518313189033189,,,,,,,unchanged
+stream,priced,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,unchanged
+stream,kernel,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.048179638490689757,0.0367664662583165,50479.862434995535,2.0004184246063232,0.15847903726563925,2,16,arena|buffering|fusion|integrated|kernel_us|network|transactions,8,0,,unchanged
+stream,host,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.20011571896851948,9.174894600865365e-05,39921.95939473182,2.000415563583374,0.20039096580654545,2,16,arena|buffering|fusion|host|integrated|network|transactions,8,0,,unchanged
+stream,arena,checked,peak_gib,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004260540008545,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,unchanged
+stream,hardware,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0015401951344300143,0.0010651653762770563,1693293.5833239667,2.0004184246063232,0.004724520354170274,2,16,arena|buffering|hardware_aware|integrated|network|transactions,8,0,,unchanged
+stream,quant,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00010872135148051947,5.929224477922078e-05,28858884.160165135,2.0002903938293457,0.00027721099525541124,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,unchanged
+stream,cta,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0014756986318499277,0.0010288170585396824,1756323.8877724665,2.0004184246063232,0.004554968508767677,2,16,arena|buffering|cuda|fusion|hardware_aware|integrated|joint|network|transactions,8,0,,ttft_ms|tpot_ms|output_tps|elapsed_ms
+stream,paged,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00018044888030014427,0.00011194460278210676,15796432.06688234,2.0004186630249023,0.0005064434782568541,2,16,arena|buffering|fusion|integrated|network|paged|transactions,8,0,,unchanged
+stream,cuda,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0041675184148686865,0.0020764519582106775,770525.6065701358,2.0004279613494873,0.010382523217639248,2,16,arena|buffering|cuda|fusion|integrated|network|transactions,8,0,,unchanged
+stream,auto_prefix,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,unchanged
+stream,vision,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00020946990693217893,0.00011445300702260702,14931723.647753596,2.000490665435791,0.0005357720373564213,2,16,arena|buffering|fusion|inputs|integrated|network|transactions,8,0,,newly_supported
+stream,lora,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.000183755148005772,0.00011285594431168828,15633964.91704848,2.000420331954956,0.000511706406049062,2,16,arena|buffering|fusion|inputs|integrated|network|transactions,8,0,,newly_supported
+stream,sampling,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+stream,speculation,checked,tpot_ms|output_tps|peak_gib|elapsed_ms,0.00017963849068975467,6.455814944877345e-05,21895398.549485013,2.0005385875701904,0.000365373572987013,2,8,arena|buffering|fusion|integrated|network|transactions,8,0,,unchanged
+stream,layers,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0002633214374603175,0.00016392949139393937,10762655.936142938,2.000624418258667,0.0007433109492178932,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,unchanged
+stream,graph,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+stream,formats,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+stream,lifetime,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+stream,locality,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+stream,pipeline,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+stream,network,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+stream,no_fusion,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00019240524393650794,0.0001136914426089466,15387448.525258834,2.0004184246063232,0.0005199042574776335,2,16,arena|buffering|integrated|network|transactions,8,0,,unchanged
+stream,no_events,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,unchanged
+stream,no_transactions,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network,8,0,,unchanged
+stream,no_buffering,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00017829864357864355,0.00011160935064935063,15874572.096671335,2.0004184246063232,0.0005039505916305916,2,16,arena|fusion|integrated|network|transactions,8,0,,unchanged
+stream,no_network,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+stream,sidecar,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,unchanged
+stream,tensors,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|tensors|transactions,8,0,,new_test
+stream,ledger,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.048179638490689757,0.0367664662583165,50479.862434995535,2.0004184246063232,0.15847903726563925,2,16,arena|buffering|fusion|integrated|ledger|network|transactions,8,0,,new_test
+stream,shadow,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|ledger|network|transactions,8,0,,new_test
+stream,cache_state,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00012397862196825396,5.168386585858578e-06,61506575.612083636,2.0004184246063232,0.0001300673939393939,2,16,arena|buffering|cache_state|fusion|integrated|network|transactions,8,0,,new_test
+stream,staged,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.003540085265731602,0.0024830099615584414,728613.4640238112,2.0004184246063232,0.010979758671792208,2,16,arena|buffering|fusion|integrated|network|staged|transactions,8,0,,new_test
+stream,joint,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0014756986318499277,0.0010288170585396824,1756323.8877724665,2.0004184246063232,0.004554968508767677,2,16,arena|buffering|fusion|hardware_aware|integrated|joint|network|transactions,8,0,,new_test
+stream,operators,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.016183350150834053,0.002547749804382876,423511.26332054054,2.0004184246063232,0.018889698321777774,2,16,arena|buffering|fusion|integrated|network|operators|transactions,8,0,,new_test
+stream,access,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,access|arena|buffering|fusion|integrated|network|transactions,8,0,,new_test
+stream,timeline,checked,,0.00017963849068975465,0.00011182962442712848,15824610.77255746,2.0004184246063232,0.0005055416600750363,2,16,arena|buffering|fusion|integrated|ledger|network|timeline|transactions,8,0,,new_test
+stream,reserved,checked,,0.00017963849068975465,0.00011182962442712848,15824610.77255746,2.0004184246063232,0.0005055416600750363,2,16,arena|buffering|fusion|integrated|ledger|lifetimes|network|tensors|timeline|transactions,8,0,,new_test
+stream,simultaneous,checked,peak_gib,0.00017963849068975465,0.00011182962442712848,15824610.77255746,2.0004165172576904,0.0005055416600750363,2,16,arena|buffering|fusion|integrated|ledger|lifetimes|network|tensors|timeline|transactions,8,0,,new_test
+stream,paths,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.8193584161926465,0.17927446084709944,8220.543078071314,2.0004184246063232,0.9731717143287499,2,16,arena|buffering|fusion|integrated|ledger|network|paths|timeline|transactions,8,0,,new_test
+stream,feedback,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.20017991335360463,0.20011210448734204,9993.670994271442,2.0004184246063232,0.8005066411117345,2,16,arena|buffering|feedback|fusion|host|integrated|network|transactions,8,0,,new_test
+stream,snapshots,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,new_test
+stream,control,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,new_test
+stream,billing,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,new_test
+stream,exact,checked,,0.00017963849068975467,0.00011182962442712843,15824610.772557465,2.0004184246063232,0.0005055416600750361,2,16,arena|buffering|fusion|integrated|network|transactions,8,0,,new_test
+stream,combo,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00617273599076479,0.0028758559673073606,549910.7930870807,2.0004279613494873,0.01454781411924964,2,16,access|arena|buffering|cache_state|cuda|events|fusion|hardware_aware|integrated|joint|network|operators|staged|tensors|transactions,8,0,,new_test
+stream,charged_timeline,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.04817963849068976,0.03443313292498317,52812.5880940932,2.0004184246063232,0.15147903726563927,2,16,arena|buffering|fusion|integrated|ledger|network|tensors|timeline|transactions,8,0,,new_test
+stream,host_stream,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.20011571896851948,0.06666666666666665,19994.215724949885,2.0004184246063232,0.40011571896851944,2,16,arena|buffering|fusion|host|integrated|network|transactions,8,0,,new_test
+open,defaults,legacy,ttft_ms|tpot_ms,0.00011879064935094164,0.0,4000.0,2.000800371170044,,,,,,,,unchanged
+open,priced,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,kernel,checked,ttft_ms|tpot_ms,0.03211116785740842,0.03609146450156427,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|kernel_us|transactions,20,0,,unchanged
+open,host,checked,ttft_ms,0.10011116785740848,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|host|integrated|transactions,20,0,,unchanged
+open,arena,checked,peak_gib,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000808000564575,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,hardware,checked,ttft_ms|tpot_ms,0.0009937356208946646,0.0009708618546609612,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|hardware_aware|integrated|transactions,20,0,,unchanged
+open,quant,checked,ttft_ms|tpot_ms|peak_gib,6.668491913419913e-05,4.737878995679049e-05,4000.0,2.0004844665527344,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,cta,checked,ttft_ms|tpot_ms,0.0009507379525079962,0.000935843407053391,4000.0,2.000800371170044,,5,20,arena|buffering|cuda|elastic|fusion|hardware_aware|integrated|joint|transactions,20,0,,ttft_ms|tpot_ms
+open,paged,checked,ttft_ms|tpot_ms|peak_gib,0.0001117081171486678,9.149497775477282e-05,4000.0,2.000800609588623,,5,20,arena|buffering|elastic|fusion|integrated|paged|transactions,20,0,,unchanged
+open,cuda,checked,ttft_ms|tpot_ms|peak_gib,0.0036111678574083693,0.0015914645015642137,4000.0,2.000809907913208,,5,20,arena|buffering|cuda|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,auto_prefix,checked,ttft_ms|peak_gib,0.00011169980546031744,9.146450156431267e-05,4000.0,2.0008156299591064,,5,20,arena|buffering|elastic|fusion|integrated|prefix|transactions,20,0,,unchanged
+open,vision,unsupported,,,,,,,,,,,,"streaming supports architecture, speculation and pipeline",still_unsupported
+open,lora,unsupported,,,,,,,,,,,,"streaming supports architecture, speculation and pipeline",still_unsupported
+open,sampling,unsupported,,,,,,,,,,,,"streaming supports architecture, speculation and pipeline",still_unsupported
+open,speculation,checked,tpot_ms|peak_gib,0.00011116785740838964,4.296719761424465e-05,4000.0,2.000920534133911,,5,10,arena|buffering|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,layers,checked,ttft_ms|tpot_ms|peak_gib,0.00016695648858888745,0.0001428266156885035,4000.0,2.0011894702911377,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,graph,unsupported,,,,,,,,,,,,"streaming supports architecture, speculation and pipeline",still_unsupported
+open,formats,unsupported,,,,,,,,,,,,"streaming supports architecture, speculation and pipeline",still_unsupported
+open,lifetime,unsupported,,,,,,,,,,,,"streaming supports architecture, speculation and pipeline",still_unsupported
+open,locality,unsupported,,,,,,,,,,,,"streaming supports architecture, speculation and pipeline",still_unsupported
+open,pipeline,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+open,network,unsupported,,,,,,,,,,,,"streaming supports architecture, speculation and pipeline",still_unsupported
+open,no_fusion,checked,ttft_ms|tpot_ms,0.00011967902623953824,9.199644961616162e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|integrated|transactions,20,0,,unchanged
+open,no_events,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,no_transactions,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated,20,0,,unchanged
+open,no_buffering,checked,ttft_ms|tpot_ms,0.00011027948051989256,9.139532467535479e-05,4000.0,2.000800371170044,,5,20,arena|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,no_network,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,sidecar,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,unchanged
+open,tensors,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|tensors|transactions,20,0,,new_test
+open,ledger,checked,ttft_ms|tpot_ms,0.03211116785740842,0.03609146450156427,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|ledger|transactions,20,0,,new_test
+open,shadow,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|ledger|transactions,20,0,,new_test
+open,cache_state,checked,ttft_ms|tpot_ms,0.0001090400652005772,1.7057667879664489e-06,4000.0,2.000800371170044,,5,20,arena|buffering|cache_state|elastic|fusion|integrated|transactions,20,0,,new_test
+open,staged,checked,ttft_ms|tpot_ms,0.002286215484952381,0.002266970579671105,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|staged|transactions,20,0,,new_test
+open,joint,checked,ttft_ms|tpot_ms,0.0009507379525079962,0.000935843407053391,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|hardware_aware|integrated|joint|transactions,20,0,,new_test
+open,operators,checked,ttft_ms|tpot_ms,0.010782839114805265,0.0008859904113478478,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|operators|transactions,20,0,,new_test
+open,access,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,access|arena|buffering|elastic|fusion|integrated|transactions,20,0,,new_test
+open,timeline,checked,,0.00011116785740905577,9.146450156460872e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|ledger|timeline|transactions,20,0,,new_test
+open,reserved,checked,,0.00011116785740905577,9.146450156460872e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|ledger|lifetimes|tensors|timeline|transactions,20,0,,new_test
+open,simultaneous,checked,peak_gib,0.00011116785740905577,9.146450156460872e-05,4000.0,2.000798463821411,,5,20,arena|buffering|elastic|fusion|integrated|ledger|lifetimes|tensors|timeline|transactions,20,0,,new_test
+open,paths,checked,,0.00011116785740905577,9.146450156460872e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|ledger|timeline|transactions,20,0,,new_test
+open,feedback,checked,ttft_ms|tpot_ms,0.10011130084442144,0.10009159748857721,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|feedback|fusion|host|integrated|transactions,20,0,,new_test
+open,snapshots,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,new_test
+open,control,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,new_test
+open,billing,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,new_test
+open,exact,checked,,0.00011116785740838964,9.146450156431267e-05,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|transactions,20,0,,new_test
+open,combo,checked,ttft_ms|tpot_ms|peak_gib,0.004977538266320346,0.002464216908836941,4000.0,2.000809907913208,,5,20,access|arena|buffering|cache_state|cuda|elastic|events|fusion|hardware_aware|integrated|joint|operators|staged|tensors|transactions,20,0,,new_test
+open,charged_timeline,checked,ttft_ms|tpot_ms,0.032111167857409084,0.03409146450156501,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|integrated|ledger|tensors|timeline|transactions,20,0,,new_test
+open,host_stream,checked,ttft_ms|tpot_ms,0.10011116785740848,0.03333333333333336,4000.0,2.000800371170044,,5,20,arena|buffering|elastic|fusion|host|integrated|transactions,20,0,,new_test
+pd,defaults,legacy,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00023758129870129872,0.00014177523809523807,12068057.575605597,2.0008022785186768,0.000662907012987013,,,,,,,unchanged
+pd,priced,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+pd,kernel,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.06422233571481674,0.04278026820217412,41544.81478983998,2.0008022785186768,0.19256314032133912,2,6,arena|buffering|fusion|integrated|kernel_us|transactions,8,0,,unchanged
+pd,host,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.20011116785740837,0.00011877116823088192,39906.72175678077,2.000798463821411,0.20046748136210102,2,8,arena|buffering|fusion|host|integrated|transactions,8,0,,unchanged
+pd,arena,checked,peak_gib,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.000809907913208,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+pd,hardware,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.001987485148927935,0.0013149165684588177,1348564.275771256,2.0008022785186768,0.005932234854304388,2,7,arena|buffering|hardware_aware|integrated|transactions,8,0,,unchanged
+pd,quant,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00013349820672065192,8.985176894677506e-05,19848480.985365976,2.000486373901367,0.00040305351356097706,2,7,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+pd,cta,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.001901489812154486,0.0012707077292245705,1400164.8344472318,2.0008022785186768,0.0057136129998281975,2,7,arena|buffering|cuda|fusion|hardware_aware|integrated|joint|transactions,8,0,,ttft_ms|tpot_ms|output_tps|elapsed_ms
+pd,paged,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0002234901522166199,0.000143403760756611,12238002.822014289,2.000802516937256,0.0006537014344864529,2,7,arena|buffering|fusion|integrated|paged|transactions,8,0,,unchanged
+pd,cuda,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.004222335714816739,0.0026201582385377586,663177.2313755144,2.0008060932159424,0.012063140321339105,2,6,arena|buffering|cuda|fusion|integrated|transactions,8,0,,unchanged
+pd,auto_prefix,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+pd,vision,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0002647347636336474,0.0001435989827672711,11501991.731963374,2.0008785724639893,0.0006955317119354607,2,7,arena|buffering|fusion|inputs|integrated|transactions,8,0,,newly_supported
+pd,lora,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00022789761223393593,0.0001437904064255006,12134655.269037,2.0008060932159424,0.0006592688315104377,2,7,arena|buffering|fusion|inputs|integrated|transactions,8,0,,newly_supported
+pd,sampling,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+pd,speculation,checked,tpot_ms|output_tps|peak_gib|elapsed_ms,0.00022240610162668702,7.627351601824241e-05,17729449.281527035,2.000903367996216,0.00045122664968141424,2,4,arena|buffering|fusion|integrated|speculation|transactions,8,0,,newly_supported
+pd,layers,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0003340268237956031,0.00021061646148936764,8282634.908650549,2.0011913776397705,0.000965876208263706,2,7,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+pd,graph,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,4.000222335714817,0.00011877116823111322,1999.710717238556,2.0008022785186768,4.00057864921951,2,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+pd,formats,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+pd,lifetime,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+pd,locality,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+pd,pipeline,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+pd,network,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+pd,no_fusion,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0002394492999969442,0.000141742976171735,12035898.961077183,2.0008022785186768,0.0006646782285121492,2,7,arena|buffering|integrated|transactions,8,0,,unchanged
+pd,no_events,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+pd,no_transactions,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated,8,0,,unchanged
+pd,no_buffering,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.000221090909090909,0.00014354839826839828,12274906.902004797,2.0008022785186768,0.0006517361038961038,2,7,arena|fusion|integrated|transactions,8,0,,unchanged
+pd,no_network,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00022233571481673878,0.0001433906264165464,12260393.706906313,2.0008022785186768,0.000652507594066378,2,7,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+pd,sidecar,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+pd,tensors,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|tensors|transactions,8,0,,new_test
+pd,ledger,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.06422233571481674,0.04278026820217412,41544.81478983998,2.0008022785186768,0.19256314032133912,2,6,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+pd,shadow,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+pd,cache_state,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0001302099337658942,8.013763710256251e-05,22775250.633134484,2.0008022785186768,0.0003512584835558837,2,6,arena|buffering|cache_state|fusion|integrated|transactions,8,0,,new_test
+pd,staged,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.004572444877043376,0.0030442057642644936,583725.9182674128,2.0008022785186768,0.013705062169836857,2,7,arena|buffering|fusion|integrated|staged|transactions,8,0,,new_test
+pd,joint,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.001901489812154486,0.0012707077292245705,1400164.8344472318,2.0008022785186768,0.0057136129998281975,2,7,arena|buffering|fusion|hardware_aware|integrated|joint|transactions,8,0,,new_test
+pd,operators,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.021565685237504455,0.0009132970780144299,329142.57390129584,2.0008022785186768,0.024305576471547744,2,8,arena|buffering|fusion|integrated|operators|transactions,8,0,,new_test
+pd,access,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,access|arena|buffering|fusion|integrated|transactions,8,0,,new_test
+pd,timeline,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+pd,reserved,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,8,0,,new_test
+pd,simultaneous,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,8,0,,new_test
+pd,paths,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00022233572725190417,0.2731456946664052,9760.151359780282,2.0008022785186768,0.8196594197264676,2,7,arena|buffering|fusion|integrated|ledger|network|paths|transactions,8,0,,new_test
+pd,feedback,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.2002226720756527,0.16681029296323355,11417.911161625716,2.0008022785186768,0.7006535509653533,2,7,arena|buffering|feedback|fusion|host|integrated|transactions,8,0,,new_test
+pd,snapshots,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+pd,control,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+pd,billing,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+pd,exact,checked,,0.00022240610162668702,0.00014352413946988677,12251551.55112099,2.0008022785186768,0.0006529785200363473,2,7,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+pd,combo,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.006947473415757575,0.003521931443286195,470357.1844054889,2.0008060932159424,0.017008350813460315,2,6,access|arena|buffering|cache_state|cuda|events|fusion|hardware_aware|integrated|joint|operators|staged|tensors|transactions,8,0,,new_test
+pd,charged_timeline,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.06422233571481674,0.038780268202174124,44305.831111282205,2.0008022785186768,0.1805631403213391,2,6,arena|buffering|fusion|integrated|ledger|tensors|transactions,8,0,,new_test
+pd,host_stream,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.20011116785740835,0.06666666666666665,19994.443151486943,2.0008022785186768,0.4001111678574083,2,7,arena|buffering|fusion|host|integrated|transactions,8,0,,new_test
+open_pd,defaults,legacy,ttft_ms|tpot_ms,0.00011879064935094164,0.00011923393939413292,4000.0,2.000798463821411,,,,,,,,unchanged
+open_pd,priced,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,unchanged
+open_pd,kernel,checked,ttft_ms|tpot_ms,0.03211116785740842,0.036118771168231,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|kernel_us|transactions,20,0,,unchanged
+open_pd,host,checked,ttft_ms,0.10011116785740848,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|host|integrated|transactions,20,0,,unchanged
+open_pd,arena,checked,peak_gib,0.00011116785740838964,0.00011877116823111322,4000.0,2.0008060932159424,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,unchanged
+open_pd,hardware,checked,ttft_ms|tpot_ms,0.0009937356208946646,0.0009981685213276137,4000.0,2.000798463821411,,5,20,arena|buffering|hardware_aware|integrated|transactions,20,0,,unchanged
+open_pd,quant,checked,ttft_ms|tpot_ms|peak_gib,6.668491913419913e-05,7.468545662359105e-05,4000.0,2.0004825592041016,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,unchanged
+open_pd,cta,checked,ttft_ms|tpot_ms,0.0009507379525079962,0.0009631500737201648,4000.0,2.000798463821411,,5,20,arena|buffering|cuda|fusion|hardware_aware|integrated|joint|transactions,20,0,,ttft_ms|tpot_ms
+open_pd,paged,checked,ttft_ms|tpot_ms|peak_gib,0.0001117081171486678,0.00011880164442142534,4000.0,2.0007987022399902,,5,20,arena|buffering|fusion|integrated|paged|transactions,20,0,,unchanged
+open_pd,cuda,checked,ttft_ms|tpot_ms|peak_gib,0.0036111678574083693,0.0016187711682308801,4000.0,2.0008022785186768,,5,20,arena|buffering|cuda|fusion|integrated|transactions,20,0,,unchanged
+open_pd,auto_prefix,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,unchanged
+open_pd,vision,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+open_pd,lora,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+open_pd,sampling,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+open_pd,speculation,checked,tpot_ms|peak_gib,0.00011116785740838964,7.027386428090429e-05,4000.0,2.0008976459503174,,5,10,arena|buffering|fusion|integrated|speculation|transactions,20,0,,newly_supported
+open_pd,layers,checked,ttft_ms|tpot_ms|peak_gib,0.00016695648858888745,0.00017013328235530403,4000.0,2.001187562942505,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,unchanged
+open_pd,graph,checked,ttft_ms|output_tps|peak_gib,6.000555839287042,0.00011877116823111322,1600.0,2.0008022785186768,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,unchanged
+open_pd,formats,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+open_pd,lifetime,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+open_pd,locality,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+open_pd,pipeline,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+open_pd,network,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+open_pd,no_fusion,checked,ttft_ms|tpot_ms,0.00011967902623953823,0.00011930311628294277,4000.0,2.000798463821411,,5,20,arena|buffering|integrated|transactions,20,0,,unchanged
+open_pd,no_events,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,unchanged
+open_pd,no_transactions,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated,20,0,,unchanged
+open_pd,no_buffering,checked,ttft_ms|tpot_ms,0.00011027948051989256,0.00011870199134200732,4000.0,2.000798463821411,,5,20,arena|fusion|integrated|transactions,20,0,,unchanged
+open_pd,no_network,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,unchanged
+open_pd,sidecar,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,unchanged
+open_pd,tensors,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|tensors|transactions,20,0,,new_test
+open_pd,ledger,checked,ttft_ms|tpot_ms,0.03211116785740842,0.036118771168231,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|ledger|transactions,20,0,,new_test
+open_pd,shadow,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|ledger|transactions,20,0,,new_test
+open_pd,cache_state,checked,ttft_ms|tpot_ms,0.00010904006520057718,5.876577794708993e-05,4000.0,2.000798463821411,,5,20,arena|buffering|cache_state|fusion|integrated|transactions,20,0,,new_test
+open_pd,staged,checked,ttft_ms|tpot_ms,0.002286215484952381,0.0022942772463379058,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|staged|transactions,20,0,,new_test
+open_pd,joint,checked,ttft_ms|tpot_ms,0.0009507379525079962,0.0009631500737201648,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|hardware_aware|integrated|joint|transactions,20,0,,new_test
+open_pd,operators,checked,ttft_ms|tpot_ms,0.010782839114805265,0.0009132970780146484,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|operators|transactions,20,0,,new_test
+open_pd,access,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,access|arena|buffering|fusion|integrated|transactions,20,0,,new_test
+open_pd,timeline,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|ledger|transactions,20,0,,new_test
+open_pd,reserved,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,20,0,,new_test
+open_pd,simultaneous,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,20,0,,new_test
+open_pd,paths,checked,tpot_ms,0.00011116785740905577,0.13662479783489792,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|ledger|transactions,20,0,,new_test
+open_pd,feedback,checked,ttft_ms|tpot_ms,0.10011130084442144,0.10011890415524416,4000.0,2.000798463821411,,5,20,arena|buffering|feedback|fusion|host|integrated|transactions,20,0,,new_test
+open_pd,snapshots,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|snapshots|transactions,20,0,,new_test
+open_pd,control,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|control|fusion|integrated|transactions,20,0,,new_test
+open_pd,billing,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,new_test
+open_pd,exact,checked,,0.00011116785740838964,0.00011877116823111322,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|transactions,20,0,,new_test
+open_pd,combo,checked,ttft_ms|tpot_ms|peak_gib,0.004977538266320346,0.002494158380698413,4000.0,2.0008022785186768,,5,20,access|arena|buffering|cache_state|cuda|events|fusion|hardware_aware|integrated|joint|operators|staged|tensors|transactions,20,0,,new_test
+open_pd,charged_timeline,checked,ttft_ms|tpot_ms,0.03211116785740842,0.03411877116823092,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|integrated|ledger|tensors|transactions,20,0,,new_test
+open_pd,host_stream,checked,ttft_ms|tpot_ms,0.10011116785740848,0.03333333333333336,4000.0,2.000798463821411,,5,20,arena|buffering|fusion|host|integrated|transactions,20,0,,new_test
+prefix,defaults,legacy,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0002867864935064935,9.219324675324681e-05,10149527.585625105,2.0008156299591064,0.0007882140259740261,,,,,,,unchanged
+prefix,priced,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+prefix,kernel,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.10028253417170563,0.036091730475590195,29328.66654957573,2.0008156299591064,0.2727706691498297,4,8,arena|buffering|fusion|integrated|kernel_us|transactions,8,0,,unchanged
+prefix,host,checked,ttft_ms|output_tps|elapsed_ms,0.20009548496494084,9.173047559019043e-05,19970.861517345722,2.0008156299591064,0.40058361994306496,4,8,arena|buffering|fusion|host|integrated|transactions,8,0,,unchanged
+prefix,arena,checked,peak_gib,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008232593536377,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+prefix,hardware,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0029219943951515146,0.0009711278286868687,1024068.498262081,2.0008156299591064,0.007811977434689754,4,8,arena|buffering|hardware_aware|integrated|transactions,8,0,,unchanged
+prefix,quant,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00015011814621645022,4.764476398268398e-05,19174743.69883214,2.000499725341797,0.0004172154854141414,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+prefix,cta,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0028137473640173155,0.0009361093810793652,1064338.8355432765,2.0008156299591064,0.007516403360323232,4,8,arena|buffering|cuda|fusion|hardware_aware|integrated|joint|transactions,8,0,,ttft_ms|tpot_ms|output_tps|elapsed_ms
+prefix,paged,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0002839019224473305,9.177203403174601e-05,10349274.34264592,2.0008158683776855,0.0007730010564155845,4,8,arena|buffering|fusion|integrated|paged|transactions,8,0,,unchanged
+prefix,cuda,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.004782534171705629,0.0035914312548109674,477023.3035144709,2.0008556842803955,0.016770669149829727,4,8,arena|buffering|cuda|fusion|integrated|transactions,8,0,,unchanged
+prefix,auto_prefix,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+prefix,vision,unsupported,,,,,,,,,,,,parent and child must share a cache namespace,still_unsupported
+prefix,lora,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0002853870091082252,9.241317180952381e-05,10255050.0765324,2.000819444656372,0.0007801034553997114,4,8,arena|buffering|fusion|inputs|integrated|transactions,8,0,,newly_supported
+prefix,sampling,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+prefix,speculation,checked,peak_gib,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0009377002716064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|speculation|transactions,8,0,,newly_supported
+prefix,layers,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0004383911209004329,0.0001430925897142857,6721988.656850827,2.0012047290802,0.0011901239957979796,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+prefix,graph,checked,ttft_ms|output_tps|elapsed_ms,4.000282534171706,9.17304755905235e-05,999.9036756355481,2.0008156299591064,8.000770669149832,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+prefix,formats,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+prefix,lifetime,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+prefix,locality,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+prefix,pipeline,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+prefix,network,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+prefix,no_fusion,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0002873217041731601,9.226242364213566e-05,10122082.080844523,2.0008156299591064,0.0007903512277518036,4,8,arena|buffering|integrated|transactions,8,0,,unchanged
+prefix,no_events,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+prefix,no_transactions,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated,8,0,,unchanged
+prefix,no_buffering,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.000281998961038961,9.166129870129866e-05,10409456.653400244,2.0008156299591064,0.000768531948051948,4,8,arena|fusion|integrated|transactions,8,0,,unchanged
+prefix,no_network,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+prefix,sidecar,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+prefix,tensors,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|tensors|transactions,8,0,,new_test
+prefix,ledger,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.10028253417170563,0.036091730475590195,29328.66654957573,2.0008156299591064,0.2727706691498297,4,8,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+prefix,shadow,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+prefix,cache_state,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00010904006520057718,2.0382343203463257e-06,56910611.87861706,2.0008156299591064,0.0001405713229206349,4,8,arena|buffering|cache_state|fusion|integrated|transactions,8,0,,new_test
+prefix,staged,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.006808869025800865,0.002267236553696969,440193.3641655755,2.0008156299591064,0.018173831436929293,4,8,arena|buffering|fusion|integrated|staged|transactions,8,0,,new_test
+prefix,joint,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0028137473640173155,0.0009361093810793652,1064338.8355432765,2.0008156299591064,0.007516403360323232,4,8,arena|buffering|fusion|hardware_aware|integrated|joint|transactions,8,0,,new_test
+prefix,operators,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.010782839114805194,0.0010140008789033192,274011.3376758302,2.0008156299591064,0.02919587221410678,4,8,arena|buffering|fusion|integrated|operators|transactions,8,0,,new_test
+prefix,access,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,access|arena|buffering|fusion|integrated|transactions,8,0,,new_test
+prefix,timeline,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+prefix,reserved,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,8,0,,new_test
+prefix,simultaneous,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,8,0,,new_test
+prefix,paths,checked,,0.00028253417170562766,9.173047559018772e-05,10380589.390100202,2.0008156299591064,0.0007706691498297263,4,8,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+prefix,feedback,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.3002829331327447,0.10009186346260313,9990.362633768325,2.0008156299591064,0.8007717330459336,4,8,arena|buffering|feedback|fusion|host|integrated|transactions,8,0,,new_test
+prefix,snapshots,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|snapshots|transactions,8,0,,new_test
+prefix,control,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+prefix,billing,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+prefix,exact,checked,,0.00028253417170562766,9.173047559018761e-05,10380589.390100209,2.0008156299591064,0.0007706691498297258,4,8,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+prefix,combo,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.007649211878141413,0.004463415600392496,321958.42913141195,2.0008556842803955,0.024847928416046175,4,8,access|arena|buffering|cache_state|cuda|events|fusion|hardware_aware|integrated|joint|operators|staged|tensors|transactions,8,0,,new_test
+prefix,charged_timeline,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.09828253417170563,0.03409173047559019,30214.827139606317,2.0008156299591064,0.2647706691498297,4,8,arena|buffering|fusion|integrated|ledger|tensors|transactions,8,0,,new_test
+prefix,host_stream,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.20009548496494084,0.0,19984.567219190372,2.0008156299591064,0.4003088939708398,4,8,arena|buffering|fusion|host|integrated|transactions,8,0,,new_test
+agent,defaults,legacy,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00011879064935064935,9.219324675324714e-05,3998.8027439173707,2.0008156299591064,2.000598807272727,,,,,,,unchanged
+agent,priced,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+agent,kernel,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.03211116785740837,0.03609173047559011,3628.8031570363423,2.0008156299591064,2.2045836199430644,4,8,arena|buffering|fusion|integrated|kernel_us|transactions,8,0,,unchanged
+agent,host,checked,ttft_ms|output_tps|elapsed_ms,0.10011116785740838,9.173047559007941e-05,3477.378492418365,2.0008156299591064,2.300583619943065,4,8,arena|buffering|fusion|host|integrated|transactions,8,0,,unchanged
+agent,arena,checked,peak_gib,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008232593536377,2.0005836199430647,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+agent,hardware,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.000993735620894661,0.000971127828687024,3988.303304600847,2.0008156299591064,2.005865499439654,4,8,arena|buffering|hardware_aware|integrated|transactions,8,0,,unchanged
+agent,quant,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,6.668491913419913e-05,4.764476398255724e-05,3999.3632670789457,2.000499725341797,2.0003184171471973,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+agent,cta,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0009507379525079365,0.0009361093810795751,3988.7486214436253,2.0008156299591064,2.0056415581046583,4,8,arena|buffering|cuda|fusion|hardware_aware|integrated|joint|transactions,8,0,,ttft_ms|tpot_ms|output_tps|elapsed_ms
+agent,paged,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.00011170811714862913,9.177203403165635e-05,3998.8298397171366,2.0008158683776855,2.0005852513509033,4,8,arena|buffering|fusion|integrated|paged|transactions,8,0,,unchanged
+agent,cuda,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0036111678574083693,0.0035914312548109674,3974.9901175417076,2.0008556842803955,2.012583619943065,4,8,arena|buffering|cuda|fusion|integrated|transactions,8,0,,unchanged
+agent,auto_prefix,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+agent,vision,unsupported,,,,,,,,,,,,missing or incompatible parent,still_unsupported
+agent,lora,checked,peak_gib,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.000819444656372,2.0005836199430647,4,8,arena|buffering|fusion|inputs|integrated|transactions,8,0,,newly_supported
+agent,sampling,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+agent,speculation,checked,peak_gib,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0009377002716064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|speculation|transactions,8,0,,newly_supported
+agent,layers,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.0001669564885887446,0.0001430925897141222,3998.201878159315,2.0012047290802,2.0008994652573735,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+agent,graph,checked,ttft_ms|output_tps|elapsed_ms,2.0002825341717063,9.17304755905235e-05,999.9036756355481,2.0008156299591064,8.000770669149832,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+agent,formats,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+agent,lifetime,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+agent,locality,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+agent,pipeline,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+agent,network,unsupported,,,,,,,,,,,,experiment requires static Planner inputs,still_unsupported
+agent,no_fusion,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00011967902623953823,9.226242364235304e-05,3998.7990761013784,2.0008156299591064,2.000600642280728,4,8,arena|buffering|integrated|transactions,8,0,,unchanged
+agent,no_events,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+agent,no_transactions,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated,8,0,,unchanged
+agent,no_buffering,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00011027948051948051,9.166129870141759e-05,3998.8367685051494,2.0008156299591064,2.0005817849350653,4,8,arena|fusion|integrated|transactions,8,0,,unchanged
+agent,no_network,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+agent,sidecar,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|transactions,8,0,,unchanged
+agent,tensors,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|tensors|transactions,8,0,,new_test
+agent,ledger,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.03211116785740837,0.03609173047559011,3628.8031570363423,2.0008156299591064,2.2045836199430644,4,8,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+agent,shadow,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+agent,cache_state,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.00010904006520057718,2.0382343203463257e-06,3999.7340704502385,2.0008156299591064,2.000132973615284,4,8,arena|buffering|cache_state|fusion|integrated|transactions,8,0,,new_test
+agent,staged,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.002286215484952381,0.002267236553696872,3972.9129540787635,2.0008156299591064,2.013635861764063,4,8,arena|buffering|fusion|integrated|staged|transactions,8,0,,new_test
+agent,joint,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.0009507379525079365,0.0009361093810795751,3988.7486214436253,2.0008156299591064,2.0056415581046583,4,8,arena|buffering|fusion|hardware_aware|integrated|joint|transactions,8,0,,new_test
+agent,operators,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.010782839114805194,0.0010140008789032429,3950.8551102874917,2.0008156299591064,2.0248781027603577,4,8,arena|buffering|fusion|integrated|operators|transactions,8,0,,new_test
+agent,access,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,access|arena|buffering|fusion|integrated|transactions,8,0,,new_test
+agent,timeline,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+agent,reserved,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,8,0,,new_test
+agent,simultaneous,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|ledger|lifetimes|tensors|transactions,8,0,,new_test
+agent,paths,checked,,0.00011116785740836939,9.173047559007941e-05,3998.833100626747,2.0008156299591064,2.000583619943063,4,8,arena|buffering|fusion|integrated|ledger|transactions,8,0,,new_test
+agent,feedback,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.10011130084442137,0.10009186346260313,3076.231613572197,2.0008156299591064,2.6005844178651425,4,8,arena|buffering|feedback|fusion|host|integrated|transactions,8,0,,new_test
+agent,snapshots,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|snapshots|transactions,8,0,,new_test
+agent,control,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+agent,billing,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+agent,exact,checked,,0.00011116785740836939,9.173047559007941e-05,3998.8331006267435,2.0008156299591064,2.0005836199430647,4,8,arena|buffering|fusion|integrated|transactions,8,0,,new_test
+agent,combo,checked,ttft_ms|tpot_ms|output_tps|peak_gib|elapsed_ms,0.004977538266320346,0.004463415600392496,3962.7697542634105,2.0008556842803955,2.0187900120598905,4,8,access|arena|buffering|cache_state|cuda|events|fusion|hardware_aware|integrated|joint|operators|staged|tensors|transactions,8,0,,new_test
+agent,charged_timeline,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.03211116785740837,0.03409173047559033,3638.706268632698,2.0008156299591064,2.198583619943065,4,8,arena|buffering|fusion|integrated|ledger|tensors|transactions,8,0,,new_test
+agent,host_stream,checked,ttft_ms|tpot_ms|output_tps|elapsed_ms,0.10011116785740837,0.0,3477.7937958541906,2.0008156299591064,2.3003088939708394,4,8,arena|buffering|fusion|host|integrated|transactions,8,0,,new_test

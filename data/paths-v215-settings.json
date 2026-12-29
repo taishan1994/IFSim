@@ -1,0 +1,463 @@
+{
+  "defaults": {
+    "integrated": false
+  },
+  "priced": {
+    "integrated": true
+  },
+  "kernel": {
+    "integrated": {
+      "kernel_us": 2
+    }
+  },
+  "host": {
+    "integrated": {
+      "host": {
+        "schedule_us": 100
+      }
+    }
+  },
+  "arena": {
+    "integrated": {
+      "arena": {
+        "allocations": [
+          {
+            "storage": "temporary",
+            "start": 0,
+            "end": 1,
+            "bytes": 8192
+          }
+        ]
+      }
+    }
+  },
+  "hardware": {
+    "integrated": true,
+    "performance_model": "hardware_aware"
+  },
+  "quant": {
+    "integrated": true,
+    "quant": "fp8"
+  },
+  "cta": {
+    "integrated": true,
+    "cuda": {
+      "cta_schedule": true
+    }
+  },
+  "paged": {
+    "integrated": true,
+    "attention_backend": "paged",
+    "block": 8
+  },
+  "cuda": {
+    "integrated": true,
+    "cuda": {
+      "cuda_graph": true,
+      "launch_us": 1,
+      "replay_us": 0.5,
+      "capture_us": 3,
+      "graph_pool": "private",
+      "graph_extra_bytes": 4096
+    }
+  },
+  "auto_prefix": {
+    "integrated": {
+      "prefix": {
+        "tokens": 8,
+        "pages": 8
+      }
+    },
+    "block": 8
+  },
+  "vision": {
+    "integrated": true,
+    "experiment": {
+      "multimodal": {
+        "vision": {
+          "height": 32,
+          "width": 32,
+          "patch": 8,
+          "merge": 2,
+          "hidden": 32,
+          "layers": 2
+        }
+      }
+    }
+  },
+  "lora": {
+    "integrated": true,
+    "experiment": {
+      "multimodal": {
+        "adapters": [
+          {
+            "id": "l",
+            "rank": 4
+          }
+        ]
+      }
+    }
+  },
+  "sampling": {
+    "integrated": true,
+    "experiment": {
+      "output_path": {
+        "top_k": 8,
+        "top_p": 0.9,
+        "detokenize_tps": 10000
+      }
+    }
+  },
+  "speculation": {
+    "integrated": true,
+    "experiment": {
+      "speculation": {
+        "k": 2,
+        "acceptance": 1
+      }
+    }
+  },
+  "layers": {
+    "integrated": true,
+    "experiment": {
+      "architecture": {
+        "layers": [
+          {
+            "attention": "gqa",
+            "ffn": "dense",
+            "geometry": {
+              "intermediate": 512
+            }
+          },
+          {
+            "attention": "gqa",
+            "ffn": "dense",
+            "geometry": {
+              "intermediate": 512
+            }
+          }
+        ]
+      }
+    }
+  },
+  "graph": {
+    "integrated": true,
+    "experiment": {
+      "graph": {
+        "prefill": [
+          {
+            "id": "n",
+            "ms": 2
+          }
+        ]
+      }
+    }
+  },
+  "formats": {
+    "integrated": true,
+    "experiment": {
+      "formats": {
+        "tensors": [
+          {
+            "name": "x",
+            "shape": [
+              256,
+              512
+            ],
+            "source": "bf16",
+            "wire": "int8",
+            "target": "bf16",
+            "resident": true
+          }
+        ]
+      }
+    }
+  },
+  "lifetime": {
+    "integrated": true,
+    "experiment": {
+      "lifetime": {
+        "allocations": [
+          {
+            "storage": "tmp",
+            "start": 0,
+            "end": 1,
+            "bytes": 8192
+          }
+        ]
+      }
+    }
+  },
+  "locality": {
+    "integrated": true,
+    "experiment": {
+      "locality": {
+        "kernels": [
+          {
+            "reads": {
+              "table": 65536
+            },
+            "writes": {
+              "out": 65536
+            }
+          }
+        ],
+        "l2_bytes": 8192
+      }
+    }
+  },
+  "pipeline": {
+    "integrated": true,
+    "experiment": {
+      "pipeline": {
+        "batches": [
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "network": {
+    "integrated": true,
+    "experiment": {
+      "network": {
+        "flows": [
+          {
+            "id": "f",
+            "bytes": 1024,
+            "paths": [
+              [
+                "direct"
+              ]
+            ]
+          }
+        ],
+        "links": {
+          "direct": 10
+        }
+      }
+    }
+  },
+  "no_fusion": {
+    "integrated": {
+      "fusion": false
+    }
+  },
+  "no_events": {
+    "integrated": {
+      "events": false
+    }
+  },
+  "no_transactions": {
+    "integrated": {
+      "transactions": false
+    }
+  },
+  "no_buffering": {
+    "integrated": {
+      "buffering": false
+    }
+  },
+  "no_network": {
+    "integrated": {
+      "network": false
+    }
+  },
+  "sidecar": {
+    "integrated": true,
+    "theory": {
+      "events": {
+        "nodes": [
+          {
+            "id": "z",
+            "ms": 100
+          }
+        ]
+      }
+    }
+  },
+  "tensors": {
+    "integrated": {
+      "tensors": {
+        "alignment": 8192
+      }
+    }
+  },
+  "ledger": {
+    "integrated": {
+      "ledger": {
+        "mode": "charge",
+        "launch_us": 2
+      }
+    }
+  },
+  "shadow": {
+    "integrated": {
+      "ledger": {
+        "mode": "shadow",
+        "launch_us": 2
+      }
+    }
+  },
+  "cache_state": {
+    "integrated": {
+      "transactions": {
+        "l2_bytes": 1048576,
+        "state": "cold"
+      }
+    }
+  },
+  "staged": {
+    "integrated": {
+      "buffering": {
+        "staged": true,
+        "latency_us": 0.1,
+        "queue_depth": 2
+      }
+    }
+  },
+  "joint": {
+    "integrated": {
+      "fusion": {
+        "joint": true
+      }
+    },
+    "performance_model": "hardware_aware"
+  },
+  "operators": {
+    "integrated": {
+      "operators": {
+        "sfu_gops": 1
+      }
+    }
+  },
+  "access": {
+    "integrated": {
+      "access": true
+    }
+  },
+  "timeline": {
+    "integrated": {
+      "timeline": true
+    }
+  },
+  "reserved": {
+    "integrated": {
+      "arena": {
+        "mode": "reserved"
+      }
+    }
+  },
+  "simultaneous": {
+    "integrated": {
+      "arena": {
+        "mode": "simultaneous"
+      }
+    }
+  },
+  "paths": {
+    "integrated": {
+      "network": {
+        "links": {
+          "up": 0.01,
+          "down": 0.02
+        },
+        "paths": [
+          {
+            "kind": "*",
+            "links": [
+              "up",
+              "down"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "feedback": {
+    "integrated": {
+      "host": {
+        "feedback": "sync",
+        "sample_us": 100,
+        "top_k": 8
+      }
+    }
+  },
+  "snapshots": {
+    "integrated": {
+      "snapshots": {
+        "interval": 8
+      }
+    }
+  },
+  "control": {
+    "integrated": {
+      "control": {
+        "chunks": [
+          4,
+          16
+        ],
+        "prior_qps": 1000
+      }
+    }
+  },
+  "billing": {
+    "integrated": true,
+    "billing": {
+      "watts": 100,
+      "hourly": 2
+    }
+  },
+  "exact": {
+    "integrated": true,
+    "exact_decode": true
+  },
+  "combo": {
+    "integrated": {
+      "tensors": true,
+      "operators": {
+        "sfu_gops": 20
+      },
+      "access": true,
+      "transactions": {
+        "l2_bytes": 1234567,
+        "state": "cold"
+      },
+      "buffering": {
+        "staged": true
+      },
+      "fusion": {
+        "joint": true
+      }
+    },
+    "performance_model": "hardware_aware",
+    "cuda": {
+      "cuda_graph": true,
+      "launch_us": 1,
+      "replay_us": 0.5,
+      "capture_us": 3,
+      "graph_pool": "private",
+      "graph_extra_bytes": 4096
+    },
+    "exact_decode": true
+  },
+  "charged_timeline": {
+    "integrated": {
+      "ledger": {
+        "mode": "charge",
+        "launch_us": 1,
+        "allocate_us": 1
+      },
+      "timeline": true,
+      "tensors": true
+    }
+  },
+  "host_stream": {
+    "integrated": {
+      "host": {
+        "stream_tokens": 2,
+        "detokenize_us": 50
+      }
+    }
+  }
+}
