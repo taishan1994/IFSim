@@ -88,3 +88,19 @@ class V41Tests(TestCase):
                            scenario=Scenario(l2_reuse=r))["mla_prefill"] for r in (1,0)]
         self.assertEqual(a[2]["pairs"],b[2]["pairs"])
         self.assertLess(a[0].hbm_bytes,b[0].hbm_bytes)
+
+    def test_round_operator_work_is_opt_in_and_conserved(self):
+        kwargs = dict(OPTIONS, requests=[Request("A",256,2),Request("B",256,2)])
+        from ifsim.planner.evaluate import trace_operator_work
+        with trace_operator_work():
+            traced = predict(MODEL, Plan(tp=4,batch=2), **kwargs)
+        plain = predict(MODEL, Plan(tp=4,batch=2), **kwargs)
+        self.assertEqual(plain.elapsed_ms, traced.elapsed_ms)
+        for a,b in zip(plain.timeline,traced.timeline,strict=True):
+            self.assertEqual(a["ops_ms"], b["ops_ms"])
+            w = b["work"]
+            self.assertNotIn("expert_down.traffic_bytes", a["work"])
+            self.assertGreater(w["expert_down.tensor_ms"],0)
+            for suffix,total in ((".traffic_bytes","modeled_hbm_bytes"),(".flops","flops")):
+                self.assertAlmostEqual(sum(v for k,v in w.items() if k.endswith(suffix)),
+                                       w[total], delta=1)

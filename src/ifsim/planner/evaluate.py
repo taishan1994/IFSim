@@ -1,6 +1,8 @@
 """Static batches and continuous replay with serial pipeline stages."""
 
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from math import ceil, fsum
@@ -75,6 +77,19 @@ from ..execution_engine.compiler import (
     compile_phase,
     cache_conversion as cache_conversion,
 )
+
+
+_operator_work = ContextVar("ifsim_operator_work", default=False)
+
+
+@contextmanager
+def trace_operator_work(enabled=True):
+    """Retain per-operator resource counters for continuous rounds in this context."""
+    token = _operator_work.set(enabled)
+    try:
+        yield
+    finally:
+        _operator_work.reset(token)
 
 
 @extended_predict
@@ -627,6 +642,7 @@ def predict(
 
     layer_usage = {}
     ledger = Ledger(states, storage, used, audit if custom else None, layer_usage)
+    operator_work = _operator_work.get()
     phase = compile_phase(
         ledger,
         graph=graph,
@@ -649,6 +665,7 @@ def predict(
         head_key=head_key,
         gather_logits=gather_logits,
         kernel_details=kernel_details,
+        operator_work=operator_work,
         default=default,
         position_shards=position_shards,
         dtype=dtype,
@@ -1188,7 +1205,7 @@ def predict(
                 **({"inputs": action.bill} if auxiliary else {}),
                 **({"_stage_memory": local} if pooled else {}),
                 **({"kernels": selected} if selected else {}),
-                work={k: v for k, v in work.items() if "." not in k},
+                work={k: v for k, v in work.items() if operator_work or "." not in k},
             )
 
         # The cost of a plain continuous round depends on lane shapes and owned

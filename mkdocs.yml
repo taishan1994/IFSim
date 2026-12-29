@@ -78,6 +78,7 @@ nav:
   - 部署分析:
       - 模型、硬件与精度: config.md
       - DeepSeek-V4.1-Flash-1017 PRO 6000 TP4 搜索: deepseek-v41-pro6000.md
+      - DeepSeek-V4.1-Flash 推理性能瓶颈分析: deepseek-v41-bottleneck.md
       - DeepSeek-V4.1-Flash 大算子计价与端到端耗时: deepseek-v41-cost-model.md
       - DeepSeek 历史图表（v2.24.48）: deepseek-v41-legacy.md
       - 量化、反量化与混合精度: precision.md

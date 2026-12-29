@@ -2,6 +2,8 @@
 
 本页为 IFSim v2.24.49 的纯理论预测。搜索使用通用 Planner 的 Continuous Batching 逐请求事件回放。仅计算文本推理。所有时间和吞吐均未经过实机校准。
 
+详见 [C=5 和 C=25 端到端瓶颈分析](deepseek-v41-bottleneck.md)，包含逐算子归因、长尾延迟和资源敏感性。
+
 ## 搜索结果
 
 <!-- p0:begin -->

@@ -105,6 +105,7 @@ def compile_phase(
     head_key,
     gather_logits,
     kernel_details,
+    operator_work=False,
     default,
     position_shards,
     dtype,
@@ -291,6 +292,10 @@ def compile_phase(
                 memory_us = max(
                     resources.get(k, 0) for k in ("l2", "smem", "hbm", "gather")
                 )
+                if operator_work:
+                    work[op.name + ".traffic_bytes"] += count * traffic
+                    work[op.name + ".tensor_ms"] += count * resources["tensor"] / 1000
+                    work[op.name + ".bound_" + estimate["dominant"] + "_ms"] += count * us / 1000
                 work["ideal_local_ms"] += count * cost.us / 1000
                 work["bound_" + estimate["dominant"] + "_ms"] += count * us / 1000
                 for level in ("hbm", "l2", "smem"):
