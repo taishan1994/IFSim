@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="286" viewBox="0 0 960 286" role="img"><title>Dispatch · 分发与重排</title><desc>EP=1 时跨卡分发为零，每行仍需读写 BF16 向量和处理 4 字节偏移。</desc>
+<rect width="960" height="286" rx="14" fill="#f6f9fc"/>
+<text x="24" y="38" text-anchor="start" fill="#067465" font-size="22" font-weight="700" font-family="Segoe UI,Microsoft YaHei,sans-serif">15   Dispatch · 分发与重排</text>
+<text x="934" y="37" text-anchor="end" fill="#142d43" font-size="15" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">IFSim    /    V4.1 FLASH    ·    TP4</text>
+<rect x="24" y="99.0" width="198" height="56" rx="7" fill="white" stroke="#067465" stroke-width="1.4"/>
+<text x="123" y="133.0" text-anchor="middle" fill="#067465" font-size="17" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">Token 与专家 ID</text>
+<path d="M222 127.0 H242 V127" fill="none" stroke="#142d43" stroke-width="1.6"/>
+<rect x="262" y="99.0" width="198" height="56" rx="7" fill="white" stroke="#067465" stroke-width="1.4"/>
+<text x="361" y="133.0" text-anchor="middle" fill="#067465" font-size="17" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">展开为 6T 行</text>
+<path d="M242 127 V127.0 H254" fill="none" stroke="#142d43" stroke-width="1.6"/><path d="M253 122.0l8 5 -8 5Z" fill="#142d43"/>
+<path d="M460 127.0 H480 V127" fill="none" stroke="#142d43" stroke-width="1.6"/>
+<rect x="500" y="99.0" width="198" height="56" rx="7" fill="white" stroke="#067465" stroke-width="1.4"/>
+<text x="599" y="133.0" text-anchor="middle" fill="#067465" font-size="17" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">按专家重排</text>
+<path d="M480 127 V127.0 H492" fill="none" stroke="#142d43" stroke-width="1.6"/><path d="M491 122.0l8 5 -8 5Z" fill="#142d43"/>
+<path d="M698 127.0 H718 V127" fill="none" stroke="#142d43" stroke-width="1.6"/>
+<rect x="738" y="99.0" width="198" height="56" rx="7" fill="white" stroke="#067465" stroke-width="1.4"/>
+<text x="837" y="133.0" text-anchor="middle" fill="#067465" font-size="17" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">分组输入</text>
+<path d="M718 127 V127.0 H730" fill="none" stroke="#142d43" stroke-width="1.6"/><path d="M729 122.0l8 5 -8 5Z" fill="#142d43"/>
+<rect x="24" y="206" width="912" height="60" rx="8" fill="#142d43"/>
+<text x="480" y="243" text-anchor="middle" fill="white" font-size="19" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">J = 6T     B重排 = J(4H + 4)     t = R重排 + t跨卡</text>
+</svg>

@@ -15,8 +15,8 @@ IFSim 1.2 读取原始 [text_config](https://huggingface.co/Qwen/Qwen3.8-27B/blo
 <!-- b200-report -->
 
 ```bash
-ifsim analyze examples/qwen3.8-27b --device b200 --prompt 8192 --output 1
-python examples/qwen3.8-27b/b200_report.py
+ifsim analyze examples/models/qwen3.8-27b --device b200 --prompt 8192 --output 1
+python examples/models/qwen3.8-27b/b200_report.py
 ```
 
 第二条命令用当前源码重算并校验每个算子，将 CSV 写在脚本旁。表格不含分词、调度、内核启动、采样和数据传输等服务开销。
@@ -26,8 +26,8 @@ python examples/qwen3.8-27b/b200_report.py
 沿用上面的 BF16 参数。首个 Token 来自 Prefill，之后执行 1023 次 Decode。平均 TPOT 是这些间隔的算术平均值，不含首个 Token 的等待时间。
 
 ```bash
-ifsim analyze examples/qwen3.8-27b --device b200 --batch 1 --prompt 8192 --output 1024 --exact-decode
-python examples/qwen3.8-27b/b200_decode.py
+ifsim analyze examples/models/qwen3.8-27b --device b200 --batch 1 --prompt 8192 --output 1024 --exact-decode
+python examples/models/qwen3.8-27b/b200_decode.py
 ```
 
 第二条命令在示例目录生成逐步明细 b200-8192-1024-steps.csv 与按算子汇总的 b200-8192-1024-ops.csv。逐步明细只累计一次 Prefill。
@@ -84,14 +84,14 @@ NVFP4      KN/2 + KN/16 + 4
 
 平均其他流量 917,879,812 字节来自逐步计算，包含历史 KV、状态及激活。INT4 与 NVFP4 的权重数据同为 12.811 GB，缩放分别约 0.400 GB 和 1.601 GB。若 INT4 每步多出的解包等开销比 NVFP4 高出 0.156 ms 以上，其理论优势就会消失。
 
-运行 `python examples/qwen3.8-27b/b200_precision.py` 生成 b200-8192-1024-precision.csv。1.3 脚本直接调用通用 Planner 的 exact_decode，逐项核对 1023 步。可用 `--quant` 复现，独立反量化和 Prefill 对比见[量化手册](precision.md)。
+运行 `python examples/models/qwen3.8-27b/b200_precision.py` 生成 b200-8192-1024-precision.csv。1.3 脚本直接调用通用 Planner 的 exact_decode，逐项核对 1023 步。可用 `--quant` 复现，独立反量化和 Prefill 对比见[量化手册](precision.md)。
 
 ## 运行一次分析
 
 ```bash
-ifsim analyze examples/qwen3.8-27b --prompt 8192 --output 128
-ifsim predict examples/qwen3.8-27b --prompt 8192 --output 128 --tp 4
-ifsim search examples/qwen3.8-27b --cards 8 --per-node 4 --node-gbs 100 --gpu-gbs 50 --batches 1 4 8
+ifsim analyze examples/models/qwen3.8-27b --prompt 8192 --output 128
+ifsim predict examples/models/qwen3.8-27b --prompt 8192 --output 128 --tp 4
+ifsim search examples/models/qwen3.8-27b --cards 8 --per-node 4 --node-gbs 100 --gpu-gbs 50 --batches 1 4 8
 ```
 
 前两条使用 H100、BF16、单请求、每卡预留 2 GiB。第三条是假设的两机八卡，带宽单位 GB/s，搜索同时考虑 TP、PP、DP。EP 固定为 1。
@@ -119,7 +119,7 @@ ifsim search examples/qwen3.8-27b --cards 8 --per-node 4 --node-gbs 100 --gpu-gb
 ```python
 from ifsim import Model, Plan, gdn, gated_gqa, analyze
 
-m = Model.from_hf("examples/qwen3.8-27b")
+m = Model.from_hf("examples/models/qwen3.8-27b")
 p = Plan(tp=4, pp=2, batch=2)
 for block in (gdn, gated_gqa):
     for op in block(m, p, 8193, decode=True):

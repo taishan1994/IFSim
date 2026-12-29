@@ -20,13 +20,13 @@ P、D 使用独立设备池时，参阅[跨池异步传输与 Decode 持续补�
 
 [![B200 四请求时间线及第七轮算子耗时推导](continuous-b200.png)](continuous-b200.png)
 
-图中横轴按实际理论耗时缩放。沿第 7 轮向下看，A 和 B 共处理 260 行，仅输出 2 个 Token。第 7 轮所有算子合计用时 7.847 ms，调度器据此确定第 8 轮开始时刻。可在安装 IFSim、Pillow 和微软雅黑字体后运行 `python examples/qwen3.8-27b/draw_continuous.py` 重新生成此图。
+图中横轴按实际理论耗时缩放。沿第 7 轮向下看，A 和 B 共处理 260 行，仅输出 2 个 Token。第 7 轮所有算子合计用时 7.847 ms，调度器据此确定第 8 轮开始时刻。可在安装 IFSim、Pillow 和微软雅黑字体后运行 `python examples/models/qwen3.8-27b/draw_continuous.py` 重新生成此图。
 
 [逐算子拆解第 7 轮](round7.md)列出了 A 和 B 的独立状态、共享投影维度、每次计算和访存时间，以及分开执行的对照结果。
 
 ## 单卡 B200 案例
 
-Qwen3.8-27B，BF16 权重与缓存，单副本 2 个槽位，每轮最多 768 行，每请求 Prefill 最多 512 行，KV 页长 16，GDN 内部块长 64，每卡预留 2 GiB。仓库中的 `examples/qwen3.8-27b/arrivals.json` 如下。
+Qwen3.8-27B，BF16 权重与缓存，单副本 2 个槽位，每轮最多 768 行，每请求 Prefill 最多 512 行，KV 页长 16，GDN 内部块长 64，每卡预留 2 GiB。仓库中的 `examples/models/qwen3.8-27b/arrivals.json` 如下。
 
 ```json
 [
@@ -40,7 +40,7 @@ Qwen3.8-27B，BF16 权重与缓存，单副本 2 个槽位，每轮最多 768 �
 在仓库根目录运行下面的命令。把 `priority` 换成 `fcfs` 即可复现先到先服务的对照组。
 
 ```bash
-ifsim predict examples/qwen3.8-27b --device b200 --batch 2 --requests examples/qwen3.8-27b/arrivals.json --prefill-chunk-size 512 --max-num-batched-tokens 768 --block 16 --scheduling-policy priority
+ifsim predict examples/models/qwen3.8-27b --device b200 --batch 2 --requests examples/models/qwen3.8-27b/arrivals.json --prefill-chunk-size 512 --max-num-batched-tokens 768 --block 16 --scheduling-policy priority
 ```
 
 | 理论指标 | 先到先服务 | 优先级抢占 |
@@ -122,7 +122,7 @@ import json
 from pathlib import Path
 from ifsim import DEVICES, Model, Plan, analyze, predict, search
 
-root = Path("examples/qwen3.8-27b")
+root = Path("examples/models/qwen3.8-27b")
 model = Model.from_hf(root)
 trace = json.loads((root / "arrivals.json").read_text())
 opts = dict(device=DEVICES["b200"], requests=trace, scheduling_policy="priority",

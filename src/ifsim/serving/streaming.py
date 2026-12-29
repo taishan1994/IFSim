@@ -52,7 +52,7 @@ def replay(
         spec.verify_price = verify_price
 
     def count(n):
-        return ceil(min(model.window or n, n) / block)
+        return ceil(n / block) if model.o_groups else ceil(min(model.window or n, n) / block)
 
     def pages(j):
         if not dynamic:
@@ -441,7 +441,7 @@ def replay(
                         dynamic
                         and limit is not None
                         and (
-                            not model.window
+                            model.o_groups or not model.window
                             or model.window > (limit - required[i] + pages(j)) * block
                         )
                     ):

@@ -123,7 +123,7 @@ class ContextTests(unittest.TestCase):
         self.assertGreater(r.timeline[-1]["cuda"]["pool_bytes"], 0)
 
     def test_qwen_recurrence_stays_local(self):
-        m = Model.from_hf(ROOT/"examples/qwen3.8-27b")
+        m = Model.from_hf(ROOT/"examples/models/qwen3.8-27b")
         r = predict(m, Plan(cp=2), prompt=32, output=2)
         base = predict(m, prompt=32, output=2)
         self.assertEqual(base.prefill_ms["delta_chunk"], r.prefill_ms["delta_chunk"])

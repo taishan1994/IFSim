@@ -1,6 +1,6 @@
 """Regenerate independent path controls and audit committed Planner clocks.
 
-python examples/path_matrix.py --output build/paths.csv
+python examples/planner/path_matrix.py --output build/paths.csv
 """
 
 import argparse

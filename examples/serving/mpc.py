@@ -8,10 +8,10 @@ from ifsim import DEVICES, Model, Plan, TrafficConfig, predict, search
 
 
 def read(name):
-    return json.loads(Path("examples", name + ".json").read_text(encoding="utf8"))
+    return json.loads(Path("examples/serving", name + ".json").read_text(encoding="utf8"))
 
 
-model = Model.from_hf("examples/qwen3.8-27b")
+model = Model.from_hf("examples/models/qwen3.8-27b")
 traffic = TrafficConfig(**read("role-traffic"))
 policies = read("mpc-policies")
 options = {

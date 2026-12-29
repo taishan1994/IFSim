@@ -54,7 +54,7 @@ class Redistribution(unittest.TestCase):
         self.assertEqual(sum(x["bytes"] for x in e["flows"]), e["bytes"])
 
     def test_recurrent_state(self):
-        model = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/qwen3.8-27b")
+        model = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/models/qwen3.8-27b")
         for tokens in (17, 513):
             event = reshard_kv(model, Plan(tp=2), Plan(tp=4, cp=2), tokens)
             self.assertEqual(event["state_bytes"], 309854208)

@@ -13,7 +13,7 @@
 ```python
 from ifsim import DEVICES, Model, Plan, predict, sensitivity
 
-m = Model.from_hf("examples/deepseek-v32")
+m = Model.from_hf("examples/models/deepseek-v32")
 p = Plan(tp=8)
 opts = dict(device=DEVICES["b200"], quant="fp8", kv_dtype="bf16", block=16,
             prompt=8192, output=1024, sliding_window=4096,
@@ -124,7 +124,7 @@ $$
 
 ## 4. B200 十组理论对照
 
-运行 `python examples/deepseek-v32/dsa_costs.py`，结果写到同目录的 `b200-dsa-costs.csv`。下表使用相同的 61 层模型和 1023 次逐步 Decode。Bitonic 与 Radix 分别相对第一行启用。后续从 Radix 逐项增加成本，最后三行均相对流式加同步的情景改变一项。
+运行 `python examples/models/deepseek-v32/dsa_costs.py`，结果写到同目录的 `b200-dsa-costs.csv`。下表使用相同的 61 层模型和 1023 次逐步 Decode。Bitonic 与 Radix 分别相对第一行启用。后续从 Radix 逐项增加成本，最后三行均相对流式加同步的情景改变一项。
 
 | 情景 | TTFT ms | TPOT ms | 输出 tok/s |
 | --- | ---: | ---: | ---: |
@@ -148,7 +148,7 @@ $$
 ## 5. 搜索与核对
 
 ```bash
-ifsim search examples/deepseek-v32 --device b200 --cards 8 --batches 1 --prompt 8192 --output 1024 --quant fp8 --block 16 --performance-model hardware_aware --attention-backend split_kv --kv-splits 16 --sliding-window 4096 --dsa-layout recent --dsa-fusion-sizes 4 16 --dsa-fusion-modes streaming materialized --dsa-sort radix --dsa-transaction-bytes 256 --dsa-gather-latency-ns 200 --dsa-gather-parallelism 256 --dsa-barrier-ns 10
+ifsim search examples/models/deepseek-v32 --device b200 --cards 8 --batches 1 --prompt 8192 --output 1024 --quant fp8 --block 16 --performance-model hardware_aware --attention-backend split_kv --kv-splits 16 --sliding-window 4096 --dsa-layout recent --dsa-fusion-sizes 4 16 --dsa-fusion-modes streaming materialized --dsa-sort radix --dsa-transaction-bytes 256 --dsa-gather-latency-ns 200 --dsa-gather-parallelism 256 --dsa-barrier-ns 10
 ```
 
 `search` 同时搜索并行策略和融合参数，检查全局请求数后再比较。固定 TP 时可以用 `sensitivity` 单独扫描排序、事务粒度、并行段数和同步参数。默认 Decode 采用代表性位置计时，跨 K 或跨页细节用 `--exact-decode` 核对。

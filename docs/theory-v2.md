@@ -26,11 +26,11 @@ print(x.ttft_ms, t["mesh"]["ms"], t["verification"]["checks"])
 - `tensors → fusion → events → arena` 依次描述张量、选择连续融合组、回放事件、追踪分配。另一条链路 `collective → mesh` 在逐轮流量上调度共享链路。不同报告的绝对时钟按各自输入定义。
 - 可省略任意独立分析项。没有显式缓存轨迹时不猜测 L2 命中率。功率、流量、发射率、接受率和服务时间均为条件输入。
 - `verification` 的 checked 仅代表对应恒等式成立。skipped 表示没有执行。检查通过无法证明硬件预测误差。跨版本对比请固定设备、模型、输入、随机种子和同一统计窗口。
-- 一键复现用 `python examples/theory_v2.py`。全部版本专项回归用 `python -m unittest discover -s tests -p test_theory_v2.py`。
+- 一键复现用 `python examples/planner/theory_v2.py`。全部版本专项回归用 `python -m unittest discover -s tests -p test_theory_v2.py`。
 
 ### B200 闭环示例
 
-在仓库根目录运行 `python examples/theory_v2.py --b200`。单卡 B200，Qwen3.8-27B，输入 8192，输出 1024，KV BF16，理想 Roofline。每个并发 C 运行 10C 个请求。chunk 为 8192，每轮 token 预算 16384，TTFT ≤ 2000 ms，逐请求平均 TPOT ≤ 30 ms，零违约。下表为理论值，吞吐包含首 token 及 Prefill 时间。
+在仓库根目录运行 `python examples/planner/theory_v2.py --b200`。单卡 B200，Qwen3.8-27B，输入 8192，输出 1024，KV BF16，理想 Roofline。每个并发 C 运行 10C 个请求。chunk 为 8192，每轮 token 预算 16384，TTFT ≤ 2000 ms，逐请求平均 TPOT ≤ 30 ms，零违约。下表为理论值，吞吐包含首 token 及 Prefill 时间。
 
 |quant 预设|并发|最大 TTFT (ms)|最大逐请求平均 TPOT (ms)|输出 token/s|
 |---|---:|---:|---:|---:|
@@ -121,4 +121,4 @@ INT8 和 INT4 使用默认低位权重、BF16 激活预设，FP8 和 NVFP4 使�
 
 ## v2.8.0 跨模块守恒、版本差异和交互分析
 
-`theory={'interactions':{'axes':{'batch':[1,2],'output':[2,8]}},'verification':{'strict':True}}` 逐组合复算，返回全网格以及每对轴的首两级差分 f11 − f10 − f01 + f00，其余轴固定首级。verification 可传 baseline 指标字典计算新值减旧值。检查关键路径、依赖、瞬时容量、服务量积分、传输、权重、融合、回收、请求与吞吐分母。strict 遇到失败抛错；跳过项不代表通过。A 表示结构量，B 为硬件条件界，C 为给定策略仿真，D 为随机假设。完整运行见[示例](https://github.com/taishan1994/IFSim/blob/main/examples/theory_v2.py)。
+`theory={'interactions':{'axes':{'batch':[1,2],'output':[2,8]}},'verification':{'strict':True}}` 逐组合复算，返回全网格以及每对轴的首两级差分 f11 − f10 − f01 + f00，其余轴固定首级。verification 可传 baseline 指标字典计算新值减旧值。检查关键路径、依赖、瞬时容量、服务量积分、传输、权重、融合、回收、请求与吞吐分母。strict 遇到失败抛错；跳过项不代表通过。A 表示结构量，B 为硬件条件界，C 为给定策略仿真，D 为随机假设。完整运行见[示例](https://github.com/taishan1994/IFSim/blob/main/examples/planner/theory_v2.py)。

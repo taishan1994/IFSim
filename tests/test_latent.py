@@ -6,7 +6,7 @@ from ifsim import (AttentionConfig, DEVICES, Model, Plan, PROFILES, Request, Sce
                    analyze, latent_cost, predict, search, sensitivity)
 from ifsim.schedule import Incompatible
 
-SPARSE = Model.from_hf(Path(__file__).resolve().parents[1]/"examples"/"deepseek-v32")
+SPARSE = Model.from_hf(Path(__file__).resolve().parents[1]/"examples"/"models"/"deepseek-v32")
 DENSE = replace(SPARSE, index_dim=0, index_top=0, index_heads=0)
 GPU = DEVICES["b200"]
 HW = GPU.hardware()

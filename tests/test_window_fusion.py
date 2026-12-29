@@ -8,7 +8,7 @@ from ifsim import (AttentionConfig, DEVICES, Model, Plan, Request, PROFILES,
 from ifsim.sparse import positions
 from ifsim.schedule import Incompatible
 
-DSA = Model.from_hf(Path(__file__).resolve().parents[1]/"examples"/"deepseek-v32")
+DSA = Model.from_hf(Path(__file__).resolve().parents[1]/"examples"/"models"/"deepseek-v32")
 MLA = replace(DSA, index_top=0, index_heads=0, index_dim=0)
 GPU = DEVICES["b200"]
 P = Plan(tp=8)

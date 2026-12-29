@@ -166,7 +166,7 @@ $$
 
 ### 预算算例
 
-[配置](https://github.com/taishan1994/IFSim/blob/main/examples/pd-budget.json) · [复现脚本](https://github.com/taishan1994/IFSim/blob/main/examples/pd_budget.py) · [24 组结果](https://github.com/taishan1994/IFSim/blob/main/examples/pd-budget.csv)
+[配置](https://github.com/taishan1994/IFSim/blob/main/examples/serving/pd-budget.json) · [复现脚本](https://github.com/taishan1994/IFSim/blob/main/examples/serving/pd_budget.py) · [24 组结果](https://github.com/taishan1994/IFSim/blob/main/examples/serving/pd-budget.csv)
 
 8 个同时到达的请求，输入 2048，输出 16，BF16，分块 1024。P 为 B200，假设每卡每小时 4 个计价单位，D 为 H200，每卡每小时 2.5 个单位。库存分别为 2 和 3 张。共享带宽 50 GB/s，单副本收发上限各 40 GB/s，单对端启动 2 μs。D batch=4，P batch 枚举 1 和 2。TTFT ≤ 350 ms，所有输出间隔 ≤ 30 ms。
 
@@ -180,8 +180,8 @@ $$
 表中取 `least_loaded`。2P + 2D 每小时需要 13 个单位，超出预算。最优可行配比 2P + 1D、P batch=1 时，三种路由并列，128 个输出 token 全部达标，最长输出间隔为 15.15 ms，每百万合格 token 成本约 11.16 个单位。将 P batch 提高到 2 后，首 token 变慢，只有 64 个输出 token 计入有效吞吐。
 
 ```bash
-python examples/pd_budget.py
-python -m ifsim search examples/qwen3.8-27b --pd examples/pd-budget.json --device h200 --cards 5 --batches 4 --pd-routings least_loaded earliest_finish round_robin --prompt 2048 --output 16 --prefill-chunk-size 1024 --max-ttft-ms 350 --pd-prefill-batches 1 2 --max-tpot-ms 30 --objective goodput
+python examples/serving/pd_budget.py
+python -m ifsim search examples/models/qwen3.8-27b --pd examples/serving/pd-budget.json --device h200 --cards 5 --batches 4 --pd-routings least_loaded earliest_finish round_robin --prompt 2048 --output 16 --prefill-chunk-size 1024 --max-ttft-ms 350 --pd-prefill-batches 1 2 --max-tpot-ms 30 --objective goodput
 ```
 
 Python 用 `pd_prefill_plans` 枚举 P 端完整 Plan，CLI 也可用 `--pd-prefill-plans` 传入各布局的 JSON 文件。D 端沿用 `tp_sizes`、`pp_sizes`、`dp_sizes`、`ep_sizes`、`cp_sizes`、`pcp_sizes` 和 `dcp_sizes`。`pd_routings` 与 `pd_concurrencies` 分别枚举路由和闭环客户端数。

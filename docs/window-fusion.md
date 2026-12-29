@@ -7,13 +7,13 @@
 以下命令在仓库根目录运行。脚本读取本地 DeepSeek-V3.2 配置，窗口和位置分布均为人为设定的分析情景。模型本身的上下文上限仍生效。
 
 ```bash
-ifsim predict examples/deepseek-v32 --device b200 --tp 8 --quant fp8 --prompt 8192 --output 1024 --block 16 --performance-model hardware_aware --attention-backend split_kv --kv-splits 16 --sliding-window 4096 --dsa-layout recent --dsa-fusion 16 --exact-decode
+ifsim predict examples/models/deepseek-v32 --device b200 --tp 8 --quant fp8 --prompt 8192 --output 1024 --block 16 --performance-model hardware_aware --attention-backend split_kv --kv-splits 16 --sliding-window 4096 --dsa-layout recent --dsa-fusion 16 --exact-decode
 ```
 
 ```python
 from ifsim import DEVICES, Model, Plan, predict, sensitivity
 
-m = Model.from_hf("examples/deepseek-v32")
+m = Model.from_hf("examples/models/deepseek-v32")
 p = Plan(tp=8)
 opts = dict(device=DEVICES["b200"], quant="fp8", prompt=8192, output=1024,
             block=16, performance_model="hardware_aware", attention_backend="split_kv",
@@ -116,7 +116,7 @@ $$
 
 ## 4. 8 张 B200 的固定配置对照
 
-运行 `python examples/deepseek-v32/window_fusion.py`，同目录生成 `b200-window-fusion.csv`。TP=8，单请求输入 8192、输出 1024，FP8 线性层、BF16 KV、页长 16、Split-KV 上限 16、`hardware_aware`。逐步计算 1023 次 Decode。以下结果均为理论值。
+运行 `python examples/models/deepseek-v32/window_fusion.py`，同目录生成 `b200-window-fusion.csv`。TP=8，单请求输入 8192、输出 1024，FP8 线性层、BF16 KV、页长 16、Split-KV 上限 16、`hardware_aware`。逐步计算 1023 次 Decode。以下结果均为理论值。
 
 | 路径 | 窗口 | 融合行 | TTFT ms | TPOT ms | 每卡缓存 MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -145,7 +145,7 @@ $$
 ## 5. 搜索和排查
 
 ```bash
-ifsim search examples/deepseek-v32 --device b200 --cards 8 --batches 1 --prompt 256 --output 8 --quant fp8 --block 16 --attention-backend split_kv --kv-split-sizes 1 4 --performance-model hardware_aware --sliding-window 128 --dsa-layout recent --dsa-fusion-sizes 1 8 --limit 3
+ifsim search examples/models/deepseek-v32 --device b200 --cards 8 --batches 1 --prompt 256 --output 8 --quant fp8 --block 16 --attention-backend split_kv --kv-split-sizes 1 4 --performance-model hardware_aware --sliding-window 128 --dsa-layout recent --dsa-fusion-sizes 1 8 --limit 3
 ```
 
 搜索可同时枚举并行策略、Chunk Size、KV 分区和融合行数。全局请求数可能随 DP、EP 改变。只比较融合行数时用固定 Plan 的 `sensitivity`。连续批次仍按请求组分别计费，动态调度使用更新后的轮次耗时和页预算。

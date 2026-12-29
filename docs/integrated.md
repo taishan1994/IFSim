@@ -9,7 +9,7 @@
 ```python
 import ifsim as s
 
-m = s.Model.from_hf("examples/qwen3.8-27b")
+m = s.Model.from_hf("examples/models/qwen3.8-27b")
 cfg = dict(device=s.DEVICES["b200"], prompt=8192, output=1024,
            kv_dtype="bf16", prefill_chunk_size=8192, max_num_batched_tokens=16384)
 
@@ -230,7 +230,7 @@ rows = s.search(m, 3, pd={"bandwidth_gbs":50}, batches=[1,2], prompt=16, output=
 {"plans":[{}],"variants":{"bf16":{},"nvfp4":{"quant":"nvfp4"}}}
 ```
 
-在仓库根目录将以上内容保存为 grid.json，执行 `python -m ifsim search examples/qwen3.8-27b --cards 1 --device h100 --batches 1 --prompt 16 --output 2 --certify grid.json --certificate-log results.json`。
+在仓库根目录将以上内容保存为 grid.json，执行 `python -m ifsim search examples/models/qwen3.8-27b --cards 1 --device h100 --batches 1 --prompt 16 --output 2 --certify grid.json --certificate-log results.json`。
 
 ## v2.8.22 微批请求时钟与逐种子峰值
 
@@ -254,11 +254,11 @@ Python 默认仍返回全部通过项。CLI 默认按 --limit 限制保留数，
 
 ## v2.8.25 单请求、逐场景搜索与可复算示例
 
-在仓库根目录执行 `python examples/integrated.py` 运行不依赖显卡的小模型示例，打印七项耗时差分、守恒检查、达标方案和被拒方案。完整脚本见 [examples/integrated.py](https://github.com/taishan1994/IFSim/blob/main/examples/integrated.py)。
+在仓库根目录执行 `python examples/planner/integrated.py` 运行不依赖显卡的小模型示例，打印七项耗时差分、守恒检查、达标方案和被拒方案。完整脚本见 [examples/planner/integrated.py](https://github.com/taishan1994/IFSim/blob/main/examples/planner/integrated.py)。
 
 ```bash
-python examples/integrated.py --b200 --quant bf16 fp8 int8 int4 nvfp4 --save single.json
-python examples/integrated.py --sweep --legacy --quant bf16 fp8 int8 int4 nvfp4 --batches 1 2 --save grid.json
+python examples/planner/integrated.py --b200 --quant bf16 fp8 int8 int4 nvfp4 --save single.json
+python examples/planner/integrated.py --sweep --legacy --quant bf16 fp8 int8 int4 nvfp4 --batches 1 2 --save grid.json
 ```
 
 第一条对每个量化预设执行原有和精细两种计价，输出 1 个请求的精确 1023 步平均。第二条完整运行 20 个闭环候选。单独看计价方式的影响时，应固定 quant 和并发，只比较同一方案的新旧数据。默认 KV 使用 BF16。INT4、INT8 为权重量化预设，FP8 和 NVFP4 使用相应低精度矩阵计算。默认理想 Roofline 与自动的 Tile 假设同时生效，全部是条件推算。
@@ -283,7 +283,7 @@ BF16 的首 Token 示例按毫秒取整至三位小数，204.805 − 7.299（融
 
 打开 [Qwen3.8-27B 在 B200 上的并发搜索](b200-slo.md)。页面同时显示 BF16 与 NVFP4，按 TTFT、TPOT 上限筛选已执行的闭环候选。表格保留临界点两侧数据，页面在构建时对照 CSV 核验吞吐与请求数。
 
-- 执行 `python examples/integrated.py --sweep --quant bf16 nvfp4 --through 32 --csv result.csv --save result.json` 可重新计算整张图。只复核两档时，用 `--batches 9 10` 替代 `--through 32`。
+- 执行 `python examples/planner/integrated.py --sweep --quant bf16 nvfp4 --through 32 --csv result.csv --save result.json` 可重新计算整张图。只复核两档时，用 `--batches 9 10` 替代 `--through 32`。
 - 执行 `python -m unittest discover -s tests -p test_integrated.py` 检查集成路径。
 - 执行 `python -m unittest discover -s tests -p validate_integrated_grid.py` 额外覆盖 H100、B200，五种量化、两种性能模式和多种模型及分片。对可行组合比较模板与逐核展开，对设备不支持的格式或无效 DCP 布局比较拒绝行为。
 

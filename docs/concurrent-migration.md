@@ -8,14 +8,14 @@
 
 Qwen3.8-27B，BF16，TP=2、DP=2，每个副本最多 4 个请求。8 个请求同时到达，输入均为 512，输出依次为 8、1、16、1、12、1、20、1。调度使用 16 个输出的固定先验。首轮结束后，DP 1 的 B、D、F、H 均完成，DP 0 仍有 A、C、E、G。按负载均衡策略将 A 和 C 迁往 DP 1。
 
-在仓库根目录运行 `python examples/qwen3.8-27b/concurrent_migration.py` 生成 `b200-concurrent-migration.csv`，包含机内及跨机共 16 组结果。
+在仓库根目录运行 `python examples/models/qwen3.8-27b/concurrent_migration.py` 生成 `b200-concurrent-migration.csv`，包含机内及跨机共 16 组结果。
 
 ```python
 import json
 from pathlib import Path
 from ifsim import DEVICES, Model, Plan, ServingConfig, predict, search, sensitivity
 
-root = Path("examples/qwen3.8-27b")
+root = Path("examples/models/qwen3.8-27b")
 m = Model.from_hf(root)
 plan = Plan(tp=2, dp=2, batch=4)
 cfg = ServingConfig(estimator="fixed", initial_output=16, dp_migration="balance",
@@ -152,7 +152,7 @@ print(sensitivity(m, plan, "max_inflight", [1, 2, 4], **opts))
 ```
 
 ```shell
-python -m ifsim search examples/qwen3.8-27b --device b200 --cards 4 --dp-sizes 2 --batches 4 --block 16 --requests examples/qwen3.8-27b/concurrent-arrivals.json --estimator fixed --initial-output 16 --dp-migration balance --copy-overlap 1 --inflight-limits 1 2 --contention-modes none hbm full --limit 20
+python -m ifsim search examples/models/qwen3.8-27b --device b200 --cards 4 --dp-sizes 2 --batches 4 --block 16 --requests examples/models/qwen3.8-27b/concurrent-arrivals.json --estimator fixed --initial-output 16 --dp-migration balance --copy-overlap 1 --inflight-limits 1 2 --contention-modes none hbm full --limit 20
 ```
 
 生产规划可固定 contention 为 full，再搜索允许同时在途的请求数。三种争用模式用于比较建模假设。将 none 模式排在前面只说明忽略部分争用后估算更乐观。

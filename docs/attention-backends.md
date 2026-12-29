@@ -18,13 +18,13 @@
 在仓库根目录运行，固定分区用 `--kv-splits 8`，搜索时改用候选列表。两者互斥。搜索为整个配置挑选一个分区上限。默认按代表性位置估算 Decode，跨分区或跨页边界时可加 `--exact-decode` 逐步计算。
 
 ```bash
-ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 8192 --output 1024 --performance-model hardware_aware --attention-backend split_kv --kv-split-sizes 1 2 4 8 16 --block 16
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 8192 --output 1024 --performance-model hardware_aware --attention-backend split_kv --kv-split-sizes 1 2 4 8 16 --block 16
 ```
 
 ```python
 from ifsim import DEVICES, Model, predict
 
-model = Model.from_hf("examples/qwen3.8-27b")
+model = Model.from_hf("examples/models/qwen3.8-27b")
 r = predict(model, device=DEVICES["b200"], prompt=8192, output=1024,
             performance_model="hardware_aware", attention_backend="split_kv",
             attention_q_tile=64, attention_kv_tile=64, block=16,
@@ -110,7 +110,7 @@ $$
 
 ## B200 逐项复算
 
-运行 `python examples/qwen3.8-27b/attention_backends.py` 可在同目录生成 `b200-split-kv.csv` 和 `b200-attention.csv`。前者固定第一次 Decode 的历史长度 8192，仅算一层 Attention 主核与归约。后者计算整个模型，包括 16 层完整 Attention、GDN、投影、缓存写入和其他算子。
+运行 `python examples/models/qwen3.8-27b/attention_backends.py` 可在同目录生成 `b200-split-kv.csv` 和 `b200-attention.csv`。前者固定第一次 Decode 的历史长度 8192，仅算一层 Attention 主核与归约。后者计算整个模型，包括 16 层完整 Attention、GDN、投影、缓存写入和其他算子。
 
 单层 B=1、H=24、G=4、d=256。历史 KV 必读 4 × 8192 × 2 × 256 × 2 = 32 MiB。按 24 个查询头加载是 192 MiB。单分区页表查询 24 × 512 + 1 = 12289 次，共 49156 字节。8 分区时 192 个 CTA 超过示例的 148 个 SM，临时结果为 24 × 8 × 258 × 4 = 198144 字节。
 

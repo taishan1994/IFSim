@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import ifsim as s
 from ifsim.validation.contracts import reconstruct
-from examples.path_matrix import cases, case, score, run as simulate
+from examples.planner.path_matrix import cases, case, score, run as simulate
 
 M = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
 B = s.DEVICES["b200"]
@@ -350,7 +350,7 @@ class EndToEndContract(unittest.TestCase):
 class PublishedCases(unittest.TestCase):
     def test_controls(self):
         import csv
-        from examples.price_controls import verify
+        from examples.planner.price_controls import verify
         from pathlib import Path
 
         table = Path(__file__).parents[1] / "docs/data/controls-v215.csv"
@@ -369,7 +369,7 @@ class PublishedCases(unittest.TestCase):
     def test_matrix_coverage(self):
         import csv
         import json
-        from examples.path_matrix import baseline, compare, overrides, setups
+        from examples.planner.path_matrix import baseline, compare, overrides, setups
         from pathlib import Path
 
         root = Path(__file__).parents[1] / "docs/data"
@@ -384,7 +384,7 @@ class PublishedCases(unittest.TestCase):
             {(p, v) for p in cases for v in setups},
         )
         for row in rows:
-            from examples.path_matrix import FIELDS
+            from examples.planner.path_matrix import FIELDS
 
             for field in FIELDS:
                 row[field] = float(row[field]) if row[field] else None
@@ -398,7 +398,7 @@ class PublishedCases(unittest.TestCase):
     def test_128_points_and_gap(self):
         from pathlib import Path
         import json
-        from examples.acceptance_grid import read, compare
+        from examples.planner.acceptance_grid import read, compare
 
         folder = Path(__file__).parents[1] / "docs/data"
         baseline = read(folder / "b200-v2828.csv")
@@ -439,8 +439,8 @@ class PublishedCases(unittest.TestCase):
     def test_refined_admission(self):
         from pathlib import Path
         import csv
-        from examples.acceptance_grid import read
-        from examples.acceptance_focus import BOUNDARIES
+        from examples.planner.acceptance_grid import read
+        from examples.planner.acceptance_focus import BOUNDARIES
 
         folder = Path(__file__).parents[1] / "docs/data"
         base = read(folder / "b200-v215.csv")
@@ -484,12 +484,13 @@ class PublishedCases(unittest.TestCase):
         import json
         from pathlib import Path
 
-        root = Path(__file__).parents[1] / "examples"
+        root = Path(__file__).parents[1] / "examples" / "planner"
+        model_root = Path(__file__).parents[1] / "examples" / "models"
         policy = json.loads((root / "acceptance-policy.json").read_text("utf8"))
         opts = json.loads((root / "acceptance-certify.json").read_text("utf8"))
         log = []
         rows = s.search(
-            s.Model.from_hf(root / "qwen3.8-27b"),
+            s.Model.from_hf(model_root / "qwen3.8-27b"),
             1,
             batches=[1],
             prompt=16,
@@ -514,8 +515,8 @@ class PublishedCases(unittest.TestCase):
     def test_refined_capacity_grid(self):
         import csv
         from pathlib import Path
-        from examples.acceptance_grid import compare, read
-        from examples.acceptance_focus import BOUNDARIES
+        from examples.planner.acceptance_grid import compare, read
+        from examples.planner.acceptance_focus import BOUNDARIES
 
         folder = Path(__file__).parents[1] / "docs/data"
         base = read(folder / "b200-v215.csv")

@@ -190,7 +190,10 @@ def latent_cost(model, batch, query, history, heads, hw, *, config=AttentionConf
                           for n in range(history+i*qt+1, b+1))
         elif config.dsa_layout == "scattered":
             tiles = updates = sum(ceil(k/kt) for k in sizes)
-            loaded = unique = selected
+            loaded = selected
+            # A non-truncating selection visits the entire causal window.
+            # CTA reads remain in L2, but only the union is compulsory in HBM.
+            unique = hist+query if top >= min(end, window) else selected
             if config.gather_enabled:
                 for end_i, k in enumerate(sizes, history+1):
                     if min(end_i, window) > k:

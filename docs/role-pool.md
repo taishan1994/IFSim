@@ -102,7 +102,7 @@ $$
 ```python
 from ifsim import DEVICES, Model, PDConfig, Plan, RolePool, TrafficConfig, predict
 
-model = Model.from_hf("examples/qwen3.8-27b")
+model = Model.from_hf("examples/models/qwen3.8-27b")
 traffic = TrafficConfig(qps=60, duration_ms=500, warmup_ms=250,
                         scale_interval_ms=50, idle_ms=100, gpu_hourly=5,
                         role_pool=RolePool(initial="HHH", switch_ms=2, forecast_ms=50))
@@ -114,8 +114,8 @@ print(r.metrics["runs"][0]["role_history"])
 `search` 支持 `pool_policies`、`dp_sizes`、`ep_sizes`、批量、分块、路由和缓存候选。不同并行度需要相应调整初始串长度以匹配总卡数。完整对照使用仓库根目录下的以下命令，两种入口任选其一。
 
 ```bash
-python examples/role_pool.py
-ifsim search examples/qwen3.8-27b --device b200 --cards 3 --batches 2 --prompt 512 --output 4 --traffic examples/role-traffic.json --pd examples/role-pd.json --prefix-cache examples/role-cache.json --pool-policies examples/role-policies.json --objective cost --limit 10
+python examples/serving/role_pool.py
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 3 --batches 2 --prompt 512 --output 4 --traffic examples/serving/role-traffic.json --pd examples/serving/role-pd.json --prefix-cache examples/serving/role-cache.json --pool-policies examples/serving/role-policies.json --objective cost --limit 10
 ```
 
 ## 6. Qwen3.8-27B 三张 B200 回放

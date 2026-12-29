@@ -19,7 +19,7 @@ from ifsim.distributed.fabric import Fabric
 from ifsim.execution_engine.graph_pool import GraphPool
 from ..serving import ServingConfig
 from ifsim.hardware.device import DEVICES, WIDTH, Device
-from ifsim.model.schema import Model
+from ifsim.model.schema import Model, preserve_metadata
 from ifsim.distributed.plan import Plan
 from ifsim.hardware.core import dimensions
 from ifsim.hardware.execution import Scenario
@@ -178,7 +178,7 @@ def predict(
     if sliding_window is not None:
         if type(sliding_window) is not int or sliding_window < 0:
             raise ValueError("sliding_window must be a nonnegative integer")
-        model = replace(model, window=sliding_window)
+        model = preserve_metadata(model, replace(model, window=sliding_window))
     if isinstance(cuda, dict):
         cuda = as_cuda_config(cuda)
     if cuda is not None and not isinstance(cuda, CudaConfig):
@@ -412,6 +412,28 @@ def predict(
         factors = factors or Scenario()
         execution = execution or dict(mode=performance_model)
         execution["attention"] = dict(asdict(attn), block=block, window=model.window)
+    if model.o_groups:
+        execution = execution or dict(mode=performance_model)
+        execution["v41"] = dict(
+            compression=model.compress_ratios[:model.layers], kv_sources=model.kv_source_layers,
+            index_sources=model.index_source_layers, candidate_source=model.candidate_source_layer,
+            sparse_reuse="independent_uniform" if attn.dsa_layout in ("striped","scattered") else "nested",
+            sparse_group=attn.dsa_fusion, window_tile=attn.q_tile, output_groups=model.o_groups,
+            output_rank=model.o_lora_rank)
+    if model.engram_layer_ids:
+        execution = execution or dict(mode=performance_model)
+        execution["engram"] = dict(
+            layer_ids=model.engram_layer_ids,
+            table_memory="ram",
+            cpu_offload=True,
+            prefetch=True,
+            prefetch_overlap=0.80,
+            host_link_gbs=64.0,
+            max_ngram_size=model.engram_max_ngram_size,
+            heads=model.engram_n_heads,
+            head_dim=model.engram_head_dim,
+            hc_mult=model.engram_hc_mult,
+        )
     initial_cache = cached_tokens
     importer = None
     if kv_source is not None:
@@ -584,7 +606,7 @@ def predict(
         if cp:
             execution["context"].update(placement)
     vocab = ceil(m.vocab / p.tp)
-    edge = vocab * m.hidden
+    edge = (m.vocab if m.engram_layer_ids else vocab) * m.hidden
     from ..model.graph import compile_model
 
     graph = compile_model(
@@ -745,7 +767,7 @@ def predict(
                     times[n]
                     for n in (
                         "attention",
-                        "mla_prefill",
+                        "v41_prefill", "v41_decode", "mla_prefill",
                         "mla_decode",
                         "split_kv_reduce",
                         "cp_softmax_merge",

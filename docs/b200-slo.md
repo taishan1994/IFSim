@@ -51,7 +51,7 @@
 复算时运行下面的命令，按 CSV 中的 `quant` 列分组比较。`nvfp4_legacy` 使用原模型，`nvfp4` 使用自动精细模型。
 
 ```bash
-python examples/integrated.py --sweep --legacy --quant nvfp4 --batches 26 27 28 29 --csv boundary.csv --save boundary.json
+python examples/planner/integrated.py --sweep --legacy --quant nvfp4 --batches 26 27 28 29 --csv boundary.csv --save boundary.json
 ```
 
 ## 如何计算
@@ -67,8 +67,8 @@ python examples/integrated.py --sweep --legacy --quant nvfp4 --batches 26 27 28 
 先在仓库根目录运行 `python -m pip install -e .`，再选择一条命令。第一条快速复核一个边界，第二条重新执行全部 64 个候选。脚本只用 CPU 做理论计算，全量逐 Token 回放需要更长时间。
 
 ```bash
-python examples/integrated.py --sweep --quant bf16 --batches 9 10 --save edge.json
-python examples/integrated.py --sweep --quant bf16 nvfp4 --through 32 --csv b200-slo.csv --save candidates.json
+python examples/planner/integrated.py --sweep --quant bf16 --batches 9 10 --save edge.json
+python examples/planner/integrated.py --sweep --quant bf16 nvfp4 --through 32 --csv b200-slo.csv --save candidates.json
 ```
 
 CSV 保留已淘汰的时间与吞吐，完整 JSON 还给出候选日志与选中方案。按并发和精度检查 log 下的 cases.base 与 reasons，可核对每档决策。需要理解单个内核怎样改变整批时间时，参见[端到端精细计价](integrated.md)。

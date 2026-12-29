@@ -14,7 +14,7 @@ def run(m=M, **options):
 
 from pathlib import Path
 
-Q = replace(s.Model.from_hf(Path(__file__).parents[1] / "examples/qwen3.8-27b"),
+Q = replace(s.Model.from_hf(Path(__file__).parents[1] / "examples/models/qwen3.8-27b"),
             layers=2, layer_types=("linear_attention", "full_attention"))
 
 

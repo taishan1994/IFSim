@@ -10,7 +10,7 @@ IFSim 1.8 可以在每轮调度中为线性层枚举 Tile，检查线程、寄�
 | `hardware_aware` | 增加 Tile、Wave、理论驻留、多级流量和可选 SFU | 在给定架构和内核假设下，哪些资源限制速度 |
 | `scenario` | 在硬件感知模型上修改各级效率和 L2 重用率 | 观察假设变化是否影响调度和达标率 |
 
-下表来自 `examples/qwen3.8-27b/roofline.py`。模型为 Qwen3.8-27B，B200 单卡 BF16。前三列性能数据使用 8192 输入、1024 输出、单请求；最后两列使用[三请求双约束轨迹](dual-slo.md)，TTFT 目标 19.5 ms，间隔目标 8 ms。
+下表来自 `examples/models/qwen3.8-27b/roofline.py`。模型为 Qwen3.8-27B，B200 单卡 BF16。前三列性能数据使用 8192 输入、1024 输出、单请求；最后两列使用[三请求双约束轨迹](dual-slo.md)，TTFT 目标 19.5 ms，间隔目标 8 ms。
 
 | 模式 | TTFT ms | TPOT ms | 输出 tok/s | 三请求最慢 TTFT ms | 双达标请求 |
 |---|---:|---:|---:|---:|---:|
@@ -35,7 +35,7 @@ IFSim 1.8 可以在每轮调度中为线性层枚举 Tile，检查线程、寄�
 
 资源上限参考 NVIDIA [Blackwell 调优指南 CC 10.0](https://docs.nvidia.com/cuda/blackwell-tuning-guide/index.html) 与 [Hopper 调优指南 CC 9.0](https://docs.nvidia.com/cuda/hopper-tuning-guide/index.html) 的 Occupancy 章节。算力和 HBM 口径见[系统配置](config.md)。**L2、SMEM 带宽、候选 Tile、流水级数、寄存器需求和对齐方式均为可替换的示例假设。** 每个结果的 `execution.profile` 和 `execution.scenario` 保存实际使用的参数。
 
-两个 SXM 预设可自动匹配。其他设备或修改后的设备可通过 `execution_profile` 传入 ExecutionProfile 或字典，CLI 可指定 JSON。只需给出 sms、l2_gbs 和 smem_gbs 即可构造，但省略的架构限制沿用上表，请按目标架构调整。可复制仓库内的 `examples/qwen3.8-27b/b200-execution.json`。同一个 profile 的候选和对齐假设用于该次预测所有精度，比较不同指令族时应按具体内核改写。
+两个 SXM 预设可自动匹配。其他设备或修改后的设备可通过 `execution_profile` 传入 ExecutionProfile 或字典，CLI 可指定 JSON。只需给出 sms、l2_gbs 和 smem_gbs 即可构造，但省略的架构限制沿用上表，请按目标架构调整。可复制仓库内的 `examples/models/qwen3.8-27b/b200-execution.json`。同一个 profile 的候选和对齐假设用于该次预测所有精度，比较不同指令族时应按具体内核改写。
 
 ## 1. 从 CTA 算到 Wave
 
@@ -124,15 +124,15 @@ $$
 ## 4. 在通用 Planner 中使用
 
 ```bash
-ifsim predict examples/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --performance-model hardware_aware
-ifsim analyze examples/qwen3.8-27b --device b200 --prompt 260 --output 4 --performance-model hardware_aware --kernel-details
-ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 1 2 4 --performance-model scenario --tensor-efficiency 0.9 --scalar-efficiency 0.9 --hbm-efficiency 0.9 --l2-reuse 0.95
+ifsim predict examples/models/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --performance-model hardware_aware
+ifsim analyze examples/models/qwen3.8-27b --device b200 --prompt 260 --output 4 --performance-model hardware_aware --kernel-details
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 1 --batches 1 2 4 --performance-model scenario --tensor-efficiency 0.9 --scalar-efficiency 0.9 --hbm-efficiency 0.9 --l2-reuse 0.95
 ```
 
 ```python
 from ifsim import DEVICES, PROFILES, Model, Plan, predict, sensitivity, gemm_candidates
 
-model = Model.from_hf("examples/qwen3.8-27b")
+model = Model.from_hf("examples/models/qwen3.8-27b")
 gpu = DEVICES["b200"]
 profile = PROFILES["b200_sxm"]
 tiles = gemm_candidates(260, 5120, 34816, gpu.hardware(), profile)
@@ -146,4 +146,4 @@ print(sensitivity(model, Plan(), "l2_reuse", [1, .95, .8], device=gpu))
 - `--kernel-details` 在非理想模式输出 JSON。静态 Prefill 见 `chunk_report[].kernels`，Decode 见 `execution.decode_samples` 及样本权重。默认沿用中点近似，可用 `--exact-decode` 逐步计算。连续请求见 `timeline[].kernels`，长轨迹建议关闭明细。
 - `logical_flops`、`logical_hbm_bytes`、`ideal_us` 和各资源时间均为单次值，汇总时乘 `count`。逻辑工作量保留在 `flops`、`hbm_bytes`。新增 `modeled_hbm_bytes`、`modeled_l2_bytes`、`modeled_smem_bytes`、`gemm_padded_flops`、`bound_*_ms` 和 `ideal_local_ms`。`ideal_local_ms` 固定当前分组做对照，完整策略对比应重新运行各模式。
 - `analyze` 中的连续临界行数仍以理想算力与 HBM 为基础，标记为 `ideal_tensor_hbm`。分析 Tile 阶梯请直接扫描行数。效率范围为 (0, 1]，L2 重用率范围为 [0, 1]。未指定情景系数时均为 1。
-- 在仓库根目录执行 `python examples/qwen3.8-27b/roofline.py` 生成 `b200-tiles.csv`、`b200-roofline.csv` 和 `b200-execution.json`。配置文件可用 `--execution-profile examples/qwen3.8-27b/b200-execution.json` 载入。
+- 在仓库根目录执行 `python examples/models/qwen3.8-27b/roofline.py` 生成 `b200-tiles.csv`、`b200-roofline.csv` 和 `b200-execution.json`。配置文件可用 `--execution-profile examples/models/qwen3.8-27b/b200-execution.json` 载入。

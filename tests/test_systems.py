@@ -17,7 +17,7 @@ class SystemsTest(unittest.TestCase):
             SYSTEMS["b200_sxm"].topology(rack=True)
 
     def test_b200(self):
-        d = Path(__file__).resolve().parents[1] / "examples/qwen3.8-27b"
+        d = Path(__file__).resolve().parents[1] / "examples/models/qwen3.8-27b"
         r = predict(Model.from_hf(d), device=DEVICES["b200"], prompt=8192, output=1)
         self.assertIsNone(r.tpot_ms)
         self.assertAlmostEqual(r.ttft_ms, 204.80535515534)

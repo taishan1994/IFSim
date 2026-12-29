@@ -4,7 +4,7 @@
 
 ```python
 from ifsim import DEVICES, Model, Plan, predict, analyze, search
-m = Model.from_hf("examples/qwen3-8b")
+m = Model.from_hf("examples/models/qwen3-8b")
 p = Plan(batch=4)
 r = predict(m, p, prompt=128, output=16, token_slo={"max_itl_ms": 30})
 print(r.extensions["tokens"])
@@ -12,9 +12,9 @@ print(r.extensions["tokens"])
 
 ## 如何选择入口
 
-`python examples/streaming_joint.py` 同时验证逐层配置、在线预测、自动 CP、抢占、迁移、外部前缀和常驻背景。后半段演示同一微批内的逐请求投机。
+`python examples/serving/streaming_joint.py` 同时验证逐层配置、在线预测、自动 CP、抢占、迁移、外部前缀和常驻背景。后半段演示同一微批内的逐请求投机。
 
-运行 `python examples/planner_joint.py` 可复核不排空流水、独立接受路径和逐层混合并行三个算例。
+运行 `python examples/planner/planner_joint.py` 可复核不排空流水、独立接受路径和逐层混合并行三个算例。
 
 | 任务 | 参数 | 查看结果 |
 | --- | --- | --- |
@@ -30,8 +30,8 @@ print(r.extensions["tokens"])
 在已安装当前版本的环境里，从仓库根目录运行以下命令。
 
 ```shell
-ifsim analyze examples/qwen3-8b --device b200 --batch 4 --prompt 128 --output 16 --experiment examples/graph-lifetime.json --review-decode
-ifsim search examples/qwen3-8b --device b200 --cards 1 --batches 1 2 4 --prompt 128 --output 16 --frontier examples/frontier.json
+ifsim analyze examples/models/qwen3-8b --device b200 --batch 4 --prompt 128 --output 16 --experiment examples/planner/graph-lifetime.json --review-decode
+ifsim search examples/models/qwen3-8b --device b200 --cards 1 --batches 1 2 4 --prompt 128 --output 16 --frontier examples/planner/frontier.json
 ```
 
 第一例的关键路径经过 projection 和 attend，额外峰值为 1 MiB。第二例在基准、长输入和替换设备三个情景下比较批量 1、2、4。文件中的 500 W 和每卡每小时 5 个货币单位均为示例假设。替换设备会改变多项规格，不能把全部差异归因于带宽。
@@ -139,7 +139,7 @@ print(r.timeline[0]["pipeline"])
 在根目录运行以下示例。
 
 ```shell
-ifsim predict examples/qwen3-8b --device b200 --batch 3 --pp 2 --prompt 6 --output 7 --block 2 --experiment examples/spec-pp.json
+ifsim predict examples/models/qwen3-8b --device b200 --batch 3 --pp 2 --prompt 6 --output 7 --block 2 --experiment examples/planner/spec-pp.json
 ```
 
 - **接受率**。assumptions.distributions 给出每个深度在前序全部接受条件下的目标分布 p 和草稿分布 q。标准拒绝采样的条件接受率为 Σ min(pᵢ,qᵢ)。示例给出 0.75、0.5，两步都通过的概率为 0.375，未截断时每轮平均提交 2.125 个 token。数组是合成的同词表概率，不代表该模型的实际预测。
@@ -170,7 +170,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 
 在逐层配置上同时传入 `moe={}`、`cuda={"cuda_graph":True,"graph_pool":"private"}` 以及 CP、PP 和 EP 并行度。每次提交记录各层的量化临时区、注意力工作区和专家工作区，按原内存公式求层内需求，再取每段最大值 W。对于图签名 g 和阶段 s，保留量为该签名历次 align(W+graph_extra_bytes) 的最大值。private 对各签名求和，shared 取最大值。未捕获的提交在已有池之上加临时区，捕获时不重复叠加。KV、状态和权重始终驻留。逐阶段峰值参加 fits 与 search 的容量筛选。
 
-`execution.submissions` 含 workspace_by_stage、pool_by_stage，`execution.cuda_totals.pool_bytes_by_stage` 为最终预留。使用 exact_decode=True 可以检查全部 Decode 形状。仓库示例 `python examples/planner_joint.py` 使用合成两层模型和 B200 参数，在 CP2、PP2、EP2、NVFP4 与 Split-KV 下，两段私有池分别为 79,616 和 241,408 字节。数值是该配置的理论结果。
+`execution.submissions` 含 workspace_by_stage、pool_by_stage，`execution.cuda_totals.pool_bytes_by_stage` 为最终预留。使用 exact_decode=True 可以检查全部 Decode 形状。仓库示例 `python examples/planner/planner_joint.py` 使用合成两层模型和 B200 参数，在 CP2、PP2、EP2、NVFP4 与 Split-KV 下，两段私有池分别为 79,616 和 241,408 字节。数值是该配置的理论结果。
 
 ### 如何核对池大小
 
@@ -210,7 +210,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 
 在自定义层 requests 调用中同时使用 `decode_batch=1, decode_history=4, decode_steps=3, kv_source=Plan(tp=2), cached_tokens=4`。各 DP 副本各 EP 源保留指定数量的常驻 Decode 序列，背景占用 token 预算及 KV 页，外部导入只计前景。上一背景 token 尚未离开末段时允许仅发射前景批次，并保留背景状态。decode_steps 是各副本背景提交上限，省略时跟随前景直到结束。metrics.background 独立列出生成量、各副本步数和合并吞吐，TTFT 和 TPOT 只统计前景。
 
-在项目根目录运行 `python examples/streaming_joint.py`。两层合成模型使用 CP2、PP2、DP2、每个 rank 14 页、在线预测、自动 CP、优先级抢占、跨副本迁移和私有图池。五个前景请求合计输出 19 个 token，背景输出 6 个。两次抢占导致重算 10 行，因此外部前缀共导入 7 次，合计 43,008 字节。运行中另有两次迁移，合计 13,312 字节。测试逐事件检查 DMA 区间互斥和页数上限。示例后半段单独演示逐请求投机。
+在项目根目录运行 `python examples/serving/streaming_joint.py`。两层合成模型使用 CP2、PP2、DP2、每个 rank 14 页、在线预测、自动 CP、优先级抢占、跨副本迁移和私有图池。五个前景请求合计输出 19 个 token，背景输出 6 个。两次抢占导致重算 10 行，因此外部前缀共导入 7 次，合计 43,008 字节。运行中另有两次迁移，合计 13,312 字节。测试逐事件检查 DMA 区间互斥和页数上限。示例后半段单独演示逐请求投机。
 
 ## v1.20.20 多 DMA 引擎共享导入和迁移队列
 
@@ -240,7 +240,7 @@ speculation.paths 给出逐轮提交和回收，pipeline.token_ms 给出各微�
 
 ## v1.20.25 动态多种子联合仿真与搜索
 
-在项目根目录运行 `python examples/streaming_speculation.py`。核心配置如下，命令行也可以用 --experiment 传入同样的 JSON，用 --kv-lookahead 2 指定预留行数。
+在项目根目录运行 `python examples/serving/streaming_speculation.py`。核心配置如下，命令行也可以用 --experiment 传入同样的 JSON，用 --kv-lookahead 2 指定预留行数。
 
 ```python
 experiment = {
@@ -278,7 +278,7 @@ speculation 中增加 `tree=[2,4,4], k=3`，每项为该层总节点数。独立
 
 ## v1.20.29 请求到达与投机接受路径联合 Monte Carlo
 
-运行 `python examples/joint_monte_carlo.py`。在 experiment 内把 arrivals 与 speculation 并列传入 predict 或 search。例如：
+运行 `python examples/serving/joint_monte_carlo.py`。在 experiment 内把 arrivals 与 speculation 并列传入 predict 或 search。例如：
 
 ```python
 experiment = {
@@ -327,7 +327,7 @@ streaming 下设置 `serving={"dma_policy":"joint","contention":"full","copy_ove
 
 ### 六卡联合示例
 
-运行 `python examples/pooled_tree.py`。四卡目标池（DP2、PP2）搭配两卡独立 Draft，启用 sparse、joint、外部 KV、动态预留、突发到达和随机长度。五个种子分别产生 11、8、8、10、8 个请求，共 570 个输入和 310 个输出 token，验证轮数分别为 20、11、25、21、16。采用微型模型验证计费和依赖，不作为硬件性能基准。
+运行 `python examples/serving/pooled_tree.py`。四卡目标池（DP2、PP2）搭配两卡独立 Draft，启用 sparse、joint、外部 KV、动态预留、突发到达和随机长度。五个种子分别产生 11、8、8、10、8 个请求，共 570 个输入和 310 个输出 token，验证轮数分别为 20、11、25、21、16。采用微型模型验证计费和依赖，不作为硬件性能基准。
 
 ## v1.20.35 Draft 跨池竞争、弹性与动态 KV
 
@@ -355,7 +355,7 @@ workload 可指定 `length_correlation=0.7,lag_correlation=0.4`。Serving 分别
 
 ## v1.20.39 非均匀树、逐节点条件概率与动态选树
 
-运行 `python examples/adaptive_tree.py` 可联用此前四版能力。动态 speculation 用 `nodes=[[0,0.6],[0,0.4],[1,1],[2,1],[3,1]]` 替代 tree 和 acceptance。根编号 0，列表从 1 开始，每项是已存在的父节点和条件概率。兄弟互斥，概率和不能超过 1，剩余质量代表停止。该例允许 1→3→5 和 2→4 两条路径，未裁剪期望提交 1+1+1+0.6=3.6。node_path 给出采样结果。
+运行 `python examples/serving/adaptive_tree.py` 可联用此前四版能力。动态 speculation 用 `nodes=[[0,0.6],[0,0.4],[1,1],[2,1],[3,1]]` 替代 tree 和 acceptance。根编号 0，列表从 1 开始，每项是已存在的父节点和条件概率。兄弟互斥，概率和不能超过 1，剩余质量代表停止。该例允许 1→3→5 和 2→4 两条路径，未裁剪期望提交 1+1+1+0.6=3.6。node_path 给出采样结果。
 
 启用 `tree_policy={"fixed_rows":30,"level_rows":1}` 后，模型逐请求枚举每个父节点保留概率最高的前 b 个子节点与各深度前缀，保证父节点存在并满足行预算。节点可达概率为沿途条件概率乘积。按 (1+Σ节点可达概率)/(固定行数/当前微批请求数+总行数×(1+历史/隐藏维)+深度×每层开销行数) 选择最大者。此为可解释的等效行数启发式，实际延迟再由 Planner 逐算子计算。timeline.tree_decisions 记录候选分数及所选节点，实际提交前仍可受 KV 和合批预算裁剪。
 

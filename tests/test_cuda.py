@@ -139,7 +139,7 @@ class CudaTests(unittest.TestCase):
         self.assertGreater(data["decode_scenario_ms"]["cuda_submit"], 0)
 
     def test_hybrid_order(self):
-        m = Model.from_hf(ROOT/"examples/qwen3.8-27b")
+        m = Model.from_hf(ROOT/"examples/models/qwen3.8-27b")
         r = predict(m, requests=[Request("a", 8, 2)], cuda=CudaConfig(kernel_trace=True))
         for row, delta in zip(r.timeline, ["delta_chunk", "delta_step"]):
             ops = row["stream_trace"]

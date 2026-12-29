@@ -152,7 +152,7 @@ $$
 
 ### B200 + H200 复现
 
-[PD 配置](https://github.com/taishan1994/IFSim/blob/main/examples/prefix-pd.json) · [五组缓存候选](https://github.com/taishan1994/IFSim/blob/main/examples/prefix-pools.json) · [Python 脚本](https://github.com/taishan1994/IFSim/blob/main/examples/prefix_search.py) · [完整 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/prefix-search.csv)
+[PD 配置](https://github.com/taishan1994/IFSim/blob/main/examples/serving/prefix-pd.json) · [五组缓存候选](https://github.com/taishan1994/IFSim/blob/main/examples/serving/prefix-pools.json) · [Python 脚本](https://github.com/taishan1994/IFSim/blob/main/examples/serving/prefix_search.py) · [完整 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/serving/prefix-search.csv)
 
 1 张 B200 做 P，1 张 H200 做 D。8 个请求、闭环并发 4，输入 8192、输出 32，共享开头 6144 个 token。P 每次处理一条提示，D 最多驻留 4 条。分块 1024，BF16，理想 Roofline。假设 P→D 带宽 100 GB/s、DRAM 32 GB/s、NVMe 7 GB/s，启动延迟为零。TTFT ≤ 600 ms，所有输出间隔 ≤ 30 ms。
 
@@ -169,8 +169,8 @@ HBM / DRAM / NVMe (GiB) | token 命中率 | 实算输入 token | 最大 TTFT (ms
 下列第一条命令保留所有候选结果。第二条限定单卡缓存 HBM ≤ 1 GiB、命中率 ≥ 60%，剩余两个方案中 1 GiB HBM + 1 GiB DRAM 排名第一。
 
 ```bash
-python examples/prefix_search.py
-python -m ifsim search examples/qwen3.8-27b --pd examples/prefix-pd.json --cache-configs examples/prefix-pools.json --device h200 --cards 2 --batches 4 --prompt 8192 --output 32 --prefill-chunk-size 1024 --max-ttft-ms 600 --max-tpot-ms 30 --min-cache-hit-rate 0.6 --max-cache-hbm-bytes 1073741824 --objective goodput
+python examples/serving/prefix_search.py
+python -m ifsim search examples/models/qwen3.8-27b --pd examples/serving/prefix-pd.json --cache-configs examples/serving/prefix-pools.json --device h200 --cards 2 --batches 4 --prompt 8192 --output 32 --prefill-chunk-size 1024 --max-ttft-ms 600 --max-tpot-ms 30 --min-cache-hit-rate 0.6 --max-cache-hbm-bytes 1073741824 --objective goodput
 ```
 
 ### 如何核对报告

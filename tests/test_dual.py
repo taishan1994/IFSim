@@ -4,7 +4,7 @@ from pathlib import Path
 
 from ifsim import DEVICES, Model, Plan, Request, analyze, predict, search
 
-ROOT = Path(__file__).resolve().parents[1] / "examples/qwen3.8-27b"
+ROOT = Path(__file__).resolve().parents[1] / "examples/models/qwen3.8-27b"
 Q = Model.from_hf(ROOT)
 GPU = DEVICES["b200"]
 PLAN = Plan(batch=3)

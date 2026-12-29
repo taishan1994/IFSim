@@ -94,11 +94,11 @@ $$
 在仓库根目录安装 IFSim 后执行。第一条命令生成完整请求数组和六组 CSV，第二条单独检查开启复制的最快策略。
 
 ```bash
-python examples/agent_cache.py
-ifsim predict examples/qwen3.8-27b --device h200 --pd examples/agent-pd.json --prefix-cache examples/agent-cache.json --requests examples/agent-turns.generated.json --batch 3 --prefill-chunk-size 256 --target-ttft-ms 45 --target-tpot-ms 80
+python examples/serving/agent_cache.py
+ifsim predict examples/models/qwen3.8-27b --device h200 --pd examples/serving/agent-pd.json --prefix-cache examples/serving/agent-cache.json --requests examples/serving/agent-turns.generated.json --batch 3 --prefill-chunk-size 256 --target-ttft-ms 45 --target-tpot-ms 80
 ```
 
-[工作负载脚本](https://github.com/taishan1994/IFSim/blob/main/examples/agent_cache.py) · [缓存配置](https://github.com/taishan1994/IFSim/blob/main/examples/agent-cache.json) · [PD 配置](https://github.com/taishan1994/IFSim/blob/main/examples/agent-pd.json) · [结果 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/agent-cache.csv)
+[工作负载脚本](https://github.com/taishan1994/IFSim/blob/main/examples/serving/agent_cache.py) · [缓存配置](https://github.com/taishan1994/IFSim/blob/main/examples/serving/agent-cache.json) · [PD 配置](https://github.com/taishan1994/IFSim/blob/main/examples/serving/agent-pd.json) · [结果 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/serving/agent-cache.csv)
 
 两台 P 实例各用一张 B200，同节点。D 使用另一节点的一张 H200，batch 为 3。每位置预留 HBM、DRAM 各 384 MiB，NVMe 1 GiB。块和 chunk 均为 256。TTFT 上限 45 ms，每个相邻输出间隔上限 80 ms。
 

@@ -112,13 +112,13 @@ $$
 
 ### 单卡 B200 示例
 
-[工作负载和搜索代码](https://github.com/taishan1994/IFSim/blob/main/examples/agent_mc.py) · [全部候选 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/agent-mc.csv)
+[工作负载和搜索代码](https://github.com/taishan1994/IFSim/blob/main/examples/serving/agent_mc.py) · [全部候选 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/serving/agent-mc.csv)
 
 在仓库根目录执行第一条命令生成 JSON 和未筛选的 CSV。第二条用同样的种子和约束筛选。追加 `--task-tail-bound upper95` 可复现区间上界筛选。
 
 ```bash
-python examples/agent_mc.py
-ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 8 --requests examples/mc-trace.generated.json --prefix-cache examples/mc-cache.generated.json --agent examples/mc-agent.generated.json --task-concurrencies 1 2 3 4 5 6 7 8 --objective task_concurrency --max-task-p95-ms 400 --max-task-p99-ms 470 --min-task-success 0.90 --max-cost-per-task 0.0002 --limit 8
+python examples/serving/agent_mc.py
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 1 --batches 8 --requests examples/serving/mc-trace.generated.json --prefix-cache examples/serving/mc-cache.generated.json --agent examples/serving/mc-agent.generated.json --task-concurrencies 1 2 3 4 5 6 7 8 --objective task_concurrency --max-task-p95-ms 400 --max-task-p99-ms 470 --min-task-success 0.90 --max-cost-per-task 0.0002 --limit 8
 ```
 
 每个种子执行 10 条任务，种子为 0 至 11，共 120 条。plan 输入 512，lookup 和 end 分别追加 126，每次生成 2 个 token。所有副本共享相同输入和缓存命名空间。单卡每小时假设为 5 个成本单位，A、B 每次启动分别计 0.00001 和 0.00002。工具 A 有 15% 失败概率，允许一次重试，B 有 10% 失败概率，组时限 75 ms。这里是短输出、共享前缀的工作负载。

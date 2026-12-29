@@ -4,7 +4,7 @@ from pathlib import Path
 
 from ifsim import DEVICES, Model, Plan, Topology, analyze, max_batch, predict, search, sensitivity
 
-ROOT = Path(__file__).resolve().parents[1] / "examples"
+ROOT = Path(__file__).resolve().parents[1] / "examples" / "models"
 Q = Model.from_hf(ROOT / "qwen3.8-27b")
 DENSE = Model.from_hf(ROOT / "qwen3-8b")
 B200 = DEVICES["b200"]

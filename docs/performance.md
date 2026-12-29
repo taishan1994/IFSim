@@ -21,7 +21,7 @@ TPOT ≈ 中间上下文长度的单步 Decode 耗时
 
 ```python
 from ifsim import Model, Plan, predict
-r = predict(Model.from_hf("examples/qwen3-8b"), Plan(tp=2, batch=4))
+r = predict(Model.from_hf("examples/models/qwen3-8b"), Plan(tp=2, batch=4))
 for phase in (r.prefill_ms, r.decode_ms):
     for name, ms in sorted(phase.items(), key=lambda x: -x[1])[:5]:
         print(name, round(ms, 4))

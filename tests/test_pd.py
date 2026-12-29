@@ -69,7 +69,7 @@ class PDTests(unittest.TestCase):
                                    first["end_ms"]-first["start_ms"])
 
     def test_window_and_recurrent(self):
-        qwen = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/qwen3.8-27b")
+        qwen = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/models/qwen3.8-27b")
         for m in (replace(M, window=9), qwen):
             r = predict(m, pd=BASE, prompt=35, output=2, prefill_chunk_size=8)
             e = reshard_kv(m, Plan(), Plan(), 35)

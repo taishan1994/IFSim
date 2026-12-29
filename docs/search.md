@@ -48,7 +48,7 @@ Qwen3.8-27B，BF16 权重和 KV，每条输入 8192、输出 1024，单请求 Pr
 
 **理论上限为 9 并发。** 10 并发有 1 条请求首 Token 超时。每条首个输出需要约 415.35 TFLOP，即使按 2250 TFLOP/s 计算，11 条首批请求也至少需要 2.031 秒。因此从 1 到 10 逐档检查即可。
 
-在仓库根目录运行 `python examples/qwen3.8-27b/concurrency_8192.py`。脚本按并发数生成 10C 个请求，通过 `closed_loop=True` 逐条补位，完整重放每档请求。结果输出至同目录的 `b200-concurrency-8192.csv`。
+在仓库根目录运行 `python examples/models/qwen3.8-27b/concurrency_8192.py`。脚本按并发数生成 10C 个请求，通过 `closed_loop=True` 逐条补位，完整重放每档请求。结果输出至同目录的 `b200-concurrency-8192.csv`。
 
 9 并发每轮最多处理 16384 行。90 条请求总耗时 94.39330 秒，平均 TPOT 8.87439 ms，92070 个输出间隔均达标。输入吞吐为 737280 / 94.39330，输出吞吐为 92160 / 94.39330。最长间隔几乎耗尽 30 ms 预算。模型未计入调度、采样、启动和实际硬件利用率损失。以上为 IFSim 双约束调度的理论估计，不能直接当作 vLLM 实测性能。
 
@@ -69,7 +69,7 @@ Qwen3.8-27B，BF16 权重和 KV，每条输入 8192、输出 1024，单请求 Pr
 在仓库根目录安装后运行。默认设备 H100 SXM，输入 512、输出 128，权重与 KV 都使用 BF16。
 
 ```bash
-python -m ifsim predict examples/qwen3-8b --tp 2 --batch 4 --json
+python -m ifsim predict examples/models/qwen3-8b --tp 2 --batch 4 --json
 ```
 
 JSON 返回一个数组，包含 plan、全局 requests、各 PP 阶段 stages（字节）、peak_gib、fits、ttft_ms、tpot_ms、output_tps 和两阶段逐算子耗时。固定方案超出容量仍返回分解，并以退出码 1 结束。
@@ -77,7 +77,7 @@ JSON 返回一个数组，包含 plan、全局 requests、各 PP 阶段 stages�
 ## 四卡 Qwen3‑8B
 
 ```bash
-python -m ifsim search examples/qwen3-8b --cards 4 --batches 1 4 16 --prompt 2048 --output 256
+python -m ifsim search examples/models/qwen3-8b --cards 4 --batches 1 4 16 --prompt 2048 --output 256
 ```
 
 <!-- qwen -->
@@ -91,7 +91,7 @@ python -m ifsim search examples/qwen3-8b --cards 4 --batches 1 4 16 --prompt 204
 ## 八卡 DeepSeek‑V3.2
 
 ```bash
-python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --batches 1 4 --prompt 4096 --output 128
+python -m ifsim search examples/models/deepseek-v32 --cards 8 --dtype int4 --batches 1 4 --prompt 4096 --output 128
 ```
 
 <!-- deepseek -->
@@ -105,7 +105,7 @@ python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --batches 1 
 ```python
 from ifsim import Model, search
 
-model = Model.from_hf("examples/qwen3-8b")
+model = Model.from_hf("examples/models/qwen3-8b")
 plans = search(model, 4, batches=[1, 2, 4, 8, 16], max_ttft_ms=300,
                max_tpot_ms=10, objective="throughput")
 best = next((r for r in plans if r.plan.requests == 16), None)
@@ -155,7 +155,7 @@ rows = search(
 CLI 可通过 `--slo-scope per_seed` 覆盖流量 JSON。以下示例沿用单个种子的 Qwen 对照文件，在 JSON 的 `seeds` 填入多个不同整数即可比较两种筛选口径。
 
 ```bash
-ifsim search examples/qwen3.8-27b --device b200 --cards 3 --batches 2 --prompt 512 --output 4 --traffic examples/role-traffic.json --pd examples/role-pd.json --prefix-cache examples/role-cache.json --pool-policies examples/mpc-policies.json --objective cost --limit 10 --slo-scope per_seed --min-task-goodput 55 --max-ttft-ms 150 --max-tpot-ms 80
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 3 --batches 2 --prompt 512 --output 4 --traffic examples/serving/role-traffic.json --pd examples/serving/role-pd.json --prefix-cache examples/serving/role-cache.json --pool-policies examples/serving/mpc-policies.json --objective cost --limit 10 --slo-scope per_seed --min-task-goodput 55 --max-ttft-ms 150 --max-tpot-ms 80
 ```
 
 `metrics.runs` 保留每个种子的延迟分布、有效吞吐和单位成本。`metrics.search_metrics` 是搜索实际采用的统计，顶层 `metrics.latency_ms` 仍保留合并样本。开放流量可设置 `min_task_goodput`、`min_task_success`、`max_task_ms`、`max_task_p95_ms`、`max_task_p99_ms`，成本上限 `max_cost_per_task` 与 `max_cost_per_request` 二选一。

@@ -124,7 +124,7 @@ class JointLaunches(unittest.TestCase):
     def test_common_input_and_register_limit(self):
         from pathlib import Path
         from dataclasses import replace
-        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/qwen3.8-27b")
+        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/models/qwen3.8-27b")
         q = replace(q, layers=2, layer_types=("linear_attention", "full_attention"))
         a = run(q, output=1, detailed=True, performance_model="hardware_aware",
                 cuda=dict(cta_schedule=True, launch_us=1),

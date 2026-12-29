@@ -3,7 +3,7 @@ import unittest
 
 from ifsim import Model, Plan, Request, predict, search
 
-M = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/qwen3.8-27b")
+M = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/models/qwen3.8-27b")
 
 
 class GDNContextTests(unittest.TestCase):

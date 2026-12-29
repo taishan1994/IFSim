@@ -133,13 +133,13 @@ $$
 
 ## 5. 复现 B200 搜索
 
-[完整脚本](https://github.com/taishan1994/IFSim/blob/main/examples/traffic_qps.py) · [流量配置](https://github.com/taishan1994/IFSim/blob/main/examples/traffic.json) · [27 组候选 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/traffic-qps.csv)
+[完整脚本](https://github.com/taishan1994/IFSim/blob/main/examples/serving/traffic_qps.py) · [流量配置](https://github.com/taishan1994/IFSim/blob/main/examples/serving/traffic.json) · [27 组候选 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/serving/traffic-qps.csv)
 
 安装 IFSim 后在仓库根目录执行。第一条生成三组实验，第二条单独对固定单卡泊松配置执行约束搜索。
 
 ```bash
-python examples/traffic_qps.py
-ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 4 --traffic examples/traffic.json --qps-values 40 60 80 100 120 140 160 180 200 --objective sustainable_qps --max-ttft-ms 150 --max-tpot-ms 80 --limit 9
+python examples/serving/traffic_qps.py
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 1 --batches 4 --traffic examples/serving/traffic.json --qps-values 40 60 80 100 120 140 160 180 200 --objective sustainable_qps --max-ttft-ms 150 --max-tpot-ms 80 --limit 9
 ```
 
 | 参数 | 示例假设 |

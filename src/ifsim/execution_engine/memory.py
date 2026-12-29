@@ -43,6 +43,15 @@ def memory(m, p, seq, output, weight_bytes, kv, reserve, layers, routed, scratch
         blocks = reserved_pages
         state *= len(lanes)+paused
     cache = blocks*block*(layers-gdn_count)*row*kv + gdn_count*state
+    if m.o_groups and m.compress_ratios:
+        # One logical page spans full history. Only local windows rotate.
+        full = blocks if lanes is not None else (
+            p.batch*ceil((seq+max(output-1, 0))/page_span) + bg*ceil(background_length/page_span))
+        streams = p.batch+bg if lanes is None else len(lanes)+paused
+        ring = min(full, streams*ceil(m.window/page_span))
+        sources = sum(ceil(full*block/m.compress_ratios[i]) for i in m.kv_source_layers)
+        cache = ring*block*layers*m.dim*kv + sources*(m.dim*kv + m.index_dim/2 + ceil(m.index_dim/32))
+        blocks = full
     if attention_config and layers > gdn_count:
         if attention_config.paged:
             # Logical page table entries are not shared even for shared KV payloads.

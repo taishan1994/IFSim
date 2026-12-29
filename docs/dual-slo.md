@@ -16,7 +16,7 @@
 
 ## B200 上的三请求反例
 
-沿用 Qwen3.8-27B，单张 B200、BF16、3 个槽位、每请求上限 512 行、每轮上限 768 行、每页 16 行。轨迹位于 `examples/qwen3.8-27b/deadlines.json`。
+沿用 Qwen3.8-27B，单张 B200、BF16、3 个槽位、每请求上限 512 行、每轮上限 768 行、每页 16 行。轨迹位于 `examples/models/qwen3.8-27b/deadlines.json`。
 
 | 请求 | 到达 ms | 输入 | 输出 | 首 Token 截止时刻 ms |
 |---|---:|---:|---:|---:|
@@ -80,11 +80,11 @@ $$
 ## 调用与搜索
 
 ```bash
-ifsim predict examples/qwen3.8-27b --device b200 --batch 3 --requests examples/qwen3.8-27b/deadlines.json --block 16 --max-num-batched-tokens 768 --prefill-chunk-size 512 --target-ttft-ms 19.5 --target-tpot-ms 8
+ifsim predict examples/models/qwen3.8-27b --device b200 --batch 3 --requests examples/models/qwen3.8-27b/deadlines.json --block 16 --max-num-batched-tokens 768 --prefill-chunk-size 512 --target-ttft-ms 19.5 --target-tpot-ms 8
 ```
 
 ```bash
-ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 1 2 3 4 --chunk-sizes 128 256 512 --requests examples/qwen3.8-27b/deadlines.json --block 16 --max-num-batched-tokens 768 --target-ttft-ms 19.5 --target-tpot-ms 8 --limit 12
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 1 --batches 1 2 3 4 --chunk-sizes 128 256 512 --requests examples/models/qwen3.8-27b/deadlines.json --block 16 --max-num-batched-tokens 768 --target-ttft-ms 19.5 --target-tpot-ms 8 --limit 12
 ```
 
 ```python
@@ -92,7 +92,7 @@ import json
 from pathlib import Path
 from ifsim import DEVICES, Model, Plan, analyze, predict, search
 
-root = Path("examples/qwen3.8-27b")
+root = Path("examples/models/qwen3.8-27b")
 model = Model.from_hf(root)
 options = dict(requests=json.loads((root / "deadlines.json").read_text()),
                device=DEVICES["b200"], block=16, max_num_batched_tokens=768,
@@ -121,7 +121,7 @@ plans = search(model, 1, batches=[1, 2, 3, 4], chunk_sizes=[128, 256, 512], **op
 
 ## 目标敏感性
 
-运行 `python examples/qwen3.8-27b/dual_slo.py` 可生成同目录的 `b200-dual.csv`。表中每行共 3 个首 Token 和 7 个输出间隔。
+运行 `python examples/models/qwen3.8-27b/dual_slo.py` 可生成同目录的 `b200-dual.csv`。表中每行共 3 个首 Token 和 7 个输出间隔。
 
 | TTFT / 间隔目标 ms | C 分块 | 首 Token 超限 | 间隔超限 | 双达标请求 | tok/s |
 |---|---|---:|---:|---:|---:|

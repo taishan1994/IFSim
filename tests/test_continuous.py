@@ -5,7 +5,7 @@ import unittest
 
 from ifsim import DEVICES, Model, Plan, Request, analyze, predict, search
 
-ROOT = Path(__file__).resolve().parents[1] / "examples"
+ROOT = Path(__file__).resolve().parents[1] / "examples" / "models"
 Q = Model.from_hf(ROOT / "qwen3.8-27b")
 DENSE = Model.from_hf(ROOT / "qwen3-8b")
 B200 = DEVICES["b200"]

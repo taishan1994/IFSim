@@ -105,7 +105,7 @@ class Theory(unittest.TestCase):
         self.assertEqual(q["payload"], 128 * 192 // 2)
         for name in ("qwen3.8-27b", "deepseek-v32"):
             r = s.predict(
-                s.Model.from_hf("examples/" + name),
+                s.Model.from_hf("examples/models/" + name),
                 prompt=32,
                 output=2,
                 theory={"tensors": {}},

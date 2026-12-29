@@ -56,7 +56,7 @@ class TensorInventory(unittest.TestCase):
     def test_hybrid_views_and_lifetime(self):
         from pathlib import Path
         from dataclasses import replace
-        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/qwen3.8-27b")
+        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/models/qwen3.8-27b")
         t = self.trace(replace(q, layers=2, layer_types=("linear_attention", "full_attention")))
         first = {x["name"]: x for x in t.values() if x["layer"] == 0}
         second = {x["name"]: x for x in t.values() if x["layer"] == 1}

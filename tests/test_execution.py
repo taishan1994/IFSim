@@ -8,7 +8,7 @@ from ifsim import (DEVICES, PRESETS, PROFILES, ExecutionProfile, Plan, Model, Re
 from ifsim.execution import kernel_cost
 from ifsim.schedule import Incompatible
 
-ROOT = Path(__file__).resolve().parents[1]/"examples"
+ROOT = Path(__file__).resolve().parents[1]/"examples"/"models"
 Q = Model.from_hf(ROOT/"qwen3.8-27b")
 GPU = DEVICES["b200"]
 HW = GPU.hardware()

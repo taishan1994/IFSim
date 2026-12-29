@@ -54,7 +54,7 @@ peak = max(total over PP stages)
 
 ```python
 from ifsim import Model, Plan, predict
-r = predict(Model.from_hf("examples/qwen3-8b"), Plan(pp=2, batch=4))
+r = predict(Model.from_hf("examples/models/qwen3-8b"), Plan(pp=2, batch=4))
 for stage, mem in enumerate(r.stages):
     print(stage, vars(mem), mem.total / 2**30)
 ```

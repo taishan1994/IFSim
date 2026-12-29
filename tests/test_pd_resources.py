@@ -54,7 +54,7 @@ class PDRounds(unittest.TestCase):
             self.assertAlmostEqual(volume[s["end_token"], s["layer"]], s["bytes"], places=4)
 
     def test_gdn_once(self):
-        m = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/qwen3.8-27b")
+        m = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/models/qwen3.8-27b")
         r = predict(m, pd=CFG, prompt=64, output=2, prefill_chunk_size=32)
         sends = [x for x in r.timeline if x["kind"] == "send"]
         self.assertEqual(len(sends), 2*(m.layers-m.gdn_layers)+m.gdn_layers)

@@ -7,7 +7,7 @@ from ifsim import (AttentionConfig, DEVICES, Model, Plan, PROFILES, Request, Sce
 from ifsim.schedule import Incompatible
 from ifsim.sparse import gather
 
-ROOT = Path(__file__).resolve().parents[1]/"examples"
+ROOT = Path(__file__).resolve().parents[1]/"examples"/"models"
 DSA = replace(Model.from_hf(ROOT/"deepseek-v32"), index_top=5)
 GPU = DEVICES["b200"]
 HW = GPU.hardware()

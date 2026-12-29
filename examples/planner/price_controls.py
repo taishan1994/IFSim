@@ -16,7 +16,7 @@ import ifsim as s
 B = s.DEVICES["b200"]
 M = s.Model(128, 2, 8, 2, 16, 256, 512, 4096)
 Q = replace(
-    s.Model.from_hf(Path(__file__).parent / "qwen3.8-27b"),
+    s.Model.from_hf(Path(__file__).parents[1] / "models" / "qwen3.8-27b"),
     layers=2,
     layer_types=("linear_attention", "full_attention"),
 )

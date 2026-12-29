@@ -62,7 +62,7 @@ TPOT_i = (t_i,1024 − t_i,1) / 1023
 
 ```python
 import ifsim as s
-from examples.integrated import b200, WORKLOAD, LIMITS
+from examples.planner.integrated import b200, WORKLOAD, LIMITS
 
 log = []
 rows = s.search(
@@ -198,10 +198,10 @@ assert rows
 
 #### 从命令行复计算例
 
-在仓库根目录或包含 `examples` 的源码包中执行以下命令。示例文件 `examples/acceptance-policy.json` 选择算子、流水与契约，`examples/acceptance-certify.json` 定义 BF16 和 NVFP4、必需能力及零丢弃条件。用短序列控制追踪文件的体积。
+在仓库根目录或包含 `examples` 的源码包中执行以下命令。示例文件 `examples/planner/acceptance-policy.json` 选择算子、流水与契约，`examples/planner/acceptance-certify.json` 定义 BF16 和 NVFP4、必需能力及零丢弃条件。用短序列控制追踪文件的体积。
 
 ```bash
-python -m ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 16 --output 2 --performance-model hardware_aware --integrated-config examples/acceptance-policy.json --certify examples/acceptance-certify.json --certificate-log acceptance-log.json > acceptance-result.json
+python -m ifsim search examples/models/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 16 --output 2 --performance-model hardware_aware --integrated-config examples/planner/acceptance-policy.json --certify examples/planner/acceptance-certify.json --certificate-log acceptance-log.json > acceptance-result.json
 ```
 
 `acceptance-log.json` 保留两个候选的分项价格、时延和判定，`acceptance-result.json` 保留第一名和事件证据。本例静态批量为 1，输入 16、输出 2，硬件感知 BF16 与 NVFP4 的 TTFT 分别为 6.886 和 2.006 ms。两者都应包含 `operators`、`staged` 和 `contract`。
@@ -264,11 +264,11 @@ python -m ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 1 
 python -m unittest discover -s tests
 python tests/validate_integrated_grid.py
 python tests/validate_mixed_paths.py
-python examples/path_matrix.py
-python examples/price_controls.py
-python examples/acceptance_grid.py --workers 3
-python examples/acceptance_grid.py --refined --workers 3
-python examples/acceptance_focus.py --grid build/b200-v215.csv
+python examples/planner/path_matrix.py
+python examples/planner/price_controls.py
+python examples/planner/acceptance_grid.py --workers 3
+python examples/planner/acceptance_grid.py --refined --workers 3
+python examples/planner/acceptance_focus.py --grid build/b200-v215.csv
 python -m mkdocs build --strict
 python -m mkdocs build --strict -f mkdocs.offline.yml
 ```

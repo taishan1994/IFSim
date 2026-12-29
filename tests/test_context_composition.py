@@ -53,7 +53,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(e["bytes"], 4*2*2*2*(64+4))
 
     def test_state_replicates(self):
-        m = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/qwen3.8-27b")
+        m = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/models/qwen3.8-27b")
         a, b = [replay(m, Plan(dp=2, cp=n, batch=2)).metrics["dp"]["events"][0] for n in (1,2)]
         self.assertEqual(b["kv_bytes"], a["kv_bytes"])
         self.assertEqual(b["state_bytes"], 2*a["state_bytes"])
@@ -122,7 +122,7 @@ class NestedTests(unittest.TestCase):
         self.assertIn("pcp_output_gather", r.prefill_ms)
 
     def test_realistic_latent_shape(self):
-        m = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/deepseek-v32")
+        m = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/models/deepseek-v32")
         r = predict(m, replace(BOTH, ep=2), device=DEVICES["b200"], quant="int4",
                     attention_backend="split_kv", kv_splits=4, prompt=1024, output=2,
                     prefill_chunk_size=512, topology=Topology(8,400,50))

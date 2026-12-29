@@ -9,10 +9,10 @@
 配置为 Qwen3.8-27B 单卡 B200、BF16、两个槽位、KV 每页 16 行、每请求分块上限 512、每轮合计上限 768。GDN 内部块长仍为 64。运行下列命令可获得逐轮 JSON。
 
 ```bash
-ifsim predict examples/qwen3.8-27b --device b200 --batch 2 --requests examples/qwen3.8-27b/arrivals.json --prefill-chunk-size 512 --max-num-batched-tokens 768 --block 16 --scheduling-policy priority --target-tpot-ms 8
+ifsim predict examples/models/qwen3.8-27b --device b200 --batch 2 --requests examples/models/qwen3.8-27b/arrivals.json --prefill-chunk-size 512 --max-num-batched-tokens 768 --block 16 --scheduling-policy priority --target-tpot-ms 8
 ```
 
-不传 `--target-tpot-ms` 时沿用原调度策略。传入时必须提供请求轨迹，目标值必须是正有限数。所有请求使用相同的目标。下面的扫参结果由 `python examples/qwen3.8-27b/dynamic_chunks.py` 生成，完整精度保存在同目录的 `b200-dynamic.csv`。
+不传 `--target-tpot-ms` 时沿用原调度策略。传入时必须提供请求轨迹，目标值必须是正有限数。所有请求使用相同的目标。下面的扫参结果由 `python examples/models/qwen3.8-27b/dynamic_chunks.py` 生成，完整精度保存在同目录的 `b200-dynamic.csv`。
 
 | 策略 | D 的分块 | C 首 Token ms | D 首 Token ms | 平均 TPOT ms | 最长间隔 ms | 超限次数 / 17 | tok/s |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -41,7 +41,7 @@ ifsim predict examples/qwen3.8-27b --device b200 --batch 2 --requests examples/q
 ```python
 from ifsim import DEVICES, Model, predict
 
-m = Model.from_hf("examples/qwen3.8-27b")
+m = Model.from_hf("examples/models/qwen3.8-27b")
 for q in (512, 295, 294):
     r = predict(m, device=DEVICES["b200"], prompt=513, output=1,
                 prefill_chunk_size=q, decode_batch=1, decode_history=1031)
@@ -103,7 +103,7 @@ import json
 from pathlib import Path
 from ifsim import DEVICES, Model, Plan, analyze, predict, search
 
-root = Path("examples/qwen3.8-27b")
+root = Path("examples/models/qwen3.8-27b")
 m = Model.from_hf(root)
 opts = dict(device=DEVICES["b200"], block=16, scheduling_policy="priority",
             requests=json.loads((root / "arrivals.json").read_text()),

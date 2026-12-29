@@ -11,7 +11,7 @@ from test_context_composition import BOTH, OPTS, MLA, DSA, M
 
 class IntegratedMatrix(unittest.TestCase):
     def exercise(self, device, expected):
-        root = Path(__file__).resolve().parents[1] / "examples"
+        root = Path(__file__).resolve().parents[1] / "examples" / "models"
         models = dict(
             dense=M,
             mla=MLA,

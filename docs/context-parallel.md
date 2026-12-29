@@ -27,9 +27,9 @@ B 是本地批量。CP 组内各卡共同服务同一批请求，吞吐分子不
 ## 调用通用 Planner
 
 ```bash
-python -m ifsim predict examples/qwen3-8b --device b200 --cp 2 --prompt 8192 --output 1024 --block 16 --exact-decode --json
-python -m ifsim predict examples/qwen3.8-27b --device b200 --tp 8 --dcp 2 --prompt 8192 --output 1024 --block 16 --exact-decode --json
-python -m ifsim search examples/qwen3.8-27b --device b200 --cards 8 --batches 1 --dp-sizes 1 --cp-sizes 1 2 4 --pcp-sizes 1 2 --dcp-sizes 1 2 --prompt 8192 --output 1024 --limit 10
+python -m ifsim predict examples/models/qwen3-8b --device b200 --cp 2 --prompt 8192 --output 1024 --block 16 --exact-decode --json
+python -m ifsim predict examples/models/qwen3.8-27b --device b200 --tp 8 --dcp 2 --prompt 8192 --output 1024 --block 16 --exact-decode --json
+python -m ifsim search examples/models/qwen3.8-27b --device b200 --cards 8 --batches 1 --dp-sizes 1 --cp-sizes 1 2 4 --pcp-sizes 1 2 --dcp-sizes 1 2 --prompt 8192 --output 1024 --limit 10
 ```
 
 搜索时只有显式提供的候选参与枚举。固定 8 卡仍允许不同 TP、PP 和 EP 组合。需要严格控制其他维度时可直接对两个 Plan 调用 predict。
@@ -37,7 +37,7 @@ python -m ifsim search examples/qwen3.8-27b --device b200 --cards 8 --batches 1 
 ```python
 from ifsim import DEVICES, Model, Plan, predict
 
-m = Model.from_hf("examples/qwen3.8-27b")
+m = Model.from_hf("examples/models/qwen3.8-27b")
 for dcp in (1, 2):
     p = Plan(tp=8, dcp=dcp)
     r = predict(m, p, device=DEVICES["b200"], prompt=8192, output=1024,
@@ -155,7 +155,7 @@ $$
 
 ## B200 上的可复算案例
 
-一个请求，输入 8192、输出 1024，BF16，物理页 16 行，默认 ideal 和设备链路带宽。运行 `python examples/context_parallel.py` 重建 [CSV](https://github.com/taishan1994/IFSim/blob/main/examples/b200-context.csv)。逐步计算 1023 次 Decode 后取平均。全部数值都是理论估算。
+一个请求，输入 8192、输出 1024，BF16，物理页 16 行，默认 ideal 和设备链路带宽。运行 `python examples/distributed/context_parallel.py` 重建 [CSV](https://github.com/taishan1994/IFSim/blob/main/examples/distributed/b200-context.csv)。逐步计算 1023 次 Decode 后取平均。全部数值都是理论估算。
 
 | 模型 | 部署 | 卡数 | 每卡 cache MiB | TTFT ms | TPOT ms |
 |---|---|---:|---:|---:|---:|
@@ -176,7 +176,7 @@ $$
 ## 选择 Prefill 算法
 
 ```bash
-python -m ifsim search examples/qwen3-8b --device b200 --cards 4 --cp-sizes 4 --batches 1 --prompt 8192 --output 2 --cp-algorithms ring contiguous zigzag ulysses --ring-overlaps 0 0.8 --limit 7
+python -m ifsim search examples/models/qwen3-8b --device b200 --cards 4 --cp-sizes 4 --batches 1 --prompt 8192 --output 2 --cp-algorithms ring contiguous zigzag ulysses --ring-overlaps 0 0.8 --limit 7
 ```
 
 Python 对应固定参数 `cp_algorithm`、`ring_overlap`，搜索参数 `cp_algorithms`、`ring_overlaps`。可从 `execution.context` 区分候选。默认 ring 和零重叠沿用原公式。
@@ -198,7 +198,7 @@ Python 对应固定参数 `cp_algorithm`、`ring_overlap`，搜索参数 `cp_alg
 ## 混合模型的状态交接
 
 ```bash
-python -m ifsim search examples/qwen3.8-27b --device b200 --cards 2 --cp-sizes 2 --cp-algorithms ring handoff --batches 1 --prompt 8192 --output 1024
+python -m ifsim search examples/models/qwen3.8-27b --device b200 --cards 2 --cp-sizes 2 --cp-algorithms ring handoff --batches 1 --prompt 8192 --output 1024
 ```
 
 `handoff` 按时间连续分片。投影、FFN 和 Gated GQA 的 Gate 在本地分片执行，Attention 用连续分片的环。GDN 的卷积和递推沿时间顺序串行，逐段计算实际长度对应的卷积和向上对齐到 GDN Chunk 的 Delta 成本。后续段必须读取前段状态。
@@ -210,7 +210,7 @@ python -m ifsim search examples/qwen3.8-27b --device b200 --cards 2 --cp-sizes 2
 ## 多维搜索与卡位排布
 
 ```bash
-python -m ifsim search examples/qwen3-8b --device b200 --cards 8 --batches 1 --prompt 8192 --output 2 --tp-sizes 2 --pp-sizes 1 --cp-sizes 4 --per-node 4 --node-gbs 100 --gpu-gbs 50 --rank-orders tp_first cp_first
+python -m ifsim search examples/models/qwen3-8b --device b200 --cards 8 --batches 1 --prompt 8192 --output 2 --tp-sizes 2 --pp-sizes 1 --cp-sizes 4 --per-node 4 --node-gbs 100 --gpu-gbs 50 --rank-orders tp_first cp_first
 ```
 
 Python 用 `tp_sizes`、`pp_sizes` 和 `rank_orders` 配合其余并行维度的候选。固定预测可传 `Topology(4,100,50,"cp_first")`。TP 优先时，TP 相邻成员的物理卡编号相差 1，CP 相差 TP。CP 优先时，TP 相差 P，CP 相差 1。EP 相邻成员始终相差 TP × P。DCP 沿 TP 维在同一 KV 副本组内交换。
@@ -219,12 +219,12 @@ Python 用 `tp_sizes`、`pp_sizes` 和 `rank_orders` 配合其余并行维度的
 
 ## 连续批处理与按轮选型
 
-运行 [examples/context_scheduling.py](https://github.com/taishan1994/IFSim/blob/main/examples/context_scheduling.py) 可复算算法、稀疏、混合、拓扑和动态五组示例。动态部分如下。
+运行 [examples/distributed/context_scheduling.py](https://github.com/taishan1994/IFSim/blob/main/examples/distributed/context_scheduling.py) 可复算算法、稀疏、混合、拓扑和动态五组示例。动态部分如下。
 
 ```python
 from ifsim import DEVICES, Model, Plan, Request, predict
 
-r = predict(Model.from_hf("examples/qwen3-8b"), Plan(batch=2, cp=2),
+r = predict(Model.from_hf("examples/models/qwen3-8b"), Plan(batch=2, cp=2),
             device=DEVICES["b200"], requests=[Request("a",16,4), Request("b",160,2)],
             cp_algorithm="auto", cp_chunk_sizes=[32,64],
             cuda=dict(cuda_graph=True, graph_pool="private"),

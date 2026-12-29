@@ -134,13 +134,13 @@ $$
 
 ### Qwen3.8-27B 三卡对照
 
-[实验脚本](https://github.com/taishan1994/IFSim/blob/main/examples/open_pd.py) · [流量](https://github.com/taishan1994/IFSim/blob/main/examples/open-traffic.json) · [部署](https://github.com/taishan1994/IFSim/blob/main/examples/open-pd.json) · [前缀缓存](https://github.com/taishan1994/IFSim/blob/main/examples/open-cache.json) · [十组原始结果](https://github.com/taishan1994/IFSim/blob/main/examples/open-pd.csv)
+[实验脚本](https://github.com/taishan1994/IFSim/blob/main/examples/serving/open_pd.py) · [流量](https://github.com/taishan1994/IFSim/blob/main/examples/serving/open-traffic.json) · [部署](https://github.com/taishan1994/IFSim/blob/main/examples/serving/open-pd.json) · [前缀缓存](https://github.com/taishan1994/IFSim/blob/main/examples/serving/open-cache.json) · [十组原始结果](https://github.com/taishan1994/IFSim/blob/main/examples/serving/open-pd.csv)
 
 在仓库根目录安装 IFSim 后执行。脚本保留所有候选，CSV 中 stable 只代表基础稳定性检查。CLI 进一步应用尾延迟和单位成本约束。
 
 ```bash
-python examples/open_pd.py
-ifsim search examples/qwen3.8-27b --device b200 --cards 3 --batches 4 --prompt 512 --output 4 --traffic examples/open-traffic.json --pd examples/open-pd.json --prefix-cache examples/open-cache.json --qps-values 40 60 80 100 120 --objective sustainable_qps --max-ttft-ms 150 --max-tpot-ms 80 --max-task-p95-ms 120 --max-task-p99-ms 150 --max-cost-per-request 0.0001 --limit 10
+python examples/serving/open_pd.py
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 3 --batches 4 --prompt 512 --output 4 --traffic examples/serving/open-traffic.json --pd examples/serving/open-pd.json --prefix-cache examples/serving/open-cache.json --qps-values 40 60 80 100 120 --objective sustainable_qps --max-ttft-ms 150 --max-tpot-ms 80 --max-task-p95-ms 120 --max-task-p99-ms 150 --max-cost-per-request 0.0001 --limit 10
 ```
 
 每个外部请求输入 512、输出 4，两个租户共享 256 个前缀 token，块宽 128。每实例单张 B200，P batch 2，D batch 4。初始 1P＋1D，第三张卡按候选分配给 P 或 D 扩容。两个种子分别预热 1 秒、观测 2 秒，突发占每周期的 25%，峰谷比 3。每卡小时价格假设为 5 个成本单位。
@@ -160,7 +160,7 @@ ifsim search examples/qwen3.8-27b --device b200 --cards 3 --batches 4 --prompt 5
 
 ### 快速检查 Agent、共享与迁移
 
-另一个[小模型压力算例](https://github.com/taishan1994/IFSim/blob/main/examples/open_agent.py) 使用极短时间尺度和合成模型，方便核对事件。运行 `python examples/open_agent.py`。根请求展开为 plan → a、b 两个分支 → reply。
+另一个[小模型压力算例](https://github.com/taishan1994/IFSim/blob/main/examples/serving/open_agent.py) 使用极短时间尺度和合成模型，方便核对事件。运行 `python examples/serving/open_agent.py`。根请求展开为 plan → a、b 两个分支 → reply。
 
 | 缓存范围 | 外部任务 | 模型请求 | 命中率 | 预热字节 | 活动迁移字节 |
 | --- | ---: | ---: | ---: | ---: | ---: |

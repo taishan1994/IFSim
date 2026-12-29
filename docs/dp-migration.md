@@ -8,14 +8,14 @@
 
 ## 1. 两张 B200 上的 Qwen3.8-27B
 
-在仓库根目录运行 `python examples/qwen3.8-27b/dp_migration.py`，得到同目录的 `b200-dp-migration.csv`，共 14 组纯理论结果。每个副本一张 B200，BF16 权重和 KV，每页 16 行，理想 Roofline。A、B、C、D 同时到达，输入各 512 token，实际输出依次为 8、1、16、1。调度只使用固定先验 16。初始轮询使 A、C 落在 DP 0，B、D 落在 DP 1。
+在仓库根目录运行 `python examples/models/qwen3.8-27b/dp_migration.py`，得到同目录的 `b200-dp-migration.csv`，共 14 组纯理论结果。每个副本一张 B200，BF16 权重和 KV，每页 16 行，理想 Roofline。A、B、C、D 同时到达，输入各 512 token，实际输出依次为 8、1、16、1。调度只使用固定先验 16。初始轮询使 A、C 落在 DP 0，B、D 落在 DP 1。
 
 ```python
 import json
 from pathlib import Path
 from ifsim import DEVICES, Model, Plan, ServingConfig, predict, search, sensitivity
 
-root = Path("examples/qwen3.8-27b")
+root = Path("examples/models/qwen3.8-27b")
 model = Model.from_hf(root)
 opts = dict(device=DEVICES["b200"], block=16,
             requests=json.loads((root/"dp-arrivals.json").read_text(encoding="utf-8")),
@@ -124,7 +124,7 @@ print(sensitivity(model, plan, "copy_overlap", [0, .5, 1], **opts))
 ```
 
 ```shell
-python -m ifsim search examples/qwen3.8-27b --cards 2 --dp-sizes 2 --batches 2 --device b200 --block 16 --requests examples/qwen3.8-27b/dp-arrivals.json --estimator fixed --initial-output 16 --dp-migration-policies off cost_aware --copy-overlaps 0 0.5 1
+python -m ifsim search examples/models/qwen3.8-27b --cards 2 --dp-sizes 2 --batches 2 --device b200 --block 16 --requests examples/models/qwen3.8-27b/dp-arrivals.json --estimator fixed --initial-output 16 --dp-migration-policies off cost_aware --copy-overlaps 0 0.5 1
 ```
 
 | 字段 | 含义 |

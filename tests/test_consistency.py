@@ -3,7 +3,7 @@ from pathlib import Path
 
 from ifsim import DEVICES, Model, Plan, Request, predict, sensitivity
 
-Q = Model.from_hf(Path(__file__).resolve().parents[1] / "examples/qwen3.8-27b")
+Q = Model.from_hf(Path(__file__).resolve().parents[1] / "examples/models/qwen3.8-27b")
 
 
 class ConsistencyTests(unittest.TestCase):

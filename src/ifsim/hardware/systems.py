@@ -42,7 +42,11 @@ SYSTEMS = {
     "h200_sxm": System(141.0, 989.0, 4800.0, 450.0, 67.0, 1978.0, 8, 50.0, 64.0, None, None, None),
     "l4": System(24.0, 121.0, 300.0, 32.0, None, 242.0, 8, 25.0, 32.0, None, None, None),
     "l40s": System(44.98828125, 362.05, 864.0, 32.0, None, 733.0, 8, 50.0, 32.0, None, None, None),
-    "rtx_pro_6000_server": System(95.5927734375, 467.800534963698, 1792.0, 64.0, 116.95104, 935.601069927397, 8, 50.0, 64.0, None, None, 1871.202139854795),
+    # NVIDIA RTX PRO 6000 Blackwell Server Edition public peak specification:
+    # 96 GB GDDR7, 1597 GB/s memory bandwidth, PCIe Gen5 x16, 1 PFLOP BF16,
+    # 2 PFLOP FP8 and 4 PFLOP FP4. The planner can apply a topology-specific
+    # effective P2P factor separately from the raw PCIe link rate.
+    "rtx_pro_6000_server": System(96.0, 1000.0, 1597.0, 64.0, 120.0, 2000.0, 8, 50.0, 64.0, None, None, 4000.0),
     "vr_nvl72": System(268.2209014892578, 4000.0, 19200.0, 1500.0, 130.0, 17500.0, 4, 1500.0, None, 72, 200.0, 35000.0),
 }
 

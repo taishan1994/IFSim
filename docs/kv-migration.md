@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from ifsim import DEVICES, Model, Plan, ServingConfig, predict, search, sensitivity
 
-root = Path("examples/deepseek-v32")
+root = Path("examples/models/deepseek-v32")
 model = Model.from_hf(root)
 plan = Plan(tp=2, ep=4, batch=2)
 opts = dict(device=DEVICES["b200"], quant="fp8", block=16,
@@ -109,7 +109,7 @@ $$
 - `cost_aware` 要求 G 严格大于 `min_gain_ms`，默认 0。优先最大化 G，平局时取更大的 D。
 - 选中后整组耗时等于复制时间加最长源端路径。`ops_ms.kv_migration` 已包含在轮耗时、TTFT、ITL 和吞吐统计中，无需重复相加。
 
-**反例**。运行 `python examples/deepseek-v32/kv_migration.py` 生成同目录的 `kv-migration.csv`。首批 8 个请求轮转分配，两个长请求都在源端 0，启动开销设为 5 微秒。online 下 balance 复制 21,987,328 B，首批完成时间从 59.25482 增至 59.32026 ms。cost_aware 拒绝这次迁移。第二批固定在 500 ms 到达，空闲间隔掩盖了首批差异，因此还要检查分批完成时间。三种估计器中 fixed 和 online 的初始平均绝对误差分别为 5.667 和 4.667 token。
+**反例**。运行 `python examples/models/deepseek-v32/kv_migration.py` 生成同目录的 `kv-migration.csv`。首批 8 个请求轮转分配，两个长请求都在源端 0，启动开销设为 5 微秒。online 下 balance 复制 21,987,328 B，首批完成时间从 59.25482 增至 59.32026 ms。cost_aware 拒绝这次迁移。第二批固定在 500 ms 到达，空闲间隔掩盖了首批差异，因此还要检查分批完成时间。三种估计器中 fixed 和 online 的初始平均绝对误差分别为 5.667 和 4.667 token。
 
 ## 5. 搜索和核对结果
 
@@ -122,8 +122,8 @@ print(sensitivity(model, plan, "quantile", [.5, .75, .95], **opts))
 ```
 
 ```shell
-python -m ifsim predict examples/deepseek-v32 --device b200 --tp 2 --ep 4 --batch 2 --quant fp8 --requests examples/deepseek-v32/ep-arrivals.json --estimator online --initial-output 8 --migration cost_aware --block 16
-python -m ifsim search examples/deepseek-v32 --device b200 --cards 8 --ep-sizes 4 --batches 2 --quant fp8 --requests examples/deepseek-v32/ep-arrivals.json --estimator online --initial-output 8 --migration-policies off balance cost_aware --block 16
+python -m ifsim predict examples/models/deepseek-v32 --device b200 --tp 2 --ep 4 --batch 2 --quant fp8 --requests examples/models/deepseek-v32/ep-arrivals.json --estimator online --initial-output 8 --migration cost_aware --block 16
+python -m ifsim search examples/models/deepseek-v32 --device b200 --cards 8 --ep-sizes 4 --batches 2 --quant fp8 --requests examples/models/deepseek-v32/ep-arrivals.json --estimator online --initial-output 8 --migration-policies off balance cost_aware --block 16
 ```
 
 `analyze` 的 prediction 和 `predict` 使用同一回放。搜索按轨迹实得吞吐或延迟排名，给定迁移策略列表时覆盖单一策略。EP=1 可运行长度预测，开启迁移需要 EP>1 的 MoE 计划。

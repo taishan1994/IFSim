@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="286" viewBox="0 0 960 286" role="img"><title>Engram · CPU 查表与预取</title><desc>仅在层 1 和 14 入口计费。80% 重叠为理论假设，CPU 查表延迟未单独计算。</desc>
+<rect width="960" height="286" rx="14" fill="#f6f9fc"/>
+<text x="24" y="38" text-anchor="start" fill="#744495" font-size="22" font-weight="700" font-family="Segoe UI,Microsoft YaHei,sans-serif">20   Engram · CPU 查表与预取</text>
+<text x="934" y="37" text-anchor="end" fill="#142d43" font-size="15" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">IFSim    /    V4.1 FLASH    ·    TP4</text>
+<rect x="24" y="99.0" width="198" height="56" rx="7" fill="white" stroke="#744495" stroke-width="1.4"/>
+<text x="123" y="133.0" text-anchor="middle" fill="#744495" font-size="17" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">历史 Token</text>
+<path d="M222 127.0 H242 V127" fill="none" stroke="#142d43" stroke-width="1.6"/>
+<rect x="262" y="99.0" width="198" height="56" rx="7" fill="white" stroke="#744495" stroke-width="1.4"/>
+<text x="361" y="133.0" text-anchor="middle" fill="#744495" font-size="17" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">CPU 常驻表</text>
+<path d="M242 127 V127.0 H254" fill="none" stroke="#142d43" stroke-width="1.6"/><path d="M253 122.0l8 5 -8 5Z" fill="#142d43"/>
+<path d="M460 127.0 H480 V127" fill="none" stroke="#142d43" stroke-width="1.6"/>
+<rect x="500" y="87.0" width="198" height="36" rx="7" fill="white" stroke="#744495" stroke-width="1.4"/>
+<text x="599" y="111.0" text-anchor="middle" fill="#744495" font-size="17" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">PCIe 预取</text>
+<path d="M480 127 V105.0 H492" fill="none" stroke="#142d43" stroke-width="1.6"/><path d="M491 100.0l8 5 -8 5Z" fill="#142d43"/>
+<path d="M698 105.0 H718 V127" fill="none" stroke="#142d43" stroke-width="1.6"/>
+<rect x="500" y="131.0" width="198" height="36" rx="7" fill="white" stroke="#744495" stroke-width="1.4"/>
+<text x="599" y="155.0" text-anchor="middle" fill="#744495" font-size="17" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">可重叠计算</text>
+<path d="M480 127 V149.0 H492" fill="none" stroke="#142d43" stroke-width="1.6"/><path d="M491 144.0l8 5 -8 5Z" fill="#142d43"/>
+<path d="M698 149.0 H718 V127" fill="none" stroke="#142d43" stroke-width="1.6"/>
+<rect x="738" y="99.0" width="198" height="56" rx="7" fill="white" stroke="#744495" stroke-width="1.4"/>
+<text x="837" y="133.0" text-anchor="middle" fill="#744495" font-size="17" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">等待数据就绪</text>
+<path d="M718 127 V127.0 H730" fill="none" stroke="#142d43" stroke-width="1.6"/><path d="M729 122.0l8 5 -8 5Z" fill="#142d43"/>
+<rect x="24" y="206" width="912" height="60" rx="8" fill="#142d43"/>
+<text x="480" y="243" text-anchor="middle" fill="white" font-size="19" font-weight="600" font-family="Segoe UI,Microsoft YaHei,sans-serif">B单层 = 24T(256 + 8)     t可见 = 0.2B单层 / (64 GB/s)</text>
+</svg>

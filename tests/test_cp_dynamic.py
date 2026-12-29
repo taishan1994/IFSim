@@ -4,7 +4,7 @@ from pathlib import Path
 from ifsim import DEVICES, Model, Plan, Request, predict, search
 from ifsim.schedule import Incompatible
 
-ROOT = Path(__file__).resolve().parents[1]/"examples"
+ROOT = Path(__file__).resolve().parents[1]/"examples"/"models"
 M = Model.from_hf(ROOT/"qwen3-8b")
 TRACE = [Request("a",16,4), Request("b",160,2)]
 

@@ -39,6 +39,9 @@ def compile_model(model, plan, *, overrides=(), preempt=None, custom=None, depth
     if preempt is not None and not 0 <= preempt < model.layers:
         raise ValueError("preempt_layer exceeds the model depth")
     unique = {k.partition(".")[0] for k in overrides if "." in k}
+    # Keep Engram-bearing layers as separate groups so their host-table lookup
+    # and projection cost can be attached to the correct layer ledger.
+    unique.update(str(i) for i in getattr(model, "engram_layer_ids", ()))
     if preempt is not None:
         unique.add(str(preempt))
     depths = tuple(depths) if depths is not None else tuple(
@@ -47,6 +50,7 @@ def compile_model(model, plan, *, overrides=(), preempt=None, custom=None, depth
     )
     if len(depths)!=plan.pp or any(type(x) is not int or x<=0 for x in depths) or sum(depths)!=model.layers:
         raise Incompatible("pp_depths must partition all layers")
+    representatives = {}
     layers = []
     for stage, depth in enumerate(depths):
         for _ in range(depth):
@@ -60,5 +64,9 @@ def compile_model(model, plan, *, overrides=(), preempt=None, custom=None, depth
                 routed = model.routed(i)
                 kind = model.layer_types[i] if model.layer_types else routed
             key = (kind, str(i) if custom or str(i) in unique else "")
+            if model.o_groups and model.compress_ratios and not custom and str(i) not in unique:
+                role = (kind, model.compress_ratios[i], i in model.kv_source_layers,
+                        i in model.index_source_layers, i == model.candidate_source_layer)
+                key = (kind, str(representatives.setdefault(role, i)))
             layers.append(Layer(i, stage, key, routed, shape))
     return ModelGraph(tuple(layers), depths)

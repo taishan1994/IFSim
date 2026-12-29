@@ -515,13 +515,13 @@ def simulate(requests, plan, model, evaluate, *, budget, chunk, policy, preempti
             def single(ls, pages, held):
                 return evaluate([(ls, pages, held)], step)
             proposal, paused, details = choose_cap(lambda cap, cache: choose_round(
-                ready, slots, budget, cap, block, model.window, max_pages, preemption,
+                ready, slots, budget, cap, block, 0 if model.o_groups else model.window, max_pages, preemption,
                 single, now, target, ttft, cache[0]))
         else:
             queues = assign(ready, plan.ep, slots, ep_policy)
             def launch(groups, when):
                 return choose_cap(lambda cap, cache: joint_round(
-                    groups, slots, budget, cap, block, model.window,
+                    groups, slots, budget, cap, block, 0 if model.o_groups else model.window,
                     max_pages, preemption, evaluate, when, target, ttft, cache, step))
             result = launch(queues, now)
             if serving.migration != "off" and allow_ep:

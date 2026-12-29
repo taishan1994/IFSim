@@ -4,7 +4,7 @@ from pathlib import Path
 from ifsim import DEVICES, Model, Plan, Request, analyze, max_batch, predict, search
 from ifsim.schedule import schedule
 
-Q = Model.from_hf(Path(__file__).resolve().parents[1] / "examples/qwen3.8-27b")
+Q = Model.from_hf(Path(__file__).resolve().parents[1] / "examples/models/qwen3.8-27b")
 GPU = DEVICES["b200"]
 
 

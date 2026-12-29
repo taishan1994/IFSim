@@ -53,7 +53,7 @@ print(sensitivity(predict, model, result.plan, options, "block", [1, 2, 4]))
 
 一次预测只构造一份部署资源和层图，`execution_engine.compiler.compile_phase` 绑定本次的量化策略、算子缓存和内存记录。静态、分块与动态请求共用这份计价程序。静态默认按串行累加，启用内核跟踪可查看 DAG，连续流水通过内核或阶段事件生成时间线。不同计时路径保留各自对并行和开销的假设，不能把串行时间与事件时间相加。
 
-在根目录运行 `python examples/architecture_v2.py`，可复核形状、资源估算、布局、DAG、预测和审计。完整历史实验参数见 [Planner 理论模型扩展](extensions.md)。
+在根目录运行 `python examples/planner/architecture_v2.py`，可复核形状、资源估算、布局、DAG、预测和审计。完整历史实验参数见 [Planner 理论模型扩展](extensions.md)。
 
 ## 数据流
 
@@ -167,4 +167,4 @@ V1.0 还提供从配置到部署搜索的路径。底层 Work 由两条路径共
 
 ## v2.0.0 统一编译与历史迁移完成
 
-`python examples/architecture_v2.py` 展示八模块联合调用。Planner 负责组装资源、层图、策略和 Ledger，Execution Engine 统一编译阶段成本，服务场景通过同一计价回调获取内核程序。历史根模块、extensions 文件和命令行入口保留转发，内部实验按模块所有权分派。迁移无需改写原有 predict、search 参数，也不要求实测数据。默认串行路径、显式 DAG 和事件流水仍按各自的调度假设运行。
+`python examples/planner/architecture_v2.py` 展示八模块联合调用。Planner 负责组装资源、层图、策略和 Ledger，Execution Engine 统一编译阶段成本，服务场景通过同一计价回调获取内核程序。历史根模块、extensions 文件和命令行入口保留转发，内部实验按模块所有权分派。迁移无需改写原有 predict、search 参数，也不要求实测数据。默认串行路径、显式 DAG 和事件流水仍按各自的调度假设运行。

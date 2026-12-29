@@ -15,7 +15,7 @@
 ```python
 from ifsim import DEVICES, Model, Plan, predict, sensitivity
 
-m = Model.from_hf("examples/deepseek-v32")
+m = Model.from_hf("examples/models/deepseek-v32")
 p = Plan(tp=8)
 options = dict(device=DEVICES["b200"], quant="fp8", kv_dtype="bf16",
                prompt=8192, output=1024, block=16,
@@ -29,7 +29,7 @@ print(sensitivity(m, p, "index_top", [512, 1024, 2048, 4096], **options))
 `sensitivity` 中的 `index_top` 只改变理论 K 值，不评估模型质量。`dsa_layout` 可比较 `compact` 与 `scattered`。命令行固定 TP 使用下面的命令。改用 `search` 时删除 `--tp 8` 和 `--kv-splits 16`，换成 `--cards 8 --batches 1 --kv-split-sizes 1 4 8 16`。搜索还会改变并行策略，比较前检查全局请求数。
 
 ```bash
-ifsim predict examples/deepseek-v32 --device b200 --tp 8 --prompt 8192 --output 1024 --quant fp8 --kv-dtype bf16 --block 16 --attention-backend split_kv --kv-splits 16 --dsa-layout compact --performance-model hardware_aware --exact-decode
+ifsim predict examples/models/deepseek-v32 --device b200 --tp 8 --prompt 8192 --output 1024 --quant fp8 --kv-dtype bf16 --block 16 --attention-backend split_kv --kv-splits 16 --dsa-layout compact --performance-model hardware_aware --exact-decode
 ```
 
 ## 1. 先确定一层的张量
@@ -122,7 +122,7 @@ $$
 
 ## 4. 固定 TP=8 的整模型对照
 
-运行 `python examples/deepseek-v32/latent_backends.py` 生成同目录的 `b200-latent.csv`。使用 8 张 B200、FP8 线性层量化、BF16 KV、单请求、输入 8192、输出 1024、页长 16、`hardware_aware`，逐步平均 1023 次 Decode。密集 MLA 对照将同一配置的三个索引字段置零，其他模型结构不变。它是消融实验，未评估精度。
+运行 `python examples/models/deepseek-v32/latent_backends.py` 生成同目录的 `b200-latent.csv`。使用 8 张 B200、FP8 线性层量化、BF16 KV、单请求、输入 8192、输出 1024、页长 16、`hardware_aware`，逐步平均 1023 次 Decode。密集 MLA 对照将同一配置的三个索引字段置零，其他模型结构不变。它是消融实验，未评估精度。
 
 | 路径 | 分区 | TTFT ms | TPOT ms | 输出 tok/s |
 | --- | ---: | ---: | ---: | ---: |

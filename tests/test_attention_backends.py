@@ -6,7 +6,7 @@ from ifsim import (AttentionConfig, DEVICES, Model, Plan, PROFILES, Request, Sce
                    analyze, attention_cost, predict, search, sensitivity)
 from ifsim.schedule import Incompatible
 
-ROOT = Path(__file__).resolve().parents[1]/"examples"
+ROOT = Path(__file__).resolve().parents[1]/"examples"/"models"
 Q = Model.from_hf(ROOT/"qwen3.8-27b")
 G = DEVICES["b200"]
 HW = G.hardware()

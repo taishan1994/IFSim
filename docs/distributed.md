@@ -3,8 +3,8 @@
 ## 建立可复算的拓扑
 
 ```bash
-python -m ifsim analyze examples/qwen3-8b --tp 8 --per-node 4 --node-gbs 50 --gpu-gbs 50
-python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --routing uniform --per-node 4 --node-gbs 100 --gpu-gbs 50 --batches 1 4
+python -m ifsim analyze examples/models/qwen3-8b --tp 8 --per-node 4 --node-gbs 50 --gpu-gbs 50
+python -m ifsim search examples/models/deepseek-v32 --cards 8 --dtype int4 --routing uniform --per-node 4 --node-gbs 100 --gpu-gbs 50 --batches 1 4
 ```
 
 三个拓扑参数需一起提供，依次为每节点卡数、每台机器总单向出口 GB/s、单卡网络上限 GB/s。机内速率沿用 Device.link。若不指定拓扑则沿用单链路模型。
@@ -40,7 +40,7 @@ print(local, remote, 1e6*(local/450e9 + remote/net.network_rate(p)))
 
 ```python
 from ifsim import Model, Plan, scaling, pipeline
-m = Model.from_hf("examples/qwen3-8b")
+m = Model.from_hf("examples/models/qwen3-8b")
 print(scaling(m, [Plan(batch=4), Plan(tp=2, batch=4), Plan(tp=4, batch=4)]))
 print(scaling(m, [Plan(batch=4), Plan(dp=2, batch=4)], mode="weak"))
 print(pipeline([0.004, 0.006, 0.005], microbatches=8))

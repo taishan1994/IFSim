@@ -112,7 +112,7 @@ class Fusion(unittest.TestCase):
         self.assertEqual(sub["kernels"], r.prefill_work["integrated_kernels"])
 
     def test_mixed_layers(self):
-        q = s.Model.from_hf("examples/qwen3.8-27b")
+        q = s.Model.from_hf("examples/models/qwen3.8-27b")
         x = s.predict(
             q, prompt=8, output=2, integrated=dict(auto=False, fusion=True, trace=True)
         )
@@ -238,7 +238,7 @@ class Buffering(unittest.TestCase):
 class Branches(unittest.TestCase):
     def test_projection_schedule(self):
         for name in ("qwen3.8-27b", "deepseek-v32"):
-            m = s.Model.from_hf("examples/" + name)
+            m = s.Model.from_hf("examples/models/" + name)
 
             def run(n):
                 return s.predict(
@@ -756,7 +756,7 @@ class Certificate(unittest.TestCase):
 class Reuse(unittest.TestCase):
     def test_compiled_equivalence(self):
         for arch in ("qwen3-8b", "qwen3.8-27b", "deepseek-v32"):
-            model = s.Model.from_hf("examples/" + arch)
+            model = s.Model.from_hf("examples/models/" + arch)
             settings = dict(prompt=64, output=2, device=s.DEVICES["b200"], quant="fp8")
             a, b = [
                 s.predict(model, integrated=dict(trace=t), **settings)
@@ -1291,7 +1291,7 @@ class PrecisionGrid(unittest.TestCase):
                     "-m",
                     "ifsim",
                     "search",
-                    "examples/qwen3.8-27b",
+                    "examples/models/qwen3.8-27b",
                     "--certify",
                     str(cfg),
                     "--certificate-log",
@@ -1477,7 +1477,7 @@ class RunnableExample(unittest.TestCase):
         import json, subprocess, sys
 
         result = subprocess.run(
-            [sys.executable, "examples/integrated.py"],
+            [sys.executable, "examples/planner/integrated.py"],
             capture_output=True,
             text=True,
             check=True,
@@ -1567,7 +1567,7 @@ class PublishedGrid(unittest.TestCase):
         with (root / "docs/data/b200-slo.csv").open(encoding="utf8", newline="") as f:
             rows = list(csv.DictReader(f))
         self.assertEqual(len(rows), 64)
-        model = s.Model.from_hf(root / "examples/qwen3.8-27b")
+        model = s.Model.from_hf(root / "examples/models/qwen3.8-27b")
         for q, c in (("bf16", 9), ("nvfp4", 28)):
             points = [r for r in rows if r["quant"] == q]
             self.assertEqual(
@@ -1605,7 +1605,7 @@ class PublishedGrid(unittest.TestCase):
         from pathlib import Path
 
         module = runpy.run_path(
-            str(Path(__file__).resolve().parents[1] / "examples/integrated.py")
+            str(Path(__file__).resolve().parents[1] / "examples/planner/integrated.py")
         )
         data = module["demo"]()
         with tempfile.TemporaryDirectory() as tmp:
@@ -1718,7 +1718,7 @@ class CertifiedPolicy(unittest.TestCase):
                         "-m",
                         "ifsim",
                         "search",
-                        "examples/qwen3.8-27b",
+                        "examples/models/qwen3.8-27b",
                         "--certify",
                         str(cfg),
                         "--certificate-log",

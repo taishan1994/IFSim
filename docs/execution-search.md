@@ -152,10 +152,10 @@ assert log[0]["qps_grid"]["unresolved"] == [1000, 2000]
 python -m unittest discover -s tests
 python tests/validate_integrated_grid.py
 python tests/validate_mixed_paths.py
-python examples/path_matrix.py --output build/paths-v222.csv
-python examples/price_controls.py --output build/controls-v222.csv
-python examples/acceptance_grid.py --workers 4 --baseline docs/data/b200-v215.csv --output build/b200-v222.csv
-python examples/acceptance_grid.py --refined --workers 4 --baseline docs/data/b200-refined-v215.csv --output build/b200-refined-v222.csv
+python examples/planner/path_matrix.py --output build/paths-v222.csv
+python examples/planner/price_controls.py --output build/controls-v222.csv
+python examples/planner/acceptance_grid.py --workers 4 --baseline docs/data/b200-v215.csv --output build/b200-v222.csv
+python examples/planner/acceptance_grid.py --refined --workers 4 --baseline docs/data/b200-refined-v215.csv --output build/b200-refined-v222.csv
 ```
 
 版本条目中的示例均为解析假设。独立 `theory` 报告保持原有语义，额外模拟时间通过有明确工作归属的 `integrated` 或 `experiment` 配置进入主预测。不能将独立实验总耗时直接加到已计费的算子上。
@@ -230,7 +230,7 @@ DAG 的默认图片只绑定根节点。历史图片随父上下文继承，新�
 
 ## v2.18.3 · 重审原 50 格及替代接口
 
-原样复跑 `examples/path_matrix.py`，从 paths-v215.csv 提取的 50 格全部 checked。全矩阵 376 格通过契约、8 格为历史 API 对照。输出 -resolved.csv 保留旧拒绝原因及新指标。逐格注入非法输入，并联合检查七类配置。
+原样复跑 `examples/planner/path_matrix.py`，从 paths-v215.csv 提取的 50 格全部 checked。全矩阵 376 格通过契约、8 格为历史 API 对照。输出 -resolved.csv 保留旧拒绝原因及新指标。逐格注入非法输入，并联合检查七类配置。
 
 ## v2.19.0 · 请求级 KV 与状态缓存
 

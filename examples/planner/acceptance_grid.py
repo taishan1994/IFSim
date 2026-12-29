@@ -1,7 +1,7 @@
 """Regenerate the 128-point v2.15 regression, using the public Planner only.
 
 From a checkout with IFSim installed:
-    python examples/acceptance_grid.py --workers 3 --output build/b200-v215.csv
+    python examples/planner/acceptance_grid.py --workers 3 --output build/b200-v215.csv
 """
 
 import argparse

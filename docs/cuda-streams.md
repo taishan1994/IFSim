@@ -11,7 +11,7 @@ Qwen3.8-27B，BF16，单请求，输入 8192，输出 1024。最后一轮 Prefil
 ```python
 from ifsim import CudaConfig, DEVICES, Model, Plan, predict, search
 
-model = Model.from_hf("examples/qwen3.8-27b")
+model = Model.from_hf("examples/models/qwen3.8-27b")
 options = dict(device=DEVICES["b200"], prompt=8192, output=1024, exact_decode=True)
 for mode in ("off", "decode", "all"):
     cuda = CudaConfig(cuda_graph=mode != "off",
@@ -62,7 +62,7 @@ import json
 from pathlib import Path
 from ifsim import ServingConfig
 
-trace = json.loads(Path("examples/qwen3.8-27b/concurrent-arrivals.json").read_text())
+trace = json.loads(Path("examples/models/qwen3.8-27b/concurrent-arrivals.json").read_text())
 serving = ServingConfig("fixed", 16, dp_migration="balance", max_inflight=2,
                         copy_overlap=1, contention="full")
 cuda = CudaConfig(copy_streams=2, dma_engines=1, arbitration="kernel",
@@ -151,11 +151,11 @@ for x in rows:
 ```
 
 ```shell
-python -m ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 8192 --output 1024 --exact-decode --cuda-graph-modes off on --graph-scope decode --launch-us 0.5 --capture-us 1000 --replay-us 5
-python -m ifsim predict examples/qwen3.8-27b --device b200 --tp 2 --dp 2 --batch 4 --block 16 --requests examples/qwen3.8-27b/concurrent-arrivals.json --estimator fixed --initial-output 16 --dp-migration balance --max-inflight 2 --copy-overlap 1 --contention full --arbitration kernel --copy-streams 2 --dma-engines 2 --priority fair
+python -m ifsim search examples/models/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 8192 --output 1024 --exact-decode --cuda-graph-modes off on --graph-scope decode --launch-us 0.5 --capture-us 1000 --replay-us 5
+python -m ifsim predict examples/models/qwen3.8-27b --device b200 --tp 2 --dp 2 --batch 4 --block 16 --requests examples/models/qwen3.8-27b/concurrent-arrivals.json --estimator fixed --initial-output 16 --dp-migration balance --max-inflight 2 --copy-overlap 1 --contention full --arbitration kernel --copy-streams 2 --dma-engines 2 --priority fair
 ```
 
-用 `--cuda-graph` 开启，`--no-cuda-graph` 关闭。Python 搜索传入 `cuda_graph_modes=[False, True]`。predict、analyze、search 和 sensitivity 共享配置。运行 `python examples/qwen3.8-27b/cuda_streams.py` 可复算同目录的 `b200-cuda-graph.csv` 与 `b200-cuda-streams.csv`。
+用 `--cuda-graph` 开启，`--no-cuda-graph` 关闭。Python 搜索传入 `cuda_graph_modes=[False, True]`。predict、analyze、search 和 sensitivity 共享配置。运行 `python examples/models/qwen3.8-27b/cuda_streams.py` 可复算同目录的 `b200-cuda-graph.csv` 与 `b200-cuda-streams.csv`。
 
 | 字段 | 含义 |
 |---|---|

@@ -11,7 +11,7 @@
 ```python
 from ifsim import DEVICES, Model, MPCConfig, PDConfig, Plan, RolePool, TrafficConfig, predict
 
-model = Model.from_hf("examples/qwen3.8-27b")
+model = Model.from_hf("examples/models/qwen3.8-27b")
 pool = RolePool(initial="HHH", switch_ms=2, mpc=MPCConfig(
     windows=4, season=6, alpha=0.5, risk=1, prior_qps=60))
 traffic = TrafficConfig(qps=60, arrivals="burst", burst_period_ms=300,
@@ -169,8 +169,8 @@ $$
 在仓库根目录运行以下任一入口。Python 示例额外列出被过滤的策略。
 
 ```bash
-python examples/mpc.py
-ifsim search examples/qwen3.8-27b --device b200 --cards 3 --batches 2 --prompt 512 --output 4 --traffic examples/role-traffic.json --pd examples/role-pd.json --prefix-cache examples/role-cache.json --pool-policies examples/mpc-policies.json --objective cost --limit 10 --max-ttft-ms 150 --max-tpot-ms 80
+python examples/serving/mpc.py
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 3 --batches 2 --prompt 512 --output 4 --traffic examples/serving/role-traffic.json --pd examples/serving/role-pd.json --prefix-cache examples/serving/role-cache.json --pool-policies examples/serving/mpc-policies.json --objective cost --limit 10 --max-ttft-ms 150 --max-tpot-ms 80
 ```
 
 Qwen3.8-27B，输入 512、输出 4，batch 2，两个租户共享 256 token 前缀。配置 60 QPS、突发周期 300 ms，种子 11。预热 250 ms、测量 500 ms，每窗 50 ms。初始 HHH，TTFT ≤150 ms、输出间隔 ≤80 ms，要求至少 80% 任务达标。P99 是任务端到端时间。

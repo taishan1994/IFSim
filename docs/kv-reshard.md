@@ -122,13 +122,13 @@ $$
 
 ## 3. 在 Planner 中复现
 
-[Python 示例](https://github.com/taishan1994/IFSim/blob/main/examples/reshard_sparse.py) · [源布局](https://github.com/taishan1994/IFSim/blob/main/examples/kv-source.json) · [完整 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/b200-reshard-sparse.csv)
+[Python 示例](https://github.com/taishan1994/IFSim/blob/main/examples/distributed/reshard_sparse.py) · [源布局](https://github.com/taishan1994/IFSim/blob/main/examples/distributed/kv-source.json) · [完整 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/distributed/b200-reshard-sparse.csv)
 
 源池 TP=4、PP=2、CP=3，目标池 TP=2、EP=2、CP=2、PCP=2、DCP=2。batch=1 表示每个 EP 位置 1 个请求，合计 2 个请求。INT4 用于权重，缓存为 BF16。假设每个对端启动 2 μs，单波随机访存 100 ns，并发 32 段，事务 256 B，屏障 20 ns。以下命令在仓库根目录执行。
 
 ```bash
-python examples/reshard_sparse.py
-python -m ifsim search examples/deepseek-v32 --device b200 --system-topology node --cards 16 --tp-sizes 2 --pp-sizes 1 --dp-sizes 1 --ep-sizes 2 --cp-sizes 2 --pcp-sizes 2 --dcp-sizes 2 --batches 1 --prompt 4352 --output 16 --quant int4 --block 16 --kv-sources examples/kv-source.json --cached-tokens 4096 --reshard-startup-us 2 --attention-backend split_kv --kv-splits 2 --dsa-layout striped --dsa-fusion-sizes 1 4 8 --dsa-fusion-modes streaming materialized --dsa-sort radix --dsa-transaction-bytes 256 --dsa-gather-latency-ns 100 --dsa-gather-parallelism 32 --dsa-barrier-ns 20 --json --limit 6
+python examples/distributed/reshard_sparse.py
+python -m ifsim search examples/models/deepseek-v32 --device b200 --system-topology node --cards 16 --tp-sizes 2 --pp-sizes 1 --dp-sizes 1 --ep-sizes 2 --cp-sizes 2 --pcp-sizes 2 --dcp-sizes 2 --batches 1 --prompt 4352 --output 16 --quant int4 --block 16 --kv-sources examples/distributed/kv-source.json --cached-tokens 4096 --reshard-startup-us 2 --attention-backend split_kv --kv-splits 2 --dsa-layout striped --dsa-fusion-sizes 1 4 8 --dsa-fusion-modes streaming materialized --dsa-sort radix --dsa-transaction-bytes 256 --dsa-gather-latency-ns 100 --dsa-gather-parallelism 32 --dsa-barrier-ns 20 --json --limit 6
 ```
 
 总传输量 1,407,188,992 B，最忙卡发 59,623,168 B、收 87,949,312 B，重建页表共 4096 B。源读 0.00774 ms，链路 1.75899 ms，目标写 0.01142 ms，启动 0.012 ms。相加得到 1.79015 ms。

@@ -2,7 +2,7 @@
 
 同一条请求可以先按位置把 KV 分到多张卡，再让每张卡把本地 KV 交给多个 CTA 处理。迁移时只复制持久缓存与递推状态。计算时先在卡内合并局部统计量，再在卡间归约。**调大卡内分区数不会增加跨卡 Softmax 消息长度，也不会改变常驻 KV 容量。**
 
-所有时间均由模型形状、设备规格和显式情景参数推导。运行 [examples/sharded_kv.py](https://github.com/taishan1994/IFSim/blob/main/examples/sharded_kv.py) 可以复现下列迁移事件并重建 [B200 算例 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/b200-sharded-kv.csv)。
+所有时间均由模型形状、设备规格和显式情景参数推导。运行 [examples/distributed/sharded_kv.py](https://github.com/taishan1994/IFSim/blob/main/examples/distributed/sharded_kv.py) 可以复现下列迁移事件并重建 [B200 算例 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/distributed/b200-sharded-kv.csv)。
 
 ## 物理卡、分片和本地分区
 
@@ -100,7 +100,7 @@ $$
 ## 16 张 B200 搜索实例
 
 ```bash
-python -m ifsim search examples/deepseek-v32 --device b200 --cards 16 --tp-sizes 2 --pp-sizes 1 --dp-sizes 1 --ep-sizes 2 --cp-sizes 2 --pcp-sizes 2 --dcp-sizes 2 --batches 1 --prompt 8192 --output 16 --prefill-chunk-size 4096 --quant int4 --attention-backend split_kv --kv-split-sizes 1 2 4 8 --system-topology node --attention-saturation-ctas 148 --json
+python -m ifsim search examples/models/deepseek-v32 --device b200 --cards 16 --tp-sizes 2 --pp-sizes 1 --dp-sizes 1 --ep-sizes 2 --cp-sizes 2 --pcp-sizes 2 --dcp-sizes 2 --batches 1 --prompt 8192 --output 16 --prefill-chunk-size 4096 --quant int4 --attention-backend split_kv --kv-split-sizes 1 2 4 8 --system-topology node --attention-saturation-ctas 148 --json
 ```
 
 DeepSeek-V3.2 示例使用 INT4 线性层、BF16 KV，TP=2、EP=2、CP=2、PCP=2、DCP=2。每个 EP 位置一个请求，全局两个请求。输入 8192，输出 16，Prefill 分两轮，按默认中点近似估计 Decode。假设 148 个 CTA 达到饱和。

@@ -122,7 +122,7 @@ $$
 
 ## 4. 复现四卡算例
 
-[配置 JSON](https://github.com/taishan1994/IFSim/blob/main/examples/pd-b200-h200.json) · [枚举脚本](https://github.com/taishan1994/IFSim/blob/main/examples/pd_search.py) · [24 组结果 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/pd-b200-h200.csv)
+[配置 JSON](https://github.com/taishan1994/IFSim/blob/main/examples/serving/pd-b200-h200.json) · [枚举脚本](https://github.com/taishan1994/IFSim/blob/main/examples/serving/pd_search.py) · [24 组结果 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/serving/pd-b200-h200.csv)
 
 BF16 权重和缓存，理想 Roofline，单实例单卡。总计 16 个请求，每个请求 8192 输入和 128 输出。每完成一个请求，就从等待的模拟客户端中补一个，直至发满 16 个。下表的 4 个方案都使用 8 个闭环客户端，每个 D 实例有 4 个槽位。
 
@@ -136,8 +136,8 @@ BF16 权重和缓存，理想 Roofline，单实例单卡。总计 16 个请求�
 最优可行方案共耗时 4.689408 s。输入 16 × 8192 = 131,072 token，输出 16 × 128 = 2048 token。P 端忙碌时间占 69.93%，D 端平均为 83.56%。在 2P + 2D 分块方案中，多个流同时传输约 221.38 ms，交接时需要重新分带宽。
 
 ```bash
-python -m ifsim search examples/qwen3.8-27b --pd examples/pd-b200-h200.json --device h200 --cards 4 --batches 2 4 --pd-concurrencies 4 8 --prompt 8192 --output 128 --prefill-chunk-size 2048 --max-ttft-ms 2000 --max-tpot-ms 30 --limit 12
-python examples/pd_search.py
+python -m ifsim search examples/models/qwen3.8-27b --pd examples/serving/pd-b200-h200.json --device h200 --cards 4 --batches 2 4 --pd-concurrencies 4 8 --prompt 8192 --output 128 --prefill-chunk-size 2048 --max-ttft-ms 2000 --max-tpot-ms 30 --limit 12
+python examples/serving/pd_search.py
 ```
 
 第一条命令只返回流水模式下满足 SLO 的候选。第二条保留两种模式的全部结果，包含违约原因所需的延迟数据。
@@ -145,7 +145,7 @@ python examples/pd_search.py
 ```python
 from ifsim import DEVICES, Model, PDConfig, Plan, Request, predict, search
 
-model = Model.from_hf("examples/qwen3.8-27b")
+model = Model.from_hf("examples/models/qwen3.8-27b")
 pd = PDConfig(prefill_device="b200", prefill_plan=Plan(), request_count=16,
               bandwidth_gbs=50, send_gbs=40, receive_gbs=40, startup_us=2)
 rows = search(model, 4, pd=pd, device=DEVICES["h200"],

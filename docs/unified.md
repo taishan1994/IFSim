@@ -433,7 +433,7 @@ S_first 与 S_step 是业务允许的两项时间上限。还需检查模型上�
 
 ### 8.3 用真实的 IFSim 输出选择方案
 
-以下以 [Qwen3‑8B 示例配置](https://github.com/taishan1994/IFSim/blob/main/examples/qwen3-8b/config.json) 为例。使用四张 H100、BF16，输入 2048、输出 256，取本地批量 16，PP=EP=1。表中的时间和吞吐均为理论预测。
+以下以 [Qwen3‑8B 示例配置](https://github.com/taishan1994/IFSim/blob/main/examples/models/qwen3-8b/config.json) 为例。使用四张 H100、BF16，输入 2048、输出 256，取本地批量 16，PP=EP=1。表中的时间和吞吐均为理论预测。
 
 | TP | DP | 全局并发 | 峰值 GiB | TTFT ms | TPOT ms | 输出 tok/s |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -444,7 +444,7 @@ S_first 与 S_step 是业务允许的两项时间上限。还需检查模型上�
 若 TTFT 上限为 350 ms、TPOT 上限为 4 ms，第一行两项都超限。剩下两行中 TP=2 的总吞吐更高，TP=4 的单请求延迟更低。第二行用显示值回算约为 32 × 256 / (0.31424 + 255 × 0.003077) ≈ 7454 tok/s，舍入会产生小幅偏差。
 
 ```bash
-python -m ifsim search examples/qwen3-8b --cards 4 --batches 16 --prompt 2048 --output 256 --max-ttft-ms 350 --max-tpot-ms 4
+python -m ifsim search examples/models/qwen3-8b --cards 4 --batches 16 --prompt 2048 --output 256 --max-ttft-ms 350 --max-tpot-ms 4
 ```
 
 该命令还会枚举合法 PP 方案。若只比较表中的三行，用 Python 固定 PP、EP 和 batch。
@@ -452,7 +452,7 @@ python -m ifsim search examples/qwen3-8b --cards 4 --batches 16 --prompt 2048 --
 ```python
 from ifsim import Model, Plan, predict
 
-model = Model.from_hf("examples/qwen3-8b")
+model = Model.from_hf("examples/models/qwen3-8b")
 for tp in (1, 2, 4):
     plan = Plan(tp=tp, dp=4 // tp, batch=16)
     r = predict(model, plan, prompt=2048, output=256)

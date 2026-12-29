@@ -13,12 +13,12 @@ Qwen3.8-27B 文本主干，BF16 权重和 KV，1 个新请求，8192 输入、10
 如果已有请求最长允许等待 20 ms，表中 512 是满足条件且新请求 TTFT 最短的候选。单请求时从整段改成 2048，工作区从 993.5 MiB 降为 248.375 MiB。继续减到 128，主干线性层需要执行 64 次，权重流量令 TTFT 上升。这个选择取决于硬件、精度、批量及目标。
 
 ```bash
-ifsim predict examples/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --prefill-chunk-size 2048 --gdn-chunk-size 64 --chunk-report
-ifsim predict examples/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --prefill-chunk-size 2048 --decode-batch 8 --decode-history 8192 --max-num-batched-tokens 2056 --chunk-report
-ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 8192 --output 1024 --decode-batch 8 --decode-history 8192 --chunk-sizes 128 256 512 1024 2048 4096 8192 --max-mixed-ms 20 --objective latency
+ifsim predict examples/models/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --prefill-chunk-size 2048 --gdn-chunk-size 64 --chunk-report
+ifsim predict examples/models/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --prefill-chunk-size 2048 --decode-batch 8 --decode-history 8192 --max-num-batched-tokens 2056 --chunk-report
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 8192 --output 1024 --decode-batch 8 --decode-history 8192 --chunk-sizes 128 256 512 1024 2048 4096 8192 --max-mixed-ms 20 --objective latency
 ```
 
-运行 `python examples/qwen3.8-27b/b200_chunks.py` 在示例目录生成 b200-chunks.csv 与 b200-rounds.csv，分别保存方案汇总和逐轮耗时。复算时使用同一提示长度和相同 GDN 块长。
+运行 `python examples/models/qwen3.8-27b/b200_chunks.py` 在示例目录生成 b200-chunks.csv 与 b200-rounds.csv，分别保存方案汇总和逐轮耗时。复算时使用同一提示长度和相同 GDN 块长。
 
 ## 两个分块参数与缓存
 
@@ -88,7 +88,7 @@ MLA 在 Prefill 重建当前块可用的历史潜变量和新增位置，已有�
 ```python
 from ifsim import DEVICES, Model, Plan, analyze
 
-m = Model.from_hf("examples/qwen3.8-27b")
+m = Model.from_hf("examples/models/qwen3.8-27b")
 r = analyze(m, Plan(batch=1), device=DEVICES["b200"],
             prompt=8192, output=1024, prefill_chunk_size=2048,
             gdn_chunk_size=64, cached_tokens=1024,

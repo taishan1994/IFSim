@@ -34,7 +34,7 @@ def demo():
 
 
 def b200():
-    model = Model.from_hf("examples/qwen3.8-27b")
+    model = Model.from_hf("examples/models/qwen3.8-27b")
     log = []
     search(
         model,

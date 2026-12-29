@@ -119,11 +119,11 @@ $$
 在仓库根目录安装 IFSim 后执行。脚本同时生成 CLI 所需的三个 JSON 文件。Python 的 `predict` 和 `analyze` 可固定一项缓存配置查看详细报告，`search` 枚举缓存和 P/D 配比。
 
 ```bash
-python examples/agent_dag.py
-ifsim search examples/qwen3.8-27b --device h200 --cards 3 --batches 3 --requests examples/dag-requests.generated.json --pd examples/dag-pd.generated.json --cache-configs examples/dag-configs.generated.json --prefill-chunk-size 256 --objective task_goodput --max-task-ms 1500 --max-cost-per-task 0.01 --limit 6
+python examples/serving/agent_dag.py
+ifsim search examples/models/qwen3.8-27b --device h200 --cards 3 --batches 3 --requests examples/serving/dag-requests.generated.json --pd examples/serving/dag-pd.generated.json --cache-configs examples/serving/dag-configs.generated.json --prefill-chunk-size 256 --objective task_goodput --max-task-ms 1500 --max-cost-per-task 0.01 --limit 6
 ```
 
-[工作负载与搜索脚本](https://github.com/taishan1994/IFSim/blob/main/examples/agent_dag.py) · [六个候选的原始 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/agent-dag.csv)
+[工作负载与搜索脚本](https://github.com/taishan1994/IFSim/blob/main/examples/serving/agent_dag.py) · [六个候选的原始 CSV](https://github.com/taishan1994/IFSim/blob/main/examples/serving/agent-dag.csv)
 
 P 使用 B200，D 使用 H200，假设每卡每小时分别为 5 和 3 个成本单位。每条任务预算 1000 ms，候选硬上限 1500 ms，未额外限制单轮 TTFT 或 TPOT。每位置 HBM 384 MiB、DRAM 1 GiB，块和 chunk 均为 256。3 个根请求每隔 180 ms 到达。
 

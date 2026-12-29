@@ -41,7 +41,7 @@ class ExtensionTests(unittest.TestCase):
             self.assertEqual(r.metrics["tokens"]["intervals"], 3 * len(r.requests))
 
     def test_review(self):
-        m = replace(Model.from_hf("examples/qwen3-8b"), window=640)
+        m = replace(Model.from_hf("examples/models/qwen3-8b"), window=640)
         log = []
         rows = search(
             m,
@@ -265,7 +265,7 @@ class ExtensionTests(unittest.TestCase):
 
     def test_architecture(self):
         for name in ["deepseek-v32", "qwen3.8-27b"]:
-            m = Model.from_hf("examples/" + name)
+            m = Model.from_hf("examples/models/" + name)
             r = predict(m, prompt=32, output=2, experiment={"architecture": {}})
             self.assertEqual(len(r.extensions["architecture"]["layers"]), m.layers)
         spec = [{"attention": "gqa", "ffn": "dense"}] * 2
@@ -783,7 +783,7 @@ class ExtensionTests(unittest.TestCase):
         self.assertTrue(search(M, 2, batches=[1], cp_sizes=[2], experiment=exp, **opts))
 
     def test_dsa_layer_pagetable(self):
-        m = replace(Model.from_hf("examples/deepseek-v32"), layers=4)
+        m = replace(Model.from_hf("examples/models/deepseek-v32"), layers=4)
         p = Plan(cp=2, pp=2)
         opts = {
             "prompt": 32,
@@ -935,7 +935,7 @@ class ExtensionTests(unittest.TestCase):
         self.assertTrue(all(x["completion_ms"] > x["arrival_ms"] for x in r.requests))
 
     def test_qwen_layer_pool(self):
-        m = Model.from_hf("examples/qwen3.8-27b")
+        m = Model.from_hf("examples/models/qwen3.8-27b")
         p = Plan(pp=2, cp=2)
         opts = {
             "device": DEVICES["b200"],
@@ -1154,7 +1154,7 @@ class ExtensionTests(unittest.TestCase):
                 [a["background_rows"] for a in rows],
                 [3 if i < steps else 0 for i in range(4)],
             )
-        m = Model.from_hf("examples/qwen3.8-27b")
+        m = Model.from_hf("examples/models/qwen3.8-27b")
         a = predict(m, experiment={"architecture": {}}, **opts, decode_steps=2)
         b = predict(
             m,
@@ -1253,6 +1253,7 @@ class ExtensionTests(unittest.TestCase):
                 str(
                     Path(__file__).resolve().parents[1]
                     / "examples"
+                    / "serving"
                     / "streaming_joint.py"
                 )
             )["r"]

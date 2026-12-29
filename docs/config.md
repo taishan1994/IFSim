@@ -4,7 +4,7 @@
 
 ```python
 from ifsim import Model, Plan, Device, predict
-model = Model.from_hf("examples/qwen3-8b")
+model = Model.from_hf("examples/models/qwen3-8b")
 gpu = Device(gib=80, bf16=989, bandwidth=3350, link=450, scalar=67, fp8=1978)
 r = predict(model, Plan(tp=2, batch=4), device=gpu, dtype="fp8", kv_dtype="bf16")
 print(r.fits, r.peak.total / 2**30)
@@ -64,9 +64,9 @@ SXM 参数参考 [AISim systems](https://github.com/ai-dynamo/aisim/tree/949b38b
 `SYSTEMS` 保存上游设备字段，`DEVICES` 提供可执行的设备。缺少 FP32 标量字段时，IFSim 使用以下假设（TFLOPS）供用户替换：A100 两版 19.5、A30 10.3、H100 PCIe 51、L4 30.3、L40S 91.6、B60 12.28。B60 的 FP8 回退未当作原生算力。FP4 仅作规格记录。INT8 等低比特权重仍沿用下表的计算口径。
 
 ```bash
-ifsim predict examples/qwen3.8-27b --device b200 --prompt 8192 --output 1
-ifsim search examples/qwen3.8-27b --device b200 --cards 16 --system-topology node
-ifsim search examples/qwen3.8-27b --device gb200 --cards 144 --system-topology rack
+ifsim predict examples/models/qwen3.8-27b --device b200 --prompt 8192 --output 1
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 16 --system-topology node
+ifsim search examples/models/qwen3.8-27b --device gb200 --cards 144 --system-topology rack
 ```
 
 默认不推断网络。node 采用每节点卡数和每卡跨节点速率，假设各卡拥有独立网络带宽。rack 仅用于具备统一机架内互联且提供跨架速率的系统，将整架作为一级域。不能与手动网络三参数同时使用。共享 NIC 或其他布线应手动设置带宽。查看 [B200 逐算子明细](hybrid.md)。

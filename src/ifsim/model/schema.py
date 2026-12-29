@@ -1,8 +1,25 @@
 """Unsharded model and configuration loader."""
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from ..hardware.core import dimensions
+
+V41_METADATA_FIELDS = (
+    "o_groups", "o_lora_rank", "candidate_source_layer",
+    "compress_ratios", "kv_source_layers", "index_source_layers",
+    "candidate_topk_blocks", "candidate_block_size", "engram_layer_ids",
+    "engram_num_embeddings", "engram_max_ngram_size", "engram_vocab_size",
+    "engram_n_heads", "engram_head_dim", "engram_hc_mult",
+    "engram_compressed_vocab_size", "dspark_target_layer_ids",
+    "dspark_block_size", "dspark_markov_rank", "dspark_experts", "dspark_top",
+)
+
+
+def preserve_metadata(source, target):
+    """Copy non-init model metadata across dataclass ``replace`` operations."""
+    for name in V41_METADATA_FIELDS:
+        object.__setattr__(target, name, getattr(source, name, ()))
+    return target
 
 @dataclass(frozen=True)
 class Model:
@@ -37,6 +54,30 @@ class Model:
     value_dim: int = 0
     conv_kernel: int = 0
     rotary_dim: int = 0
+    # DeepSeek-V4.1 metadata. These fields preserve the official structure so
+    # Planner extensions can price Engram and DSpark without changing legacy
+    # model construction calls.
+    o_groups: int = field(default=0, init=False)
+    o_lora_rank: int = field(default=0, init=False)
+    candidate_source_layer: int = field(default=0, init=False)
+    compress_ratios: tuple[int, ...] = field(default=(), init=False)
+    kv_source_layers: tuple[int, ...] = field(default=(), init=False)
+    index_source_layers: tuple[int, ...] = field(default=(), init=False)
+    candidate_topk_blocks: int = field(default=0, init=False)
+    candidate_block_size: int = field(default=0, init=False)
+    engram_layer_ids: tuple[int, ...] = field(default=(), init=False)
+    engram_num_embeddings: tuple[int, ...] = field(default=(), init=False)
+    engram_max_ngram_size: int = field(default=0, init=False)
+    engram_vocab_size: int = field(default=0, init=False)
+    engram_n_heads: int = field(default=0, init=False)
+    engram_head_dim: int = field(default=0, init=False)
+    engram_hc_mult: int = field(default=0, init=False)
+    engram_compressed_vocab_size: int = field(default=0, init=False)
+    dspark_target_layer_ids: tuple[int, ...] = field(default=(), init=False)
+    dspark_block_size: int = field(default=0, init=False)
+    dspark_markov_rank: int = field(default=0, init=False)
+    dspark_experts: int = field(default=0, init=False)
+    dspark_top: int = field(default=0, init=False)
 
     @property
     def gdn_layers(self):
@@ -44,7 +85,9 @@ class Model:
 
     def __post_init__(self):
         for key, x in vars(self).items():
-            if key not in ("tied", "layer_types") and (type(x) is not int or x < 0):
+            if key not in ("tied", "layer_types", "compress_ratios", "kv_source_layers",
+                           "index_source_layers", "engram_layer_ids", "engram_num_embeddings",
+                           "dspark_target_layer_ids") and (type(x) is not int or x < 0):
                 raise ValueError(f"Invalid model field: {key}")
         dimensions(hidden=self.hidden, layers=self.layers, heads=self.heads,
                    kv_heads=self.kv_heads, dim=self.dim, intermediate=self.intermediate,
@@ -87,7 +130,7 @@ class Model:
         c = config.get("text_config", config)
         hybrid = c.get("model_type") == "qwen3_5_text"
         if not hybrid and c.get("model_type") not in ("llama", "mistral", "qwen2", "qwen3",
-                "mixtral", "deepseek_v2", "deepseek_v3", "deepseek_v32", None):
+                "mixtral", "deepseek_v2", "deepseek_v3", "deepseek_v32", "deepseek_v41", "deepseek_v41_text", None):
             raise ValueError("Unsupported architecture. Supply a supported decoder config.")
         if c.get("hidden_act", "silu") not in ("silu", "swish"):
             raise ValueError("Only gated SiLU decoders are supported")
@@ -118,17 +161,60 @@ class Model:
         if not c.get("head_dim") and h % a:
             raise ValueError("Specify head_dim")
         e = c.get("n_routed_experts") or c.get("num_local_experts") or c.get("num_experts", 0)
-        i = c["intermediate_size"]
+        i = c.get("intermediate_size") or c.get("moe_intermediate_size", 0)
         expert_dim = c.get("moe_intermediate_size", i) if e else 0
-        return cls(h, c["num_hidden_layers"], a, c.get("num_key_value_heads") or a,
+        is_v41 = c.get("model_type") in ("deepseek_v41", "deepseek_v41_text")
+        result = cls(h, c["num_hidden_layers"], a, c.get("num_key_value_heads") or a,
                    c.get("head_dim") or h//a, i, c["vocab_size"], c["max_position_embeddings"],
                    tied=c.get("tie_word_embeddings", False), experts=e,
                    top=c.get("num_experts_per_tok", 0), expert_dim=expert_dim,
                    shared_dim=(c.get("n_shared_experts") or 0)*expert_dim,
                    dense_first=c.get("first_k_dense_replace", 0), frequency=c.get("moe_layer_freq", 1),
-                   latent=c.get("kv_lora_rank") or 0, q_rank=c.get("q_lora_rank") or 0,
-                   rope=c.get("qk_rope_head_dim", 0), nope=c.get("qk_nope_head_dim", 0),
-                   value=c.get("v_head_dim", 0), index_heads=c.get("index_n_heads", 0),
+                   latent=c.get("kv_lora_rank") or c.get("latent_dim") or (512 if is_v41 else 0),
+                   q_rank=c.get("q_lora_rank") or 0,
+                   rope=c.get("qk_rope_head_dim", c.get("rope_head_dim", 0)),
+                   nope=c.get("qk_nope_head_dim", c.get("nope_head_dim",
+                           (c.get("head_dim", h//a) - c.get("qk_rope_head_dim", 0)) if is_v41 else 0)),
+                   value=c.get("v_head_dim", c.get("head_dim", 0) if is_v41 else 0),
+                   index_heads=c.get("index_n_heads", 0),
                    index_dim=c.get("index_head_dim", 0), index_top=c.get("index_topk", 0),
                    window=(c.get("sliding_window") or 0) if c.get("use_sliding_window", True) else 0,
                    **extra)
+        for key, value in {
+            "o_groups": c.get("o_groups", 8) if is_v41 and c.get("compress_ratios") else 0,
+            "o_lora_rank": c.get("o_lora_rank", 1024 if is_v41 else 0),
+            "candidate_source_layer": c.get("candidate_source_layer_id", c.get("candidate_source_layer", 0)),
+            "compress_ratios": tuple(c.get("compress_ratios", ())),
+            "kv_source_layers": tuple(c.get("kv_source_layers", c.get("kv_source_layer_ids", ()))),
+            "index_source_layers": tuple(c.get("index_source_layers", c.get("index_source_layer_ids", ()))),
+            "candidate_topk_blocks": c.get("candidate_topk_blocks", 0),
+            "candidate_block_size": c.get("candidate_block_size", 0),
+            "engram_layer_ids": tuple(c.get("engram_layer_ids", ())),
+            "engram_num_embeddings": tuple(c.get("engram_num_embeddings", ())),
+            "engram_max_ngram_size": c.get("engram_max_ngram_size", 0),
+            "engram_vocab_size": c.get("engram_vocab_size", 0),
+            "engram_n_heads": c.get("engram_n_heads", 0),
+            "engram_head_dim": c.get("engram_head_dim", 0),
+            "engram_hc_mult": c.get("hc_mult", 0),
+            "engram_compressed_vocab_size": c.get("engram_compressed_vocab_size", 0),
+            "dspark_target_layer_ids": tuple(c.get("dspark_target_layer_ids", ())),
+            "dspark_block_size": c.get("dspark_block_size", 0),
+            "dspark_markov_rank": c.get("dspark_markov_rank", 0),
+            "dspark_experts": c.get("dspark_n_routed_experts", 0),
+            "dspark_top": c.get("dspark_num_experts_per_tok", 0),
+        }.items():
+            object.__setattr__(result, key, value)
+        if result.o_groups:
+            ratios = result.compress_ratios
+            if (len(ratios) < result.layers or not result.o_lora_rank
+                    or result.heads % result.o_groups or not result.index_top
+                    or any(type(x) is not int or x < 0 for x in ratios)):
+                raise ValueError("Invalid V4.1 attention dimensions or compression schedule")
+            kv, index = set(result.kv_source_layers), set(result.index_source_layers)
+            if (not kv <= index or not index <= set(range(result.layers))
+                    or any(not ratios[j] for j in index)
+                    or any(ratios[j] and (not j or ratios[j-1] != ratios[j]) and j not in kv
+                           for j in range(result.layers))
+                    or (result.candidate_topk_blocks and not result.candidate_block_size)):
+                raise ValueError("Invalid V4.1 KV/index source schedule")
+        return result

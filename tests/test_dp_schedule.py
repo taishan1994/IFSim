@@ -80,7 +80,7 @@ class DPTests(unittest.TestCase):
             self.assertEqual(len(j["token_ms"]), j["output"])
 
     def test_hybrid_state(self):
-        m = Model.from_hf(ROOT/"examples/qwen3.8-27b")
+        m = Model.from_hf(ROOT/"examples/models/qwen3.8-27b")
         r = predict(m, P, device=DEVICES["b200"], requests=[replace(x, prompt=512) for x in TRACE],
                     serving=replace(CFG, copy_overlap=1), block=16)
         e = r.metrics["dp"]["events"][0]

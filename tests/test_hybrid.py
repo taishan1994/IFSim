@@ -6,7 +6,7 @@ import ifsim as sim
 from ifsim.blocks import swiglu
 from ifsim.planner import Incompatible
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "models"
 MODEL = sim.Model.from_hf(EXAMPLES / "qwen3.8-27b")
 
 

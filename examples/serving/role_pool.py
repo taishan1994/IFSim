@@ -12,7 +12,7 @@ from ifsim import (
     search,
 )
 
-m = Model.from_hf("examples/qwen3.8-27b")
+m = Model.from_hf("examples/models/qwen3.8-27b")
 cfg = TrafficConfig(
     qps=60,
     seeds=[11],

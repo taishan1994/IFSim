@@ -69,7 +69,12 @@ class ExecutionProfile:
 
 # Assumed aggregate cache rates for sensitivity studies. These are NOT specs.
 PROFILES = {"b200_sxm": ExecutionProfile(148, 24000, 40000),
-            "h100_sxm": ExecutionProfile(132, 16000, 30000)}
+            "h100_sxm": ExecutionProfile(132, 16000, 30000),
+            # Blackwell RTX PRO 6000 Server Edition analytical profile. The
+            # SM count follows the public 24,064 CUDA-core configuration. L2
+            # and shared-memory rates are explicit theory assumptions and can
+            # be overridden with --execution-profile.
+            "rtx_pro_6000_server": ExecutionProfile(188, 16000, 32000)}
 
 
 @dataclass(frozen=True)

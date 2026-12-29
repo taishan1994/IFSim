@@ -174,7 +174,7 @@ class NetworkBill(unittest.TestCase):
 class PipelineAdmission(unittest.TestCase):
     def test_non_draining_dual_deadlines(self):
         from pathlib import Path
-        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/qwen3.8-27b")
+        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/models/qwen3.8-27b")
         for pp in (1, 2):
             result = s.predict(
                 q, plan=s.Plan(batch=2, pp=pp), device=B, integrated=True,
@@ -231,7 +231,7 @@ class WorkloadGates(unittest.TestCase):
 
     def test_peak_itl_and_average(self):
         from pathlib import Path
-        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/qwen3.8-27b")
+        q = s.Model.from_hf(Path(__file__).parents[1] / "examples/models/qwen3.8-27b")
         args = dict(requests=[s.Request("A", 16, 6), s.Request("B", 2048, 2, arrival_ms=.1)],
                     prefill_chunk_size=2048, max_num_batched_tokens=4096,
                     batches=[2], max_tpot_ms=30, device=B, integrated=True)

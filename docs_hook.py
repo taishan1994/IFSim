@@ -13,7 +13,7 @@ from ifsim import DEVICES, H100, Model, Plan, analyze, kernels, predict, search
 
 
 def ranking(example, cards, **options):
-    model = Model.from_hf(Path(__file__).parent / "examples" / example)
+    model = Model.from_hf(Path(__file__).parent / "examples" / "models" / example)
     rows = search(model, cards, **options)
     if not rows:
         raise ValueError(f"No feasible plans for {example}")
@@ -250,7 +250,7 @@ def on_page_markdown(markdown, page, **kwargs):
         return re.sub(r"```[\s\S]*?```|`[^`\n]*`|\$([^$\n]+)\$",
                       lambda m: convert(m.group(1), display="inline") if m.group(1) else m.group(0), markdown)
     if page.file.src_uri == "continuous.md":
-        root = Path(__file__).parent / "examples/qwen3.8-27b"
+        root = Path(__file__).parent / "examples/models/qwen3.8-27b"
         trace = json.loads((root / "arrivals.json").read_text(encoding="utf-8"))
         result = predict(Model.from_hf(root), Plan(batch=2), device=DEVICES["b200"],
                          requests=trace, prefill_chunk_size=512, max_num_batched_tokens=768,
@@ -263,7 +263,7 @@ def on_page_markdown(markdown, page, **kwargs):
             table.append(f"| {row['start_ms']:.2f} | {row['ms']:.2f} | {lanes} | {events} | {row['pages']} |")
         markdown = markdown.replace("<!-- continuous-table -->", "\n".join(table))
     if page.file.src_uri == "chunked.md":
-        model = Model.from_hf(Path(__file__).parent / "examples/qwen3.8-27b")
+        model = Model.from_hf(Path(__file__).parent / "examples/models/qwen3.8-27b")
         table = ["| 每请求分块 | 轮数 | 纯 Prefill TTFT ms | 纯 Prefill 工作区 MiB | 混跑 TTFT ms | 已有请求平均间隔 ms | 最长间隔 ms |",
                  "|---:|---:|---:|---:|---:|---:|---:|"]
         for size in (8192, 4096, 2048, 1024, 512, 256, 128):
@@ -277,7 +277,7 @@ def on_page_markdown(markdown, page, **kwargs):
     if page.file.src_uri == "precision.md":
         from dataclasses import replace
         from ifsim import PRESETS
-        model = Model.from_hf(Path(__file__).parent / "examples/qwen3.8-27b")
+        model = Model.from_hf(Path(__file__).parent / "examples/models/qwen3.8-27b")
         table = ["| --quant | 常驻权重 GiB | 融合 TTFT ms | 融合 TPOT ms | 独立 TPOT ms |",
                  "|---|---:|---:|---:|---:|"]
         opts = dict(device=DEVICES["b200"], prompt=8192, output=1024)
@@ -288,7 +288,7 @@ def on_page_markdown(markdown, page, **kwargs):
                          f"{fused.tpot_ms:.6f} | {separate.tpot_ms:.6f} |")
         return markdown.replace("<!-- precision-table -->", "\n".join(table))
     if page.file.src_uri == "hybrid.md":
-        path = Path(__file__).parent / "examples/qwen3.8-27b/b200-8192-1.csv"
+        path = Path(__file__).parent / "examples/models/qwen3.8-27b/b200-8192-1.csv"
         with path.open(encoding="utf-8-sig", newline="") as f:
             rows = list(csv.reader(f))[1:]
         table = ["| 模块 | 算子 | 次数 | 计算 μs | 访存 μs | 单次 μs | 合计 ms | 占比 | 瓶颈 |",
@@ -298,7 +298,7 @@ def on_page_markdown(markdown, page, **kwargs):
                          f"{float(us):.3f} | {float(ms):.4f} | {float(share):.2f}% | {bound} |")
         return markdown.replace("<!-- b200-report -->", "\n".join(table))
     if page.file.src_uri == "analysis.md":
-        model = Model.from_hf(Path(__file__).parent / "examples/qwen3-8b")
+        model = Model.from_hf(Path(__file__).parent / "examples/models/qwen3-8b")
         report = analyze(model, Plan(tp=2, batch=4), block=16, prefix=128,
                          exact_decode=True, overlap_fraction=0.5)
         example = f"""| Qwen3‑8B 示例 | 当前源码计算值 |

@@ -9,7 +9,7 @@
 IFSim 1.1 的分析命令只读本地配置。先在仓库根目录执行 `python -m pip install -e .`，然后运行：
 
 ```bash
-python -m ifsim analyze examples/qwen3-8b --tp 2 --batch 4 --block 16 --prefix 128 --exact-decode --overlap 0.5
+python -m ifsim analyze examples/models/qwen3-8b --tp 2 --batch 4 --block 16 --prefix 128 --exact-decode --overlap 0.5
 ```
 
 默认 H100、BF16、512 输入、128 输出、每卡预留 2 GiB。命令输出一个 JSON 对象。Python 函数 `analyze` 返回同一结构，批量上限由 CLI 额外调用 `max_batch` 计算。
@@ -54,7 +54,7 @@ python -m ifsim analyze examples/qwen3-8b --tp 2 --batch 4 --block 16 --prefix 1
 ```python
 from ifsim import Model, Plan, max_batch, sensitivity
 
-m = Model.from_hf("examples/qwen3-8b")
+m = Model.from_hf("examples/models/qwen3-8b")
 p = Plan(tp=2)
 print(max_batch(m, p, limit=2048, max_ttft_ms=300, max_tpot_ms=10))
 for row in sensitivity(m, p, "batch", [1, 4, 16, 64]):

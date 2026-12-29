@@ -6,14 +6,14 @@
 
 ## 1. 运行一个可复算案例
 
-在仓库根目录执行。输入 `examples/deepseek-v32/ep-arrivals.json` 有 12 个请求，输入长度 48 到 1024，输出长度 4 到 8，到达时间 0 到 7 ms。采用示例 DeepSeek-V3.2 配置、FP8 线性层、BF16 KV 和硬件感知 Roofline。
+在仓库根目录执行。输入 `examples/models/deepseek-v32/ep-arrivals.json` 有 12 个请求，输入长度 48 到 1024，输出长度 4 到 8，到达时间 0 到 7 ms。采用示例 DeepSeek-V3.2 配置、FP8 线性层、BF16 KV 和硬件感知 Roofline。
 
 ```python
 import json
 from pathlib import Path
 from ifsim import DEVICES, Model, MoEConfig, Plan, predict
 
-root = Path("examples/deepseek-v32")
+root = Path("examples/models/deepseek-v32")
 model = Model.from_hf(root)
 trace = json.loads((root/"ep-arrivals.json").read_text(encoding="utf-8"))
 cfg = MoEConfig(placement="striped", chunks=2, overlap=1,
@@ -114,7 +114,7 @@ $$
 
 ## 5. 8 张 B200 的调度对照
 
-运行 `python examples/deepseek-v32/ep_continuous.py`，生成 `b200-ep-summary.csv` 和 `b200-ep-rounds.csv`。下表固定 TP=2、EP=4、每源端 2 个槽位。flat 采用零强制热点，moving 使用上文的时序和步长。吞吐按 67 个输出 token 除以从首个请求到达到最后完成的时间计算。
+运行 `python examples/models/deepseek-v32/ep_continuous.py`，生成 `b200-ep-summary.csv` 和 `b200-ep-rounds.csv`。下表固定 TP=2、EP=4、每源端 2 个槽位。flat 采用零强制热点，moving 使用上文的时序和步长。吞吐按 67 个输出 token 除以从首个请求到达到最后完成的时间计算。
 
 | 热点 | 专家放置 | 请求分配 | 轮数 | 平均 TTFT ms | 平均 TPOT ms | P95 单次间隔 ms | 输出 tok/s |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -134,7 +134,7 @@ $$
 ## 6. Planner 搜索与结果核对
 
 ```bash
-ifsim search examples/deepseek-v32 --device b200 --cards 8 --batches 2 --requests examples/deepseek-v32/ep-arrivals.json --ep-policies round_robin least_loaded --quant fp8 --max-num-batched-tokens 256 --prefill-chunk-size 128 --block 16 --performance-model hardware_aware --attention-backend split_kv --kv-splits 4 --dsa-layout recent --dsa-fusion 16 --moe-placement striped --moe-chunks 2 --moe-overlap 1 --moe-hot-schedule 0 .25 .75 1 .5 .25 --moe-hot-stride 64 --limit 3
+ifsim search examples/models/deepseek-v32 --device b200 --cards 8 --batches 2 --requests examples/models/deepseek-v32/ep-arrivals.json --ep-policies round_robin least_loaded --quant fp8 --max-num-batched-tokens 256 --prefill-chunk-size 128 --block 16 --performance-model hardware_aware --attention-backend split_kv --kv-splits 4 --dsa-layout recent --dsa-fusion 16 --moe-placement striped --moe-chunks 2 --moe-overlap 1 --moe-hot-schedule 0 .25 .75 1 .5 .25 --moe-hot-stride 64 --limit 3
 ```
 
 - 固定策略用 `ep_policy` 或 `--ep-policy`。搜索使用 `ep_policies` 或 `--ep-policies`，还可联合搜索专家放置、微批和并行方案。用 `ep_sizes=[2,4]` 或 `--ep-sizes 2 4` 限制候选 EP 规模。联合搜索 EP=1 与多 EP 时统一使用分组 MoE，EP=1 只保留一个等价策略。跨方案比较时注意每副本槽位总数可能变化。

@@ -9,7 +9,7 @@
 ```python
 from ifsim import DEVICES, Model, MoEConfig, Plan, predict, sensitivity
 
-m = Model.from_hf("examples/deepseek-v32")
+m = Model.from_hf("examples/models/deepseek-v32")
 p = Plan(ep=8, batch=1)
 opts = dict(device=DEVICES["b200"], quant="fp8", kv_dtype="bf16",
             prompt=8192, output=1024, block=16, performance_model="hardware_aware",
@@ -139,7 +139,7 @@ $$
 
 ## 5. 8 张 B200 的整模型对照
 
-运行 `python examples/deepseek-v32/moe_pipeline.py`，同目录生成 `b200-moe.csv`。配置与页首一致，按 1023 次 Decode 逐步取平均。表中权重为 Prefill 各路由层最慢卡的逻辑读取量之和，包含微批重读。通信为扣除隐藏量后仍计入 TTFT 的 EP 链路时间。
+运行 `python examples/models/deepseek-v32/moe_pipeline.py`，同目录生成 `b200-moe.csv`。配置与页首一致，按 1023 次 Decode 逐步取平均。表中权重为 Prefill 各路由层最慢卡的逻辑读取量之和，包含微批重读。通信为扣除隐藏量后仍计入 TTFT 的 EP 链路时间。
 
 | 热点 | 放置 | 微批 | α | 卡级峰均比 | 权重 GiB | 可见通信 ms | TTFT ms | TPOT ms |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -160,7 +160,7 @@ $$
 ## 6. 联合搜索与排查
 
 ```bash
-ifsim search examples/deepseek-v32 --device b200 --cards 8 --batches 1 --prompt 256 --output 8 --quant fp8 --performance-model hardware_aware --moe-hot-fraction 0.25 --moe-placements contiguous striped --moe-chunk-counts 1 4 --moe-overlap 1 --limit 4
+ifsim search examples/models/deepseek-v32 --device b200 --cards 8 --batches 1 --prompt 256 --output 8 --quant fp8 --performance-model hardware_aware --moe-hot-fraction 0.25 --moe-placements contiguous striped --moe-chunk-counts 1 4 --moe-overlap 1 --limit 4
 ```
 
 Python 使用 `search(..., moe=MoEConfig(...), moe_chunk_counts=[1,4], moe_placements=["contiguous","striped"])`。搜索会同时改变 TP、PP、DP 和 EP，比较时先确认 Requests 列。固定 Plan 的敏感性轴包括 `moe_hot_fraction`、`moe_placement`、`moe_chunks`、`moe_overlap`、`moe_startup_us`。

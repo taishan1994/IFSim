@@ -5,9 +5,9 @@ IFSim 1.3 用同一套线性层模型估算 Prefill、Decode、显存、部署�
 ## 先复现单卡 B200
 
 ```bash
-ifsim predict examples/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --quant nvfp4 --exact-decode
-ifsim analyze examples/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --quant int4 --group-size 128 --quant-override lm_head=bf16
-ifsim search examples/qwen3.8-27b --device b200 --cards 4 --batches 1 4 8 --quant fp8 --kv-dtype fp8 --kv-group-size 128
+ifsim predict examples/models/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --quant nvfp4 --exact-decode
+ifsim analyze examples/models/qwen3.8-27b --device b200 --prompt 8192 --output 1024 --quant int4 --group-size 128 --quant-override lm_head=bf16
+ifsim search examples/models/qwen3.8-27b --device b200 --cards 4 --batches 1 4 8 --quant fp8 --kv-dtype fp8 --kv-group-size 128
 ```
 
 下表由当前 Planner 生成。Batch=1，权重包含 LM Head，KV 与层间张量 BF16。首个 Token 来自 Prefill，后续 1023 步的平均间隔为 TPOT。表中常驻权重不含 KV、临时张量或预留空间。
@@ -83,9 +83,9 @@ IFSim 把转换记成标量等价操作 U，和矩阵 FLOPs 分开。默认以�
 ## 混合精度、分布式与 KV
 
 ```bash
-ifsim predict examples/qwen3.8-27b --device b200 --quant int4 --quant-override lm_head=bf16 --quant-override 0.gate_up=fp8 --tp 4
-ifsim predict examples/qwen3.8-27b --device b200 --quant int4 --scale-layout block --group-size 64 --block-size 32 --zero-point --quant-mode separate
-ifsim analyze examples/qwen3.8-27b --device b200 --quant nvfp4 --kv-dtype fp8 --kv-group-size 128 --conversion-tops 40
+ifsim predict examples/models/qwen3.8-27b --device b200 --quant int4 --quant-override lm_head=bf16 --quant-override 0.gate_up=fp8 --tp 4
+ifsim predict examples/models/qwen3.8-27b --device b200 --quant int4 --scale-layout block --group-size 64 --block-size 32 --zero-point --quant-mode separate
+ifsim analyze examples/models/qwen3.8-27b --device b200 --quant nvfp4 --kv-dtype fp8 --kv-group-size 128 --conversion-tops 40
 ```
 
 覆盖顺序为零起始层号加算子名、全局算子名、默认配置。命令行覆盖取完整预设，不继承全局布局。可用 analyze 的 prefill_ms 查找名称，只有线性投影能覆盖。MLA 的 kv_up 同时控制 Decode 的 absorb_q 和 expand_v。MoE 的同名专家投影共享策略。
@@ -99,7 +99,7 @@ KV 设置独立于线性层。仅设 `--kv-dtype fp8` 或 `int8` 时保持旧的
 ```python
 from ifsim import DEVICES, Model, Quantization, analyze, quantized_linear, sensitivity, Plan
 
-m = Model.from_hf("examples/qwen3.8-27b")
+m = Model.from_hf("examples/models/qwen3.8-27b")
 q = Quantization("int4", layout="group", group_size=128, mode="separate")
 cost = quantized_linear(1, 5120, 34816, q)
 print(cost.payload, cost.scales, cost.scratch)

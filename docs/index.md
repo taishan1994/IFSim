@@ -21,8 +21,8 @@ python -m pip install -e .
 ## 从模型开始
 
 ```bash
-python -m ifsim predict examples/qwen3-8b --tp 2 --batch 4
-python -m ifsim search examples/deepseek-v32 --cards 8 --dtype int4 --batches 1 4
+python -m ifsim predict examples/models/qwen3-8b --tp 2 --batch 4
+python -m ifsim search examples/models/deepseek-v32 --cards 8 --dtype int4 --batches 1 4
 ```
 
 第一条命令预测指定方案，第二条在 8 卡上寻找可容纳模型的方案。替换为[本地模型配置](config.md)后，可进一步查看[显存分项](memory.md)、[并行通信](parallel.md)与[延迟分解](performance.md)。

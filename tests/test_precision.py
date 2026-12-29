@@ -5,7 +5,7 @@ from pathlib import Path
 
 import ifsim as sim
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "models"
 QWEN = EXAMPLES / "qwen3.8-27b"
 MODEL = sim.Model.from_hf(QWEN)
 DEVICE = sim.DEVICES["b200"]

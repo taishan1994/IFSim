@@ -152,7 +152,7 @@ class PrefixTests(unittest.TestCase):
         self.assertEqual(report["prediction"]["metrics"]["prefix_cache"]["computed_tokens"],10)
 
     def test_gdn_snapshot(self):
-        m = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/qwen3.8-27b")
+        m = Model.from_hf(Path(__file__).resolve().parents[1]/"examples/models/qwen3.8-27b")
         cache = replace(C, hbm_bytes=2**30)
         r = predict(m, requests=[req("a",[1,2],0),req("b",[1,2],100)], prefix_cache=cache)
         self.assertEqual(hits(r)["b"],16)

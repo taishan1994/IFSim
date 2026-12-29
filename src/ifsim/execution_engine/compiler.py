@@ -29,6 +29,7 @@ from ifsim.hardware.execution import kernel_cost
 from ifsim.operators.kernels import rmsnorm, p2p
 
 from ifsim.operators.precision import quantized_linear, kv_width
+from ifsim.operators.engram import cost as engram_cost
 
 
 def cache_conversion(op, m, p, seq, decode, group, history=0):
@@ -894,7 +895,7 @@ def compile_phase(
             add(Op("gdn_broadcast", Work(link_bytes=hops * part.state_bytes)), count)
             work["gdn_broadcast_bytes"] += count * hops * part.state_bytes
 
-        def run(key, ops, count):
+        def run(key, ops, count, *, engram_bytes=0):
             kind, index = key
             shape = custom[int(index)][0] if custom and index else m
             resident = Counter()
@@ -962,6 +963,12 @@ def compile_phase(
                         if name in overrides:
                             used.add(name)
                             q = overrides[name]
+                if model.o_groups and op.name in ("out_group", "index_key", "index_weight", "compress_kv", "compress_gate"):
+                    q = None
+                if model.o_groups and op.name == "engram":
+                    resident["payload"] += engram_bytes
+                    add(op, count, compute_hw("fp8"))
+                    continue
                 if not op.matrix or q is None:
                     if not op.background:
                         resident["payload"] += op.weights * w
@@ -1054,12 +1061,26 @@ def compile_phase(
                     )
                 storage[key]["scratch"] = max(storage[key]["scratch"], scratch)
 
+        # DeepSeek-V4.1 keeps the vocabulary embedding replicated.  It does
+        # not participate in TP, so there is no embedding all-reduce.
+        embedding_tp = 1 if getattr(model, "engram_layer_ids", ()) else p.tp
         for op in vocab_parallel_embedding(
-            t, m.hidden, m.vocab, p.tp, w, detailed=detailed
+            t, m.hidden, m.vocab, embedding_tp, w, detailed=detailed
         ):
             add(op)
         if detailed:
             add(Op("input_norm", rmsnorm(t, m.hidden)))
+        if model.o_groups:
+            from ifsim.operators.v41 import block_ops
+            if cp or p.pp != 1 or model.o_groups % p.tp or model.index_heads % p.tp or not model.window:
+                raise ValueError("V4.1 requires TP-divisible groups/heads, a window and PP=CP=1")
+            if lanes:
+                packed = Counter((x.history,x.query,x.decode) for x in lanes)
+                spans = [(b,*shape) for shape,b in packed.items()]
+            else:
+                spans = [(p.batch, seq-1 if decode else history, 1 if decode else seq, decode)]
+                if background:
+                    spans.append((background,past,1,True))
         for key, count in groups.items():
             policy_sm = (
                 phase_sm
@@ -1068,6 +1089,23 @@ def compile_phase(
             )
             if program:
                 program.key = key
+            if model.o_groups:
+                i = int(key[1])
+                ops = []
+                engram_bytes = 0
+                if i in model.engram_layer_ids:
+                    e = engram_cost(model,t,1,resources,layer_id=i,
+                                    phase="decode" if decoding else "prefill")
+                    engram_bytes = int(e["weight_bytes"])
+                    work["engram_host_bytes"] += e["lookup_bytes"]
+                    ops.append(Op("engram_prefetch", Work(hbm_bytes=e["prefetch_us"]*base.hbm/1e6)))
+                    ops.append(Op("engram", e["work"]))
+                    ops.append(Op("engram_gate", Work(10*t*m.hidden*m.engram_hc_mult,
+                                  2*t*m.hidden*(3*m.engram_hc_mult+1), scalar=True)))
+                ops.extend(block_ops(m,p,i,spans,w,WIDTH[kv_dtype],attn,routing,detailed,
+                                     fused_swiglu,factors.l2_reuse if factors else 1,work,count))
+                run(key, ops, count, engram_bytes=engram_bytes)
+                continue
             if lanes:
                 m = custom[int(key[1])][0] if custom else model
                 if custom:
@@ -1093,6 +1131,14 @@ def compile_phase(
                     for op in ops
                     if op.span and (op.span[2] or op.span[3])
                 )
+                if key[1] and int(key[1]) in getattr(model, "engram_layer_ids", ()):
+                    e = engram_cost(model, t, 1, resources, layer_id=int(key[1]),
+                                    phase="decode" if decode else "prefill")
+                    prefetch_work = Work(hbm_bytes=e["prefetch_us"] / 1e6 * base.hbm)
+                    ops.extend((
+                        Op("engram_prefetch", prefetch_work),
+                        Op("engram", e["work"]),
+                    ))
                 run(key, ordered(ops) if program else ops, count)
                 if custom:
                     work["attention_workspace_bytes"] = max(
@@ -1155,6 +1201,14 @@ def compile_phase(
             if custom:
                 old_attention = work.pop("attention_workspace_bytes", 0)
                 old_experts = work.pop("moe_workspace_bytes", 0)
+            if key[1] and int(key[1]) in getattr(model, "engram_layer_ids", ()):
+                e = engram_cost(model, t, 1, resources, layer_id=int(key[1]),
+                                phase="decode" if decode else "prefill")
+                prefetch_work = Work(hbm_bytes=e["prefetch_us"] / 1e6 * base.hbm)
+                ops.extend((
+                    Op("engram_prefetch", prefetch_work),
+                    Op("engram", e["work"]),
+                ))
             run(key, ops, count)
             if custom:
                 item = audit[int(key[1])]

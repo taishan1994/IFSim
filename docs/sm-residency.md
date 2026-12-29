@@ -9,10 +9,10 @@
 在仓库根目录执行以下命令。三个抢占策略与三个显存池策略交叉搜索，共九种组合。固定单卡 B200、BF16、一个请求，输入 8192，输出 1024。
 
 ```bash
-python -m ifsim search examples/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 8192 --output 1024 --cuda-graph --graph-pools off private shared --sm-preemption-modes off drain suspend --preempt-op gate_up --preempt-sms 64 --preempt-layer 0 --preempt-phase prefill --preempt-at-us 0.5 --preempt-duration-us 50 --switch-us 0.1 --limit 9
+python -m ifsim search examples/models/qwen3.8-27b --device b200 --cards 1 --batches 1 --prompt 8192 --output 1024 --cuda-graph --graph-pools off private shared --sm-preemption-modes off drain suspend --preempt-op gate_up --preempt-sms 64 --preempt-layer 0 --preempt-phase prefill --preempt-at-us 0.5 --preempt-duration-us 50 --switch-us 0.1 --limit 9
 ```
 
-运行 `python examples/qwen3.8-27b/sm_residency.py` 可重建同目录的 `b200-sm-residency.csv`。下面只查看一次授权给高优先级任务的情景。
+运行 `python examples/models/qwen3.8-27b/sm_residency.py` 可重建同目录的 `b200-sm-residency.csv`。下面只查看一次授权给高优先级任务的情景。
 
 ```python
 from ifsim import CudaConfig, DEVICES, Model, Plan, predict
@@ -23,7 +23,7 @@ cuda = CudaConfig(
     preempt_phase="prefill", preempt_sms=64, preempt_at_us=0.5,
     preempt_duration_us=50, switch_us=0.1,
 )
-r = predict(Model.from_hf("examples/qwen3.8-27b"), Plan(),
+r = predict(Model.from_hf("examples/models/qwen3.8-27b"), Plan(),
             device=DEVICES["b200"], prompt=8192, output=1024,
             cuda=cuda, kernel_details=True)
 op = next(k for k in r.chunk_report[0]["kernels"] if k["op"] == "gate_up")
